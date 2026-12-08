@@ -38,12 +38,21 @@ def stroke_round(p: QPainter, rect: QRectF, radius: float, c: QColor, width: flo
     p.drawRoundedRect(rect.adjusted(width / 2, width / 2, -width / 2, -width / 2), radius, radius)
 
 
+_FONT_CACHE: dict[tuple[float, QFont.Weight, str], QFont] = {}
+
+
 def font(size: float, weight: QFont.Weight = QFont.Weight.Medium, family: str = FONT_FAMILY) -> QFont:
+    """A cached QFont; QFont is implicitly shared, so callers may keep the result."""
     load_fonts()
-    f = QFont(family)
-    f.setPixelSize(max(1, round(size)))
-    f.setWeight(weight)
-    f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    px = max(1, round(size))
+    key = (px, weight, family)
+    f = _FONT_CACHE.get(key)
+    if f is None:
+        f = QFont(family)
+        f.setPixelSize(px)
+        f.setWeight(weight)
+        f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+        _FONT_CACHE[key] = f
     return f
 
 

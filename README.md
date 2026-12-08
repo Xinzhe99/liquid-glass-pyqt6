@@ -3,7 +3,7 @@
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Tests](https://img.shields.io/badge/tests-18%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-27%20passing-brightgreen)
 
 Glass controls for PyQt6, in two layers: a set of real lens controls (bevel, chromatic
 dispersion, rim light, caustic, drop shadow) drawn by **one shared OpenGL 3.3 context**, and a
@@ -20,10 +20,17 @@ every standard widget in one call, and [docs/API.md](docs/API.md) covers the con
 Python 3.10+ and PyQt6.
 
 ```sh
+pip install liquid-glass-pyqt6
+python -m liquid_glass.gallery   # the interactive gallery (three pages)
+```
+
+From a checkout:
+
+```sh
 pip install PyQt6
 git clone https://github.com/Xinzhe99/liquid-glass-pyqt6.git
 cd liquid-glass-pyqt6
-python demo.py                  # the interactive gallery (three pages)
+python demo.py                  # the same gallery, from the repo root
 python demo.py --page b        # start on another page
 python examples/widget_gallery.py  # ordinary Qt widgets, skinned
 python demo.py --shot out.png 2 # render offscreen at 2x, no window
@@ -32,12 +39,6 @@ python examples/button_preview.py button.png
 python examples/embed_scene.py  # in an ordinary Qt window
 python examples/bench.py        # frame cost
 python -m unittest discover -s tests
-```
-
-Or install it as a package:
-
-```sh
-pip install .
 ```
 
 ## Use it in your app
@@ -162,8 +163,8 @@ Measured with `python examples/bench.py 120 1.5` (gallery, one slider animating)
 
 | Device pixels | Cached layers | Re-upload every layer |
 | --- | --- | --- |
-| 1800 × 1500 | **1.4 ms/frame**, 1 upload/frame | 8.1 ms/frame, 30 uploads/frame |
-| 2400 × 2000 | **1.9 ms/frame**, 1 upload/frame | 13.2 ms/frame, 30 uploads/frame |
+| 1800 × 1500 | **0.8 ms/frame**, 1 upload/frame | 5.0 ms/frame, 30 uploads/frame |
+| 2400 × 2000 | **1.0 ms/frame**, 1 upload/frame | 10.3 ms/frame, 30 uploads/frame |
 
 The saves come from the kit's cost model: back and front layers have their own version stamps
 (only the animating control re-uploads), the page texture is cached, QImage rows are uploaded
@@ -174,6 +175,12 @@ Only lenses that changed are redrawn: each one keeps its rect and state fingerpr
 frame is scissored to the union of the old and new rects (the page is repainted under them and
 every intersecting lens re-blended in order). Idle lens textures are evicted after a grace
 period, so a scene that creates and drops surfaces keeps a flat memory footprint.
+
+Median of three runs on a shared Windows machine. The frame is GPU fill-bound in the lens
+shader (a 202-line fragment program with blur, refraction and chromatic dispersion per pixel
+of every lens quad), so during animation the floor is the shaded area, not Python: the CPU
+side has already been cut to the per-lens upload and uniform cost. At rest the loop stops
+completely, which is where a glass UI spends most of its time.
 
 ## Layout
 
@@ -200,7 +207,8 @@ period, so a scene that creates and drops surfaces keeps a flat memory footprint
 | `liquid_glass/style.py` | `apply_glass`, `glass_qss`, `glass_palette`: the standard-widget skin |
 | `liquid_glass/scene.py` | `GlassScene`, event routing, focus, modal routing, page sweep |
 | `liquid_glass/offscreen.py` | render a page to a `QImage` without a window |
-| `demo.py` | the three-page gallery |
+| `liquid_glass/gallery.py` | the three-page gallery (`python -m liquid_glass.gallery`) |
+| `demo.py` | the same gallery from the repo root |
 | `examples/` | button preview, embedding, benchmark, skinned widget gallery |
 | `tests/` | interaction, scene routing and offscreen render tests |
 
