@@ -3,12 +3,15 @@
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Tests](https://img.shields.io/badge/tests-12%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-18%20passing-brightgreen)
 
-Glass controls for PyQt6: every surface is a refracting lens with a bevel, chromatic
-dispersion, a rim light, a caustic and a drop shadow, drawn by **one shared OpenGL 3.3 context**
-with the shader, springs and optics ported from
-[bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT).
+Glass controls for PyQt6, in two layers: a set of real lens controls (bevel, chromatic
+dispersion, rim light, caustic, drop shadow) drawn by **one shared OpenGL 3.3 context**, and a
+skin that gives the ordinary Qt widget set the same look. The shader, springs and optics are
+ported from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT).
+
+Migrating an existing app? See [docs/MIGRATION.md](docs/MIGRATION.md) - `apply_glass(app)` skins
+every standard widget in one call, and [docs/API.md](docs/API.md) covers the conventions.
 
 ![The gallery](docs/images/gallery.png)
 
@@ -20,9 +23,9 @@ Python 3.10+ and PyQt6.
 pip install PyQt6
 git clone https://github.com/Xinzhe99/liquid-glass-pyqt6.git
 cd liquid-glass-pyqt6
-python demo.py                  # the interactive gallery (two pages)
-python demo.py --page b        # start on the second page
-python demo.py --grab win.png   # open it, grab one frame, quit
+python demo.py                  # the interactive gallery (three pages)
+python demo.py --page b        # start on another page
+python examples/widget_gallery.py  # ordinary Qt widgets, skinned
 python demo.py --shot out.png 2 # render offscreen at 2x, no window
 python demo.py --shot d.png 1.5 --dialog
 python examples/button_preview.py button.png
@@ -97,9 +100,16 @@ Controls are Qt objects with signals (`clicked`, `toggled(bool)`, `valueChanged(
 | Part | `GlassAccordion` | Tiles that part to let one open; the open tile carries the lens. |
 | Turn | `GlassDateReel` | Three wheels of dates turning like drums under one pane. |
 | Seek | `GlassSearch` | Search field that grows down into its results. |
-The gallery has two pages; `Next page →` sweeps the page behind a band of colour.
+| Pick | `GlassRadioButton` | Round well under a clear cap; the dot springs in. |
+| Fill | `GlassProgressBar` | Accent fill with a travelling glass cap on its leading edge. |
+| Count | `GlassSpinBox` | Numeric field with glass stepper zones; type, step or click. |
+| Page | `GlassScrollBar` | Thin glass thumb over a track; drag, wheel or keys. |
+| Pop | `GlassToaster` | Toast that slides in, waits, and slides out. |
+The gallery has three pages; `Next page →` sweeps the page behind a band of colour.
 
 ![The second page](docs/images/more.png)
+
+![The third page](docs/images/text.png)
 
 ![Button at rest, hovered, pressed](docs/images/button-light.png)
 
@@ -133,6 +143,9 @@ flowchart LR
 - **No GL bindings needed.** PyQt6 does not expose the GL function table to Python, so
   `liquid_glass/gl.py` loads it with `ctypes` (opengl32 + `wglGetProcAddress` on Windows, libGL on
   Linux, the OpenGL framework on macOS).
+- **Two ways in.** `GlassScene` draws real lenses for hero surfaces. For everything else,
+  `apply_glass(app)` sets a palette and a stylesheet generated from the same tokens, so an
+  existing widget tree gets the glass look without being rebuilt (`liquid_glass/style.py`).
 
 ## Performance
 
@@ -161,11 +174,16 @@ capped at 2, as upstream does.
 | `liquid_glass/controls.py` | buttons, switch, checkbox, slider, tabs, slide, badge, group, input, dialog, search |
 | `liquid_glass/popups.py` | `GlassSelect`, `GlassDropdownMenu`, `GlassPopover`, `GlassMenu` |
 | `liquid_glass/extras.py` | `GlassActionButton`, `GlassAccordion`, `GlassToaster`, `GlassDateReel` |
+| `liquid_glass/more.py` | `GlassRadioButton`, `GlassProgressBar` |
+| `liquid_glass/fields.py` | `GlassSpinBox`, `GlassScrollBar` |
+| `liquid_glass/text.py` | `GlassTextEdit` |
+| `liquid_glass/views.py` | `GlassListWidget` |
 | `liquid_glass/widgets.py` | `GlassCard` |
+| `liquid_glass/style.py` | `apply_glass`, `glass_qss`, `glass_palette`: the standard-widget skin |
 | `liquid_glass/scene.py` | `GlassScene`, event routing, focus, modal routing, page sweep |
 | `liquid_glass/offscreen.py` | render a page to a `QImage` without a window |
-| `demo.py` | the two-page gallery |
-| `examples/` | button preview, embedding, benchmark |
+| `demo.py` | the three-page gallery |
+| `examples/` | button preview, embedding, benchmark, skinned widget gallery |
 | `tests/` | interaction, scene routing and offscreen render tests |
 
 ## Upstream alignment

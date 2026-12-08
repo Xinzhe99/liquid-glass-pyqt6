@@ -1,0 +1,42 @@
+"""The standard-widget skin: stylesheet, palette and idempotent application."""
+from __future__ import annotations
+
+import unittest
+
+from PyQt6.QtGui import QPalette
+from PyQt6.QtWidgets import QApplication, QWidget
+
+from liquid_glass.style import GlassStyle, apply_glass, glass_palette, glass_qss
+from liquid_glass.tokens import GLASS_TOKENS
+
+
+class StyleTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_qss_is_complete(self) -> None:
+        for theme in ("dark", "light"):
+            qss = glass_qss(theme)
+            self.assertNotIn("%(", qss)  # every placeholder filled in
+            for selector in ("QPushButton", "QComboBox", "QMenu", "QScrollBar", "QTabBar", "QToolTip"):
+                self.assertIn(selector, qss)
+
+    def test_palette_follows_tokens(self) -> None:
+        pal = glass_palette("dark")
+        self.assertEqual(pal.color(QPalette.ColorRole.Window).name(), GLASS_TOKENS["dark"].surface)
+        self.assertEqual(pal.color(QPalette.ColorRole.WindowText).name(), GLASS_TOKENS["dark"].text)
+
+    def test_apply_glass_is_idempotent(self) -> None:
+        w = QWidget()
+        apply_glass(w, theme="dark")
+        sheet = w.styleSheet()
+        style = self.app.style()
+        self.assertIsInstance(style, GlassStyle)
+        apply_glass(w, theme="dark")
+        self.assertEqual(w.styleSheet(), sheet)
+        self.assertIs(self.app.style(), style)  # not wrapped a second time
+
+
+if __name__ == "__main__":
+    unittest.main()

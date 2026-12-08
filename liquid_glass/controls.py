@@ -46,7 +46,7 @@ class GlassButton(GlassControl):
         tint: QColor | None = None,
         tint_amount: float = 0.0,
         text_color: QColor | None = None,
-        on_click=None,
+        on_clicked=None,
         font_size: float = 14.0,
         optics: GlassOptics | None = None,
     ) -> None:
@@ -74,13 +74,13 @@ class GlassButton(GlassControl):
         )
         self.label = label
         self.text_color = text_color
-        self.on_click = on_click
+        self.on_clicked = on_clicked
         self.font_size = font_size
 
     def activate(self) -> None:
         self.clicked.emit()
-        if self.on_click:
-            self.on_click()
+        if self.on_clicked:
+            self.on_clicked()
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         c = self.text_color or QColor(_tokens(ctx).text)
@@ -98,11 +98,11 @@ class GlassSwitch(GlassControl):
     PAD = (TRACK[1] - KNOB[1]) / 2
     MARGIN = (60.0, 50.0, 60.0, 130.0)
 
-    def __init__(self, rect: QRectF, *, on: bool = False, on_change=None, color: QColor | None = None, size: float = 28.0, lens_scale: float = 1.55, refraction: float = 26.0, knob_bounce: float = 0.3) -> None:
+    def __init__(self, rect: QRectF, *, on: bool = False, on_toggled=None, color: QColor | None = None, size: float = 28.0, lens_scale: float = 1.55, refraction: float = 26.0, knob_bounce: float = 0.3) -> None:
         # rect is the track's top-left and size (height = track height).
         super().__init__(QRectF(rect.x(), rect.y(), rect.width() or 137.0 * (size / 60.0), size), cursor_light=True, pull=False)
         self.on = on
-        self.on_change = on_change
+        self.on_toggled = on_toggled
         self.track_color = color or ACCENT
         self.track_h = size
         self._unit = size / self.TRACK[1]
@@ -200,8 +200,8 @@ class GlassSwitch(GlassControl):
         self.on = value
         self.version += 1
         self.toggled.emit(value)
-        if self.on_change:
-            self.on_change(value)
+        if self.on_toggled:
+            self.on_toggled(value)
 
     def lens(self, ctx: Ctx) -> LensState:
         k = (self.KNOB[1] * self.lens_scale) / 120.0
@@ -238,12 +238,12 @@ class GlassCheckbox(GlassControl):
     CAP = 1.2
     REST_BEND = 0.55
 
-    def __init__(self, rect: QRectF, *, checked: bool = True, on_change=None, color: QColor | None = None, circle: bool = False, size: float = 22.0, swell: float = 1.18) -> None:
+    def __init__(self, rect: QRectF, *, checked: bool = True, on_toggled=None, color: QColor | None = None, circle: bool = False, size: float = 22.0, swell: float = 1.18) -> None:
         super().__init__(QRectF(rect.x(), rect.y(), size, size), cursor_light=True, pull=False)
         self.box_size = size
         self._unit = size / self.BOX
         self.on = checked
-        self.on_change = on_change
+        self.on_toggled = on_toggled
         self.color = color or ACCENT
         self.circle = circle
         self.swell = swell
@@ -259,12 +259,20 @@ class GlassCheckbox(GlassControl):
             return False
         return step_spring(self.fill, 1.0 if self.on else 0.0, 18.0, 1.0, dt)
 
-    def activate(self) -> None:
-        self.on = not self.on
+    def set_checked(self, checked: bool) -> None:
+        """Set the state programmatically; emits toggled like a click."""
+        checked = bool(checked)
+        if checked == self.on:
+            return
+        self.on = checked
         self.version += 1
         self.toggled.emit(self.on)
-        if self.on_change:
-            self.on_change(self.on)
+        if self.on_toggled:
+            self.on_toggled(self.on)
+        self.wake()
+
+    def activate(self) -> None:
+        self.set_checked(not self.on)
 
     def lens(self, ctx: Ctx) -> LensState:
         scaled_o = scaled(SLIDER_OPTICS, (self.BOX * self.CAP * self.swell) / 120.0)
@@ -304,7 +312,7 @@ class GlassSlider(GlassControl):
     PRESS_LEAD = 22.0
     MARGIN = (80.0, 80.0, 80.0, 140.0)
 
-    def __init__(self, rect: QRectF, *, value: float = 50.0, minimum: float = 0.0, maximum: float = 100.0, step: float = 1.0, on_change=None, track_h: float = 12.0, label: str = "", color: QColor | None = None) -> None:
+    def __init__(self, rect: QRectF, *, value: float = 50.0, minimum: float = 0.0, maximum: float = 100.0, step: float = 1.0, on_value_changed=None, track_h: float = 12.0, label: str = "", color: QColor | None = None) -> None:
         super().__init__(rect, cursor_light=True, pull=False)
         self.track_h = track_h
         self._unit = track_h / self.TRACK
@@ -312,7 +320,7 @@ class GlassSlider(GlassControl):
         self.maximum = maximum
         self.step_value = step
         self.raw_value = value
-        self.on_change = on_change
+        self.on_value_changed = on_value_changed
         self.label = label
         self.color = color or ACCENT
         self.fraction = saturate((value - minimum) / (maximum - minimum)) if maximum > minimum else 0.0
@@ -373,6 +381,14 @@ class GlassSlider(GlassControl):
         pressing = step_spring(self.press, 1.0 if self.pressed else 0.0, PRESS["omega"], PRESS["zeta"], dt)
         return moving or pressing or abs(self.stretch) > 1e-4
 
+    def value(self) -> float:
+        return self.raw_value
+
+    def set_value(self, value: float) -> None:
+        """Set the value in the slider's own range (clamped and snapped to step)."""
+        span = self.maximum - self.minimum
+        self.set_fraction(0.0 if span <= 0 else (value - self.minimum) / span)
+
     def set_fraction(self, f: float) -> None:
         raw = self.minimum + saturate(f) * (self.maximum - self.minimum)
         value = min(self.maximum, max(self.minimum, round(raw / self.step_value) * self.step_value))
@@ -384,8 +400,8 @@ class GlassSlider(GlassControl):
         self.version += 1
         self.front_version += 1
         self.valueChanged.emit(value)
-        if self.on_change:
-            self.on_change(value)
+        if self.on_value_changed:
+            self.on_value_changed(value)
 
     def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
         if not self.contains(point):
@@ -437,11 +453,11 @@ class GlassTabs(GlassControl):
 
     currentChanged = pyqtSignal(int)
 
-    def __init__(self, rect: QRectF, options: list[str], *, index: int = 0, on_change=None, radius: float | None = None) -> None:
+    def __init__(self, rect: QRectF, options: list[str], *, index: int = 0, on_current_changed=None, radius: float | None = None) -> None:
         super().__init__(rect, radius=radius, cursor_light=True, pull=False)
         self.options = options
         self.index = index
-        self.on_change = on_change
+        self.on_current_changed = on_current_changed
         self.pad = 5.0
         self.lx = S(0.0)
         self.lw = S(0.0)
@@ -494,18 +510,25 @@ class GlassTabs(GlassControl):
     def activate(self) -> None:
         pass
 
+    def set_index(self, i: int) -> None:
+        """Select an option; emits currentChanged like a click."""
+        i = max(0, min(len(self.options) - 1, i))
+        if i == self.index:
+            return
+        self.index = i
+        self.version += 1
+        self.front_version += 1
+        self.currentChanged.emit(i)
+        if self.on_current_changed:
+            self.on_current_changed(i)
+        self.wake()
+
     def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
         if not self.contains(point):
             return False
         for i, r in enumerate(self.option_rects()):
             if r.contains(point):
-                if i != self.index:
-                    self.index = i
-                    self.version += 1
-                    self.front_version += 1
-                    self.currentChanged.emit(i)
-                    if self.on_change:
-                        self.on_change(i)
+                self.set_index(i)
                 break
         return True
 
@@ -595,12 +618,12 @@ class GlassSlideToConfirm(GlassControl):
     THUMB = 94.0
     THUMB_PRESSED = 112.0
 
-    def __init__(self, rect: QRectF, *, label: str = "Slide to confirm", done_label: str = "Confirmed", on_confirm=None) -> None:
+    def __init__(self, rect: QRectF, *, label: str = "Slide to confirm", done_label: str = "Confirmed", on_confirmed_changed=None) -> None:
         super().__init__(rect, radius=None, cursor_light=True, pull=False)
         self._unit = self.host_height() / 120.0
         self.label = label
         self.done_label = done_label
-        self.on_confirm = on_confirm
+        self.on_confirmed_changed = on_confirmed_changed
         self.pos = S(0.0)
         self.confirmed = False
         self._drag_id = -1
@@ -650,16 +673,16 @@ class GlassSlideToConfirm(GlassControl):
         if self.pos.x > 0.9:
             self.confirmed = True
             self.confirmedChanged.emit(True)
-            if self.on_confirm:
-                self.on_confirm()
+            if self.on_confirmed_changed:
+                self.on_confirmed_changed()
         else:
             self.pos.x = min(self.pos.x, 0.9)
 
     def activate(self) -> None:
         self.confirmed = not self.confirmed
         self.confirmedChanged.emit(self.confirmed)
-        if self.confirmed and self.on_confirm:
-            self.on_confirm()
+        if self.confirmed and self.on_confirmed_changed:
+            self.on_confirmed_changed()
 
     def lens(self, ctx: Ctx) -> LensState:
         o = scaled(SLIDER_OPTICS, (self.THUMB * 1.2) / 120.0)
@@ -704,10 +727,10 @@ class GlassButtonGroup(GlassControl):
 
     itemClicked = pyqtSignal(int)
 
-    def __init__(self, rect: QRectF, labels: list[str], *, on_item=None, font_size: float = 13.0) -> None:
+    def __init__(self, rect: QRectF, labels: list[str], *, on_item_clicked=None, font_size: float = 13.0) -> None:
         super().__init__(rect, radius=None, pull=False)
         self.labels = labels
-        self.on_item = on_item
+        self.on_item_clicked = on_item_clicked
         self.font_size = font_size
         self._down = -1
 
@@ -736,8 +759,8 @@ class GlassButtonGroup(GlassControl):
         self.version += 1
         if i >= 0 and i == self._down:
             self.itemClicked.emit(i)
-            if self.on_item:
-                self.on_item(i)
+            if self.on_item_clicked:
+                self.on_item_clicked(i)
         self._down = -1
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
@@ -771,8 +794,8 @@ class GlassInput(GlassControl):
         clearable: bool = True,
         password: bool = False,
         font_size: float = 13.0,
-        on_change=None,
-        on_submit=None,
+        on_text_changed=None,
+        on_return_pressed=None,
     ) -> None:
         super().__init__(rect, radius=min(rect.height() / 2, 16.0), pull=False)
         self.text = text
@@ -780,8 +803,8 @@ class GlassInput(GlassControl):
         self.clearable = clearable
         self.password = password
         self.font_size = font_size
-        self.on_change = on_change
-        self.on_submit = on_submit
+        self.on_text_changed = on_text_changed
+        self.on_return_pressed = on_return_pressed
         self.caret = len(text)
         self.caret_on = True
         from PyQt6.QtCore import QTimer
@@ -815,13 +838,13 @@ class GlassInput(GlassControl):
         d = min(r.height() * 0.44, 18.0)
         return QRectF(r.right() - d - r.height() * 0.28, r.center().y() - d / 2, d, d)
 
-    def _set_text(self, text: str, caret: int | None = None) -> None:
+    def set_text(self, text: str, caret: int | None = None) -> None:
         self.text = text
         self.caret = min(len(text) if caret is None else caret, len(text))
         self.front_version += 1
         self.textChanged.emit(text)
-        if self.on_change:
-            self.on_change(text)
+        if self.on_text_changed:
+            self.on_text_changed(text)
         self.wake()
 
     def key_press(self, e: QKeyEvent) -> bool:
@@ -829,16 +852,16 @@ class GlassInput(GlassControl):
         mod = e.modifiers()
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.returnPressed.emit(self.text)
-            if self.on_submit:
-                self.on_submit(self.text)
+            if self.on_return_pressed:
+                self.on_return_pressed(self.text)
             return True
         if key == Qt.Key.Key_Backspace:
             if self.caret:
-                self._set_text(self.text[: self.caret - 1] + self.text[self.caret :], self.caret - 1)
+                self.set_text(self.text[: self.caret - 1] + self.text[self.caret :], self.caret - 1)
             return True
         if key == Qt.Key.Key_Delete:
             if self.caret < len(self.text):
-                self._set_text(self.text[: self.caret] + self.text[self.caret + 1 :], self.caret)
+                self.set_text(self.text[: self.caret] + self.text[self.caret + 1 :], self.caret)
             return True
         if key == Qt.Key.Key_Left:
             self.caret = max(0, self.caret - 1)
@@ -862,11 +885,11 @@ class GlassInput(GlassControl):
 
                 clip = QApplication.clipboard().text()
                 if clip:
-                    self._set_text(self.text[: self.caret] + clip + self.text[self.caret :], self.caret + len(clip))
+                    self.set_text(self.text[: self.caret] + clip + self.text[self.caret :], self.caret + len(clip))
                 return True
             return key == Qt.Key.Key_A
         if e.text() and e.text().isprintable() and e.text() != "\t":
-            self._set_text(self.text[: self.caret] + e.text() + self.text[self.caret :], self.caret + len(e.text()))
+            self.set_text(self.text[: self.caret] + e.text() + self.text[self.caret :], self.caret + len(e.text()))
             return True
         return False
 
@@ -874,7 +897,7 @@ class GlassInput(GlassControl):
         if not self.contains(point):
             return False
         if self.clearable and self.text and self._clear_rect().contains(point):
-            self._set_text("", 0)
+            self.set_text("", 0)
             return True
         # Caret from the click: the nearest letter boundary of the text before it.
         from PyQt6.QtGui import QFontMetricsF
@@ -1254,7 +1277,7 @@ class GlassSearch(GlassInput):
 
     def _choose(self, i: int) -> None:
         value = self.filtered[i]
-        self._set_text(value, len(value))
+        self.set_text(value, len(value))
         self.resultSelected.emit(value)
         self.open_spring.v = 0.0
         self.focus_out()

@@ -300,15 +300,19 @@ class GlassSelect(GlassPopup):
 
     currentIndexChanged = pyqtSignal(int)
 
-    def __init__(self, rect: QRectF, items: list[str], *, index: int = 0, on_change=None) -> None:
+    def __init__(self, rect: QRectF, items: list[str], *, index: int = 0, on_current_index_changed=None) -> None:
         super().__init__(rect, items=items, index=index, panel_width=max(rect.width(), 190))
-        self.on_change = on_change
+        self.on_current_index_changed = on_current_index_changed
 
     def choose(self, i: int) -> None:
         super().choose(i)
         self.currentIndexChanged.emit(i)
-        if self.on_change:
-            self.on_change(i)
+        if self.on_current_index_changed:
+            self.on_current_index_changed(i)
+
+    def set_index(self, i: int) -> None:
+        """Select an item programmatically; emits currentIndexChanged like a click."""
+        self.choose(max(0, min(len(self.items) - 1, i)))
 
 
 class GlassDropdownMenu(GlassPopup):
@@ -316,15 +320,15 @@ class GlassDropdownMenu(GlassPopup):
 
     triggered = pyqtSignal(str)
 
-    def __init__(self, rect: QRectF, items: list[str], *, label: str = "Actions", on_action=None) -> None:
+    def __init__(self, rect: QRectF, items: list[str], *, label: str = "Actions", on_triggered=None) -> None:
         super().__init__(rect, items=items, label=label, panel_width=max(rect.width(), 180))
-        self.on_action = on_action
+        self.on_triggered = on_triggered
 
     def choose(self, i: int) -> None:
         super().choose(i)
         self.triggered.emit(self.items[i])
-        if self.on_action:
-            self.on_action(self.items[i])
+        if self.on_triggered:
+            self.on_triggered(self.items[i])
 
 
 @dataclass
@@ -338,10 +342,10 @@ class GlassMenu(GlassPopup):
 
     triggered = pyqtSignal(str)
 
-    def __init__(self, rect: QRectF, entries: list[MenuEntry], *, label: str = "Menu", side: str = "down", on_action=None) -> None:
+    def __init__(self, rect: QRectF, entries: list[MenuEntry], *, label: str = "Menu", side: str = "down", on_triggered=None) -> None:
         super().__init__(rect, items=[e.label for e in entries], label=label, panel_width=max(rect.width(), 200), side=side)
         self.entries = entries
-        self.on_action = on_action
+        self.on_triggered = on_triggered
 
     def paint_panel(self, p: QPainter, pl: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
@@ -356,8 +360,8 @@ class GlassMenu(GlassPopup):
     def choose(self, i: int) -> None:
         super().choose(i)
         self.triggered.emit(self.entries[i].label)
-        if self.on_action:
-            self.on_action(self.entries[i].label)
+        if self.on_triggered:
+            self.on_triggered(self.entries[i].label)
 
 
 class GlassPopover(GlassPopup):

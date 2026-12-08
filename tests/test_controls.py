@@ -33,7 +33,7 @@ class ControlsTest(unittest.TestCase):
 
     def test_button_clicks_and_presses(self) -> None:
         clicks: list[int] = []
-        b = GlassButton(QRectF(0, 0, 180, 56), "Go", on_click=lambda: clicks.append(1))
+        b = GlassButton(QRectF(0, 0, 180, 56), "Go", on_clicked=lambda: clicks.append(1))
         c = b.rect.center()
         self.assertTrue(b.pointer_press(c, 0))
         settle(b)

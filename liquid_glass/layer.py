@@ -172,6 +172,23 @@ class GlassControl(QObject):
             self.hovered = False
         self.version += 1
 
+    def refresh(self) -> None:
+        """Repaint after changing an option: bumps both layer versions and wakes the scene."""
+        self.version += 1
+        self.front_version += 1
+        self.wake()
+
+    def configure(self, **options) -> None:
+        """Set any public option by name (accent=..., radius=...), then refresh.
+
+        Raises AttributeError for a name the control does not have, so typos fail loudly.
+        """
+        for name, value in options.items():
+            if not hasattr(self, name):
+                raise AttributeError(f"{type(self).__name__} has no option {name!r}")
+            setattr(self, name, value)
+        self.refresh()
+
     # -- interaction ----------------------------------------------------------------------
     def pointer_move(self, point: QPointF, pressed: bool) -> None:
         self.pointer = point

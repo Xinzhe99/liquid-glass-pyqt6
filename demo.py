@@ -10,7 +10,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 
-from PyQt6.QtCore import QPointF, QRectF
+from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QColor,
     QGuiApplication,
@@ -39,7 +39,9 @@ from liquid_glass.extras import (
     GlassDateReel,
     GlassToaster,
 )
+from liquid_glass.fields import GlassScrollBar, GlassSpinBox
 from liquid_glass.layer import Ctx, GlassControl
+from liquid_glass.more import GlassProgressBar, GlassRadioButton
 from liquid_glass.popups import (
     GlassDropdownMenu,
     GlassMenu,
@@ -48,7 +50,9 @@ from liquid_glass.popups import (
     MenuEntry,
 )
 from liquid_glass.scene import GlassScene, request_glass_surface_format
+from liquid_glass.text import GlassTextEdit
 from liquid_glass.tokens import GLASS_TOKENS
+from liquid_glass.views import GlassListWidget
 from liquid_glass.widgets import GlassCard
 
 W, H = 1200, 1000
@@ -116,11 +120,13 @@ def _settle_row(*controls: GlassControl) -> float:
     return max(c.canvas_rect().bottom() for c in controls)
 
 
+PAGE_ORDER = ("a", "b", "c")
+
+
 def _nav_button(name: str, goto: Callable[[str], None]) -> GlassButton:
-    other = "b" if name == "a" else "a"
-    label = "Next page →" if name == "a" else "← Back"
-    b = GlassButton(QRectF(980, 60, 150, 40), label, font_size=12.0)
-    b.on_click = lambda: goto(other)
+    nxt = PAGE_ORDER[(PAGE_ORDER.index(name) + 1) % len(PAGE_ORDER)]
+    b = GlassButton(QRectF(980, 60, 150, 40), "Next page →", font_size=12.0)
+    b.on_clicked = lambda: goto(nxt)
     return b
 
 
@@ -185,7 +191,7 @@ def page_a(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
 
     dialog = GlassDialog(QRectF(0, 0, W, H))
     dialog_btn = GlassButton(QRectF(rx, ry, 200, 56), "Open dialog", tint=QColor("#ffffff"), tint_amount=0.08)
-    dialog_btn.on_click = dialog.open_dialog
+    dialog_btn.on_clicked = dialog.open_dialog
     controls.append(dialog_btn)
     labels.append(("Dialog: rises over the page", rx, ry - 6))
     ry = dialog_btn.canvas_rect().bottom() + 20
@@ -205,9 +211,9 @@ def page_b(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
 
     toaster = GlassToaster(QRectF(880, 160, 280, 54))
     action = GlassActionButton(QRectF(80, 150, 190, 60), "Deploy")
-    action.on_action = lambda a: a.finish(True)
+    action.on_state_changed = lambda a: a.finish(True)
     toast_btn = GlassButton(QRectF(300, 156, 160, 48), "Show toast", font_size=12.5)
-    toast_btn.on_click = lambda: toaster.toast("Installed with shaders")
+    toast_btn.on_clicked = lambda: toaster.toast("Installed with shaders")
     controls.extend([toaster, action, toast_btn])
     labels.append(("Action button: async states", 80, 144))
     labels.append(("Toast", 880, 154))
@@ -249,11 +255,46 @@ def page_b(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     controls.append(reel)
     labels.append(("Date reel: drag or scroll a wheel", 880, y - 6))
 
+    ry = 790
+    radio = GlassRadioButton(QRectF(80, ry, 20, 20), checked=True)
+    prog = GlassProgressBar(QRectF(150, ry + 5, 300, 10), value=62, label="62%")
+    spin = GlassSpinBox(QRectF(500, ry - 6, 140, 44), value=42)
+    scroll = GlassScrollBar(QRectF(700, ry + 5, 260, 12), orientation=Qt.Orientation.Horizontal, value=40)
+    controls.extend([radio, prog, spin, scroll])
+    labels.append(("Radio", 80, ry - 12))
+    labels.append(("Progress", 150, ry - 12))
+    labels.append(("Spin box", 500, ry - 18))
+    labels.append(("Scroll bar", 700, ry - 12))
+
     controls.append(_nav_button("b", goto))
-    return controls, labels, wallpaper("LIQUID GLASS · MORE", "Action, popups, search, accordion, toast, date reel", labels)
+    return controls, labels, wallpaper("LIQUID GLASS · MORE", "Action, popups, search, accordion, toast, date reel, radio, progress, spin, scroll", labels)
 
 
-PAGES = {"a": page_a, "b": page_b}
+def page_c(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[str, float, float]], Paint]:
+    controls: list[GlassControl] = []
+    labels: list[tuple[str, float, float]] = []
+
+    te = GlassTextEdit(
+        QRectF(80, 150, 520, 300),
+        text="The quick brown fox jumps over the lazy dog.\n\nMulti-line text wraps, scrolls and keeps its caret.\nTry typing here.",
+        placeholder="Type here",
+    )
+    controls.append(te)
+    labels.append(("Multi-line text field: type, scroll, Ctrl+C/V", 80, 144))
+
+    lw = GlassListWidget(
+        QRectF(660, 150, 380, 300),
+        items=["Liquid glass", "Frosted card", "Spring physics", "One GL context", "Design units", "Page snapshot", "Cached layers"],
+        index=2,
+    )
+    controls.append(lw)
+    labels.append(("List: click, wheel, arrows, Enter", 660, 144))
+
+    controls.append(_nav_button("c", goto))
+    return controls, labels, wallpaper("LIQUID GLASS · TEXT", "Multi-line text and lists", labels)
+
+
+PAGES = {"a": page_a, "b": page_b, "c": page_c}
 
 
 def ctx_of(scene_pointer: QPointF | None = None, theme: str = THEME) -> Ctx:

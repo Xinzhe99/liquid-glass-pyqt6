@@ -22,12 +22,12 @@ class GlassActionButton(GlassButton):
 
     stateChanged = pyqtSignal(str)
 
-    def __init__(self, rect: QRectF, label: str = "Deploy", *, running_label: str = "Deploying…", done_label: str = "Deployed", on_action=None) -> None:
+    def __init__(self, rect: QRectF, label: str = "Deploy", *, running_label: str = "Deploying…", done_label: str = "Deployed", on_state_changed=None) -> None:
         super().__init__(rect, label, tint=QColor("#3291FF"), tint_amount=0.82, text_color=QColor("#ffffff"))
         self.idle_label = label
         self.running_label = running_label
         self.done_label = done_label
-        self.on_action = on_action
+        self.on_state_changed = on_state_changed
         self.state = "idle"
         self.merge = S()
         self.spin = 0.0
@@ -48,8 +48,8 @@ class GlassActionButton(GlassButton):
         self._spin.start()
         self.front_version += 1
         self.stateChanged.emit(self.state)
-        if self.on_action:
-            self.on_action(self)
+        if self.on_state_changed:
+            self.on_state_changed(self)
         self.wake()
 
     def finish(self, ok: bool = True) -> None:
@@ -108,10 +108,11 @@ class GlassAccordion(GlassControl):
     GAP = 10.0
     PAD = 8.0
 
-    def __init__(self, rect: QRectF, items: list[tuple[str, str]], *, open_index: int | None = 0, multiple: bool = False) -> None:
+    def __init__(self, rect: QRectF, items: list[tuple[str, str]], *, open_index: int | None = 0, multiple: bool = False, on_item_toggled=None) -> None:
         super().__init__(rect, radius=16, swell=False, pull=False, focusable=True)
         self.items = items
         self.multiple = multiple
+        self.on_item_toggled = on_item_toggled
         self.open: set[int] = set() if open_index is None else {open_index}
         self.progress = {i: S(1.0 if i in self.open else 0.0) for i in range(len(items))}
         self._lens = S(0.0)
@@ -156,6 +157,8 @@ class GlassAccordion(GlassControl):
         else:
             self.open.discard(i)
         self.itemToggled.emit(i, opening)
+        if self.on_item_toggled:
+            self.on_item_toggled(i, opening)
         self.version += 1
         self.front_version += 1
         self.wake()
@@ -263,9 +266,11 @@ class GlassToaster(GlassControl):
     shown = pyqtSignal(str)
     dismissed = pyqtSignal(str)
 
-    def __init__(self, rect: QRectF, *, width: float = 280.0) -> None:
+    def __init__(self, rect: QRectF, *, width: float = 280.0, on_shown=None, on_dismissed=None) -> None:
         super().__init__(QRectF(rect.x(), rect.y(), width, 54), radius=None, cursor_light=True, pull=False)
         self.message = ""
+        self.on_shown = on_shown
+        self.on_dismissed = on_dismissed
         self.shown_spring = S()
         self.visible = False
         self._timer = QTimer(self)
@@ -280,12 +285,16 @@ class GlassToaster(GlassControl):
         self.version += 1
         self._timer.start(int(seconds * 1000))
         self.shown.emit(message)
+        if self.on_shown:
+            self.on_shown(message)
         self.wake()
 
     def dismiss(self) -> None:
         if not self.visible:
             return
         self.dismissed.emit(self.message)
+        if self.on_dismissed:
+            self.on_dismissed(self.message)
         self._timer.stop()
         self.wake()
 
@@ -357,10 +366,11 @@ class GlassDateReel(GlassControl):
     ROW = 34.0
     HEADER = 34.0
 
-    def __init__(self, rect: QRectF, date: QDate | None = None) -> None:
+    def __init__(self, rect: QRectF, date: QDate | None = None, *, on_date_changed=None) -> None:
         super().__init__(rect, radius=22, swell=False, pull=False, focusable=True)
         d = date or QDate.currentDate()
         self._unit = 1.0
+        self.on_date_changed = on_date_changed
         self.sets = [list(range(1, 32)), list(range(1, 13)), list(range(d.year() - 3, d.year() + 4))]
         self.index = [d.day() - 1, d.month() - 1, 3]
         self.offsets = [S(i * self.ROW) for i in self.index]
@@ -383,10 +393,23 @@ class GlassDateReel(GlassControl):
         day = min(self.sets[0][self.index[0]], QDate(y, m, 1).daysInMonth())
         return QDate(y, m, day)
 
+    def set_date(self, date: QDate) -> None:
+        """Jump to a date; the wheels snap to it and dateChanged fires."""
+        self.sets[2] = list(range(date.year() - 3, date.year() + 4))
+        self.index = [date.day() - 1, date.month() - 1, 3]
+        for i, s in enumerate(self.offsets):
+            s.x, s.v = self.index[i] * self.ROW, 0.0
+        self.dateChanged.emit(self.value())
+        if self.on_date_changed:
+            self.on_date_changed(self.value())
+        self.refresh()
+
     def _settle_index(self, i: int) -> None:
         n = len(self.sets[i])
         self.index[i] = max(0, min(n - 1, self.index[i]))
         self.dateChanged.emit(self.value())
+        if self.on_date_changed:
+            self.on_date_changed(self.value())
         self.front_version += 1
 
     def step_extra(self, dt: float, reduced: bool) -> bool:

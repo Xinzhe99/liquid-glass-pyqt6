@@ -27,12 +27,14 @@ from .controls import (
     GlassTabs,
 )
 from .extras import GlassAccordion, GlassActionButton, GlassDateReel, GlassToaster
+from .fields import GlassScrollBar, GlassSpinBox
 from .layer import Ctx, GlassControl, SurfaceSpec
 from .offscreen import render_offscreen
 from .physics import GlassOptics, LensState, S, clamp, lerp, saturate, step_spring
 from .popups import GlassDropdownMenu, GlassMenu, GlassPopover, GlassSelect, MenuEntry
 from .runtime import GlassRuntime, LensView, Page
 from .scene import GlassScene, request_glass_surface_format
+from .style import GlassStyle, apply_glass, glass_palette, glass_qss
 from .tokens import GLASS_TOKENS, GlassTokens
 from .widgets import GlassCard
 
@@ -73,7 +75,10 @@ __all__ = [
     "S",
     "SurfaceSpec",
     "__version__",
+    "apply_glass",
     "clamp",
+    "glass_palette",
+    "glass_qss",
     "lerp",
     "render_offscreen",
     "request_glass_surface_format",
