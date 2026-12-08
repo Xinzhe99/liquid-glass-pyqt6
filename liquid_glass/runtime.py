@@ -20,8 +20,8 @@ from .physics import LensState
 from .tokens import GLASS_TOKENS, rgb
 
 SHADER_DPR_REF = 2.27
-LENS_CACHE_GRACE = 120  # frames a hidden view keeps its layers
-LENS_CACHE_MAX = 256  # hard cap on cached layers
+LENS_CACHE_GRACE = 60  # frames a hidden view keeps its layers
+LENS_CACHE_MAX = 64  # hard cap on cached layers
 SHADER_DIR = Path(__file__).parent
 
 # The quad three's PlaneGeometry drew: two triangles that meet on the same diagonal, each corner

@@ -404,7 +404,7 @@ def main(argv: list[str]) -> int:
         shot(path, dpr, page, "--dialog" in argv)
         return 0
 
-    request_glass_surface_format(4)
+    request_glass_surface_format()
     app = QApplication(argv)
     demo = Demo()
     if "--page" in argv:

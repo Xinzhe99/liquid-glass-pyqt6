@@ -24,7 +24,7 @@ def paint_page(p: QPainter) -> None:
 
 
 def main(argv: list[str]) -> int:
-    request_glass_surface_format()  # 3.3 core + 4x MSAA, call before QApplication
+    request_glass_surface_format()  # 3.3 core, call before QApplication
     app = QApplication(argv)
     scene = GlassScene(
         paint_page,

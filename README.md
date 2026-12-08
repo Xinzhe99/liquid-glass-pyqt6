@@ -59,7 +59,7 @@ def paint_page(p: QPainter) -> None:
     p.fillRect(p.viewport(), QColor("#12141a"))
 
 
-request_glass_surface_format()  # 3.3 core + 4x MSAA, before QApplication
+request_glass_surface_format()  # 3.3 core, before QApplication
 app = QApplication([])
 scene = GlassScene(
     paint_page,

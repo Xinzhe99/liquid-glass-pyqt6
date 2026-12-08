@@ -13,8 +13,13 @@ from .runtime import GlassRuntime, Page
 from .tokens import GLASS_TOKENS
 
 
-def request_glass_surface_format(samples: int = 4) -> QSurfaceFormat:
-    """A 3.3 core format with multisampling: call before QApplication is created."""
+def request_glass_surface_format(samples: int = 0) -> QSurfaceFormat:
+    """A 3.3 core format: call before QApplication is created.
+
+    Multisampling is off by default: every edge here is either analytic (the lens SDF in
+    the shader) or pre-antialiased in a QPainter layer texture, and a 4x multisampled
+    framebuffer costs four times the colour buffer for a pixel-identical result.
+    """
     fmt = QSurfaceFormat()
     fmt.setVersion(3, 3)
     fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
