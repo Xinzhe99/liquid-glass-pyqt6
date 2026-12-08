@@ -344,6 +344,8 @@ class GlassControl(QObject):
 
     def lens(self, ctx: Ctx) -> LensState:
         # Everything here is in design units (the shader's frame), as the kit's controls are.
+        # build_view caches the result per version: derive it from this control's own state
+        # only, never from ctx (the pointer reaches the shader through light()).
         u = self.unit()
         w, h = self.host_width() / u, self.host_height() / u
         p = clamp(self.press.x, -0.12, 1.15)
@@ -396,6 +398,7 @@ class GlassControl(QObject):
         )
 
     def light(self, ctx: Ctx) -> tuple[tuple[float, float], float, tuple[float, float, float, float]]:
+        # Cached per (version, pointer): read only those from ctx in an override.
         unit = self.unit()
         c = self.lens_center()
         dx, dy = ctx.pointer.x() - c.x(), ctx.pointer.y() - c.y()
