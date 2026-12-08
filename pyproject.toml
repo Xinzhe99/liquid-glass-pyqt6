@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "liquid-glass-pyqt6"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Liquid glass controls for PyQt6, drawn by one shared OpenGL lens shader"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,6 +25,9 @@ classifiers = [
     "Topic :: Multimedia :: Graphics",
 ]
 
+[project.scripts]
+liquid-glass = "liquid_glass.gallery:demo"
+
 [project.urls]
 Homepage = "https://github.com/Xinzhe99/liquid-glass-pyqt6"
 Repository = "https://github.com/Xinzhe99/liquid-glass-pyqt6"
@@ -38,3 +41,6 @@ packages = ["liquid_glass"]
 
 [tool.setuptools.package-data]
 liquid_glass = ["*.vert", "*.frag", "py.typed", "assets/fonts/*.ttf", "assets/fonts/*.txt"]
+
+[tool.setuptools.dynamic]
+version = { attr = "liquid_glass.__version__" }

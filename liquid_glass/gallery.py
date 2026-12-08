@@ -425,5 +425,10 @@ def main(argv: list[str]) -> int:
     return app.exec()
 
 
+def demo() -> None:
+    """Console entry point (``liquid-glass``): run the gallery with command-line arguments."""
+    raise SystemExit(main(sys.argv))
+
+
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv))

@@ -3,7 +3,7 @@
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Tests](https://img.shields.io/badge/tests-27%20passing-brightgreen)
+[![CI](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml/badge.svg)](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml)
 
 Glass controls for PyQt6, in two layers: a set of real lens controls (bevel, chromatic
 dispersion, rim light, caustic, drop shadow) drawn by **one shared OpenGL 3.3 context**, and a
@@ -22,6 +22,7 @@ Python 3.10+ and PyQt6.
 ```sh
 pip install liquid-glass-pyqt6
 python -m liquid_glass.gallery   # the interactive gallery (three pages)
+liquid-glass                     # the same, from the console script
 ```
 
 From a checkout:
