@@ -1,13 +1,14 @@
-"""The gallery: every control on one page of glass.
+"""The gallery: every control on two pages of glass.
 
-    python demo.py                  # the window
-    python demo.py --grab win.png   # open it, grab one frame, quit
-    python demo.py --shot out.png 2 # render offscreen at 2x, no window
-    python demo.py --shot-dialog out.png
+    python demo.py                    # the window
+    python demo.py --grab win.png     # open it, grab one frame, quit
+    python demo.py --shot out.png 2   # render offscreen at 2x, no window
+    python demo.py --shot out.png 1.5 --page b --dialog
 """
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 
 from PyQt6.QtCore import QPointF, QRectF
 from PyQt6.QtGui import (
@@ -26,26 +27,107 @@ from liquid_glass.controls import (
     GlassCheckbox,
     GlassDialog,
     GlassInput,
+    GlassSearch,
     GlassSlider,
     GlassSlideToConfirm,
     GlassSwitch,
     GlassTabs,
 )
+from liquid_glass.extras import (
+    GlassAccordion,
+    GlassActionButton,
+    GlassDateReel,
+    GlassToaster,
+)
 from liquid_glass.layer import Ctx, GlassControl
+from liquid_glass.popups import (
+    GlassDropdownMenu,
+    GlassMenu,
+    GlassPopover,
+    GlassSelect,
+    MenuEntry,
+)
 from liquid_glass.scene import GlassScene, request_glass_surface_format
 from liquid_glass.tokens import GLASS_TOKENS
 from liquid_glass.widgets import GlassCard
 
-W = 1200
+W, H = 1200, 1000
 THEME = "dark"
 SURFACE = QColor("#0e1016")
+Paint = Callable[[QPainter], None]
 
 
-def build_layout() -> tuple[list[GlassControl], list[tuple[str, float, float]], float]:
+def wallpaper(title: str, subtitle: str, labels: list[tuple[str, float, float]]) -> Paint:
+    """A deep gradient with soft colour, a grid and words: enough detail to see the bend."""
+
+    def paint(p: QPainter) -> None:
+        g = QLinearGradient(0, 0, W, H)
+        g.setColorAt(0.0, QColor("#080a10"))
+        g.setColorAt(0.5, QColor("#141a26"))
+        g.setColorAt(1.0, QColor("#1d1224"))
+        p.fillRect(QRectF(0, 0, W, H), g)
+        for cx, cy, r, col in (
+            (140, 110, 300, QColor(70, 180, 255, 120)),
+            (1040, 120, 320, QColor(255, 90, 160, 100)),
+            (760, 780, 380, QColor(100, 255, 200, 80)),
+            (60, 700, 300, QColor(255, 160, 60, 90)),
+            (560, 420, 260, QColor(160, 120, 255, 70)),
+        ):
+            rg = QRadialGradient(cx, cy, r)
+            rg.setColorAt(0.0, col)
+            rg.setColorAt(1.0, QColor(0, 0, 0, 0))
+            p.fillRect(QRectF(cx - r, cy - r, r * 2, r * 2), rg)
+        p.setPen(QColor(255, 255, 255, 22))
+        for x in range(0, W, 40):
+            p.drawLine(x, 0, x, H)
+        for y in range(0, H, 40):
+            p.drawLine(0, y, W, y)
+
+        p.setPen(QColor(255, 255, 255, 235))
+        f = p.font()
+        f.setPixelSize(34)
+        f.setBold(True)
+        p.setFont(f)
+        p.drawText(QRectF(72, 52, 700, 44), 0, title)
+        f.setPixelSize(14)
+        f.setBold(False)
+        p.setFont(f)
+        p.setPen(QColor(255, 255, 255, 150))
+        p.drawText(QRectF(72, 94, 760, 24), 0, subtitle)
+
+        f.setPixelSize(12)
+        p.setFont(f)
+        p.setPen(QColor(255, 255, 255, 140))
+        for s, x, y in labels:
+            p.drawText(QPointF(x, y), s)
+        p.setPen(QColor(255, 255, 255, 90))
+        f.setPixelSize(11)
+        p.setFont(f)
+        p.drawText(
+            QRectF(80, H - 42, 1040, 20),
+            0,
+            "Tab focuses a control · Space/Enter activates · drag the slider, switch, tabs and reels · one shared OpenGL lens shader",
+        )
+
+    return paint
+
+
+def _settle_row(*controls: GlassControl) -> float:
+    return max(c.canvas_rect().bottom() for c in controls)
+
+
+def _nav_button(name: str, goto: Callable[[str], None]) -> GlassButton:
+    other = "b" if name == "a" else "a"
+    label = "Next page →" if name == "a" else "← Back"
+    b = GlassButton(QRectF(980, 60, 150, 40), label, font_size=12.0)
+    b.on_click = lambda: goto(other)
+    return b
+
+
+def page_a(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[str, float, float]], Paint]:
     controls: list[GlassControl] = []
     labels: list[tuple[str, float, float]] = []
 
-    # Left column.
     x = 80
     y = 150
     buttons = [
@@ -55,7 +137,7 @@ def build_layout() -> tuple[list[GlassControl], list[tuple[str, float, float]], 
     ]
     controls.extend(buttons)
     labels.append(("Buttons: hover / press / pull", x, y - 6))
-    y = max(c.canvas_rect().bottom() for c in buttons) + 20
+    y = _settle_row(*buttons) + 20
 
     group = GlassButtonGroup(QRectF(x, y, 360, 46), ["Day", "Week", "Month"])
     controls.append(group)
@@ -67,7 +149,7 @@ def build_layout() -> tuple[list[GlassControl], list[tuple[str, float, float]], 
     controls.extend([sw, cb])
     labels.append(("Switch: drag or flick", x, y - 6))
     labels.append(("Checkbox", x + 240, y - 6))
-    y = max(sw.canvas_rect().bottom(), cb.canvas_rect().bottom()) + 20
+    y = _settle_row(sw, cb) + 20
 
     sl = GlassSlider(QRectF(x, y, 520, 12), value=62, label="Volume")
     controls.append(sl)
@@ -87,7 +169,6 @@ def build_layout() -> tuple[list[GlassControl], list[tuple[str, float, float]], 
     inp = GlassInput(QRectF(x, y, 360, 52), text="Liquid glass", placeholder="Type here")
     controls.append(inp)
     labels.append(("Input: click it and type", x, y - 6))
-    left_bottom = inp.canvas_rect().bottom()
 
     # Right column.
     rx = 760
@@ -102,83 +183,83 @@ def build_layout() -> tuple[list[GlassControl], list[tuple[str, float, float]], 
     labels.append(("Badge", rx, ry - 6))
     ry = badge.canvas_rect().bottom() + 20
 
-    dialog = GlassDialog(QRectF(0, 0, W, 1))
+    dialog = GlassDialog(QRectF(0, 0, W, H))
     dialog_btn = GlassButton(QRectF(rx, ry, 200, 56), "Open dialog", tint=QColor("#ffffff"), tint_amount=0.08)
     dialog_btn.on_click = dialog.open_dialog
     controls.append(dialog_btn)
     labels.append(("Dialog: rises over the page", rx, ry - 6))
     ry = dialog_btn.canvas_rect().bottom() + 20
 
-    inp2 = GlassInput(QRectF(rx, ry, 380, 52), text="", placeholder="A second field", clearable=True)
+    inp2 = GlassInput(QRectF(rx, ry, 380, 52), text="", placeholder="A second field")
     controls.append(inp2)
     labels.append(("Input", rx, ry - 6))
-    right_bottom = inp2.canvas_rect().bottom()
 
-    height = max(left_bottom, right_bottom) + 70
-    dialog.rect = QRectF(0, 0, W, height)
+    controls.append(_nav_button("a", goto))
     controls.append(dialog)  # last: it draws over everything
-    return controls, labels, height
+    return controls, labels, wallpaper("LIQUID GLASS", "PyQt6 port of the liquid-glass React kit", labels)
 
 
-CONTROLS, LABELS, H = build_layout()
+def page_b(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[str, float, float]], Paint]:
+    controls: list[GlassControl] = []
+    labels: list[tuple[str, float, float]] = []
 
+    toaster = GlassToaster(QRectF(880, 160, 280, 54))
+    action = GlassActionButton(QRectF(80, 150, 190, 60), "Deploy")
+    action.on_action = lambda a: a.finish(True)
+    toast_btn = GlassButton(QRectF(300, 156, 160, 48), "Show toast", font_size=12.5)
+    toast_btn.on_click = lambda: toaster.toast("Installed with shaders")
+    controls.extend([toaster, action, toast_btn])
+    labels.append(("Action button: async states", 80, 144))
+    labels.append(("Toast", 880, 154))
+    y = _settle_row(action, toast_btn, toaster) + 22
 
-def wallpaper(p: QPainter) -> None:
-    """A deep gradient with soft colour, a grid and words: enough detail to see the bend."""
-    g = QLinearGradient(0, 0, W, H)
-    g.setColorAt(0.0, QColor("#080a10"))
-    g.setColorAt(0.5, QColor("#141a26"))
-    g.setColorAt(1.0, QColor("#1d1224"))
-    p.fillRect(QRectF(0, 0, W, H), g)
-    for cx, cy, r, col in (
-        (140, 110, 300, QColor(70, 180, 255, 120)),
-        (1040, 120, 320, QColor(255, 90, 160, 100)),
-        (760, 780, 380, QColor(100, 255, 200, 80)),
-        (60, 700, 300, QColor(255, 160, 60, 90)),
-        (560, 420, 260, QColor(160, 120, 255, 70)),
-    ):
-        rg = QRadialGradient(cx, cy, r)
-        rg.setColorAt(0.0, col)
-        rg.setColorAt(1.0, QColor(0, 0, 0, 0))
-        p.fillRect(QRectF(cx - r, cy - r, r * 2, r * 2), rg)
-    p.setPen(QColor(255, 255, 255, 22))
-    hh = int(H)
-    for x in range(0, W, 40):
-        p.drawLine(x, 0, x, hh)
-    for y in range(0, hh, 40):
-        p.drawLine(0, y, W, y)
-
-    p.setPen(QColor(255, 255, 255, 235))
-    f = p.font()
-    f.setPixelSize(34)
-    f.setBold(True)
-    p.setFont(f)
-    p.drawText(QRectF(72, 52, 700, 44), 0, "LIQUID GLASS")
-    f.setPixelSize(14)
-    f.setBold(False)
-    p.setFont(f)
-    p.setPen(QColor(255, 255, 255, 150))
-    p.drawText(QRectF(72, 94, 700, 24), 0, "PyQt6 port of the liquid-glass React kit")
-
-    f.setPixelSize(12)
-    p.setFont(f)
-    p.setPen(QColor(255, 255, 255, 140))
-    for s, x, y in LABELS:
-        p.drawText(QPointF(x, y), s)
-    p.setPen(QColor(255, 255, 255, 90))
-    f.setPixelSize(11)
-    p.setFont(f)
-    p.drawText(
-        QRectF(80, H - 42, 1000, 20),
-        0,
-        "Tab focuses a control · Space/Enter activates · the glass is drawn by one shared OpenGL lens shader",
+    sel = GlassSelect(QRectF(80, y, 220, 52), ["Overview", "Methods", "Results"])
+    dd = GlassDropdownMenu(QRectF(330, y, 180, 52), ["Rename", "Duplicate", "Delete"])
+    pop = GlassPopover(
+        QRectF(540, y, 180, 52),
+        lambda p, r, ctx: (
+            p.drawText(r, 0, "A small surface\nunfolding right here."),
+        ),
+        label="Popover",
     )
+    menu = GlassMenu(QRectF(750, y, 180, 52), [MenuEntry("Copy", "Ctrl+C"), MenuEntry("Paste", "Ctrl+V"), MenuEntry("Settings")])
+    controls.extend([sel, dd, pop, menu])
+    labels.append(("Select: the list is one liquid", 80, y - 6))
+    labels.append(("Dropdown", 330, y - 6))
+    labels.append(("Popover", 540, y - 6))
+    labels.append(("Menu", 750, y - 6))
+    y = _settle_row(sel, dd, pop, menu) + 40
+
+    search = GlassSearch(QRectF(80, y, 340, 52), ["Liquid glass", "Glass button", "Frosted card", "Spring physics", "OpenGL runtime", "Refraction map"])
+    controls.append(search)
+    labels.append(("Search: grows into its results", 80, y - 6))
+
+    acc = GlassAccordion(
+        QRectF(480, y, 360, 330),
+        [
+            ("Optics", "SDF bevel, chromatic dispersion, mip-blurred backdrop."),
+            ("Springs", "Damped springs, not tweens; the loop sleeps at rest."),
+            ("Context", "One OpenGL context draws every surface."),
+        ],
+    )
+    controls.append(acc)
+    labels.append(("Accordion", 480, y - 12))
+
+    reel = GlassDateReel(QRectF(880, y, 280, 220))
+    controls.append(reel)
+    labels.append(("Date reel: drag or scroll a wheel", 880, y - 6))
+
+    controls.append(_nav_button("b", goto))
+    return controls, labels, wallpaper("LIQUID GLASS · MORE", "Action, popups, search, accordion, toast, date reel", labels)
 
 
-def ctx_of(scene_pointer: QPointF | None = None) -> Ctx:
+PAGES = {"a": page_a, "b": page_b}
+
+
+def ctx_of(scene_pointer: QPointF | None = None, theme: str = THEME) -> Ctx:
     return Ctx(
-        tokens=GLASS_TOKENS[THEME],
-        theme=THEME,
+        tokens=GLASS_TOKENS[theme],
+        theme=theme,
         surface=SURFACE,
         pointer=scene_pointer or QPointF(-1e5, -1e5),
         pointer_active=scene_pointer is not None,
@@ -191,37 +272,56 @@ def settle(controls: list[GlassControl], frames: int = 180) -> None:
             c.step(1 / 60.0, False)
 
 
-def shot(path: str, dpr: float = 1.0, dialog_open: bool = False) -> None:
+def shot(path: str, dpr: float = 1.0, page: str = "a", dialog: bool = False) -> None:
     from liquid_glass.offscreen import render_offscreen
     from liquid_glass.runtime import Page
 
-    settle(CONTROLS)
-    if dialog_open:
-        dialog = next(c for c in CONTROLS if isinstance(c, GlassDialog))
-        dialog.open_dialog()
-        settle(CONTROLS, 90)
-    page = Page(width=W, height=H, dpr=dpr, theme=THEME, surface=SURFACE, paint=wallpaper)
-    page.lenses = [c.build_view(ctx_of(QPointF(700, 420))) for c in CONTROLS if c.visible]
-    render_offscreen(page).save(path)
+    controls, _labels, paint = PAGES[page](lambda name: None)
+    settle(controls)
+    if page == "b":
+        next(c for c in controls if isinstance(c, GlassToaster)).toast("Installed with shaders")
+        settle(controls, 80)
+    if dialog:
+        d = next(c for c in controls if isinstance(c, GlassDialog))
+        d.open_dialog()
+        settle(controls, 90)
+    page_obj = Page(width=W, height=H, dpr=dpr, theme=THEME, surface=SURFACE, paint=paint)
+    page_obj.lenses = [v for c in controls if c.visible for v in c.build_views(ctx_of(QPointF(700, 420)))]
+    render_offscreen(page_obj).save(path)
     print("saved", path)
 
 
+class Demo:
+    """The window: two pages of glass, turned behind a swept band."""
+
+    def __init__(self) -> None:
+        controls, _labels, paint = page_a(self.goto)
+        self.scene = GlassScene(paint, controls, theme=THEME, surface=SURFACE)
+        self.scene.resize(W, H)
+        self.scene.setWindowTitle("Liquid Glass for PyQt6")
+
+    def goto(self, name: str) -> None:
+        controls, _labels, paint = PAGES[name](self.goto)
+        self.scene.sweep(on_middle=lambda: self.scene.set_content(paint, controls))
+
+    def show(self) -> None:
+        self.scene.show()
+
+
 def main(argv: list[str]) -> int:
-    if "--shot" in argv or "--shot-dialog" in argv:
-        dialog_open = "--shot-dialog" in argv
-        flag = "--shot-dialog" if dialog_open else "--shot"
-        i = argv.index(flag)
+    if "--shot" in argv:
+        i = argv.index("--shot")
         path = argv[i + 1] if i + 1 < len(argv) else "gallery.png"
+        dpr = float(argv[i + 2]) if i + 2 < len(argv) and not argv[i + 2].startswith("--") else 1.0
+        page = argv[argv.index("--page") + 1] if "--page" in argv else "a"
         app = QGuiApplication(argv[:1])
-        shot(path, float(argv[i + 2]) if i + 2 < len(argv) else 1.0, dialog_open)
+        shot(path, dpr, page, "--dialog" in argv)
         return 0
 
     request_glass_surface_format(4)
     app = QApplication(argv)
-    scene = GlassScene(wallpaper, CONTROLS, theme=THEME, surface=SURFACE)
-    scene.resize(W, int(H))
-    scene.setWindowTitle("Liquid Glass for PyQt6")
-    scene.show()
+    demo = Demo()
+    demo.show()
     if "--grab" in argv:
         from PyQt6.QtCore import QTimer
 
@@ -229,7 +329,7 @@ def main(argv: list[str]) -> int:
         path = argv[i + 1] if i + 1 < len(argv) else "window.png"
 
         def grab() -> None:
-            scene.grabFramebuffer().save(path)
+            demo.scene.grabFramebuffer().save(path)
             print("saved", path)
             app.quit()
 

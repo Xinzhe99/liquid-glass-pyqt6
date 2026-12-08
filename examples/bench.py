@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PyQt6.QtGui import QGuiApplication
 
-from demo import CONTROLS, THEME, H, W, ctx_of, wallpaper
+from demo import PAGES, THEME, H, W, ctx_of
 from liquid_glass.offscreen import offscreen_runtime
 from liquid_glass.runtime import Page
 
@@ -22,10 +22,10 @@ def main(argv: list[str]) -> int:
     dpr = float(argv[2]) if len(argv) > 2 else 1.5
     nocache = "nocache" in argv
     app = QGuiApplication(argv[:1])  # noqa: F841 - kept alive for the GL context
-    controls = CONTROLS
-    page = Page(width=W, height=H, dpr=dpr, theme=THEME, surface=ctx_of().surface, paint=wallpaper)
+    controls, _labels, paint = PAGES["a"](lambda name: None)
+    page = Page(width=W, height=H, dpr=dpr, theme=THEME, surface=ctx_of().surface, paint=paint)
     ctx = ctx_of()
-    page.lenses = [c.build_view(ctx) for c in controls if c.visible]
+    page.lenses = [v for c in controls if c.visible for v in c.build_views(ctx)]
     with offscreen_runtime(round(W * dpr), round(H * dpr)) as off:
         runtime, gl = off.runtime, off.gl
         # Settle everything, then animate the slider's thumb.
@@ -41,7 +41,7 @@ def main(argv: list[str]) -> int:
             slider.set_fraction(0.2 + 0.7 * (0.5 - 0.5 * __import__("math").cos(i / 12)))
             for c in controls:
                 c.step(1 / 60, False)
-            page.lenses = [c.build_view(ctx) for c in controls if c.visible]
+            page.lenses = [v for c in controls if c.visible for v in c.build_views(ctx)]
             if nocache:
                 for j, v in enumerate(page.lenses):
                     v.back_version = v.front_version = (i + 1) * 100 + j

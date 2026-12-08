@@ -33,6 +33,12 @@ QUAD = (ctypes.c_float * 24)(
     1, 1, 1, 1,
 )
 
+FLAT_FRAG = """#version 330 core
+uniform vec4 uColor;
+out vec4 outColor;
+void main() { outColor = uColor; }
+"""
+
 COPY_FRAG = """#version 330 core
 in vec2 vUv;
 uniform sampler2D uTex;
@@ -54,6 +60,7 @@ class LensView:
     lens: LensState
     paint_back: Callable[[QPainter], None] | None = None
     paint_front: Callable[[QPainter], None] | None = None
+    dim: float = 0.0  # >0: a page-dim marker; the runtime dims the page and never draws this view
     fg_hide: float = 0.0
     surface: tuple[float, float, float] | None = None
     light_dir: tuple[float, float] = (0.0, -1.0)
@@ -75,6 +82,7 @@ class Page:
     paint: Callable[[QPainter], None] | None = None
     lenses: list[LensView] = field(default_factory=list)
     version: int = 0
+    dim: float = 0.0
     image: QImage | None = None
 
     def tokens(self):
@@ -92,6 +100,8 @@ class Page:
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             p.scale(self.dpr, self.dpr)
             self.paint(p)
+            if self.dim > 0:
+                p.fillRect(QRectF(0, 0, self.width, self.height), QColor(6, 8, 12, round(self.dim * 255)))
             p.end()
         self.image = img
         return img
@@ -127,8 +137,15 @@ class GlassRuntime:
             COPY_FRAG,
             [(0, "aPos"), (1, "aUv")],
         )
+        self.flat_program = G.compile_program(
+            gl,
+            (SHADER_DIR / "lens.vert").read_text(encoding="utf-8"),
+            FLAT_FRAG,
+            [(0, "aPos"), (1, "aUv")],
+        )
         self.loc = {n: gl.glGetUniformLocation(self.program, n.encode()) for n in (*UNIFORMS, "uBack", "uFront")}
         self.copy_loc = {n: gl.glGetUniformLocation(self.copy_program, n.encode()) for n in ("uTex",)}
+        self.flat_loc = gl.glGetUniformLocation(self.flat_program, b"uColor")
         self.vao = ctypes.c_uint(0)
         gl.glGenVertexArrays(1, ctypes.byref(self.vao))
         gl.glBindVertexArray(self.vao.value)
@@ -194,11 +211,17 @@ class GlassRuntime:
         gl.glClearColor(color.redF(), color.greenF(), color.blueF(), color.alphaF())
         gl.glClear(G.GL_COLOR_BUFFER_BIT)
 
-    def render(self, page: Page) -> None:
-        """Draws the page and every lens into the bound framebuffer (device px)."""
+    def render(self, page: Page, band: tuple[float, tuple[str, ...]] | None = None) -> None:
+        """Draws the page, an optional sweep band and every lens into the bound framebuffer."""
         gl = self.gl
         dpr = page.dpr
         dev_w, dev_h = round(page.width * dpr), round(page.height * dpr)
+        # A dim view is a marker, not a pass: it dims the page image every lens samples.
+        dim = max((v.dim for v in page.lenses), default=0.0)
+        if abs(dim - page.dim) > 1e-4:
+            page.dim = dim
+            page.image = None
+            page.version += 1
         page_img = page.ensure_image()
         key = (page.version, page_img.cacheKey(), dev_w, dev_h)
         if key != self.page_key:
@@ -212,15 +235,37 @@ class GlassRuntime:
         gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
         self._draw_quad(self.copy_program)
 
+        if band is not None:
+            self._draw_band(dev_w, dev_h, band[0], band[1])
+
         gl.glEnable(G.GL_BLEND)
         gl.glBlendFunc(0x0001, 0x0303)  # ONE, ONE_MINUS_SRC_ALPHA: layers are premultiplied
 
         for lens in page.lenses:
-            self._draw_lens(page, lens)
+            if lens.dim <= 0:
+                self._draw_lens(page, lens)
 
         gl.glDisable(G.GL_BLEND)
         gl.glUseProgram(0)
         gl.glBindVertexArray(0)
+
+    def _draw_band(self, w: int, h: int, progress: float, colors: tuple[str, ...]) -> None:
+        """A band of colour crossing the page (the sweep): four vertical strips."""
+        gl = self.gl
+        bw = w * 0.42
+        x0 = -bw + progress * (w + 2 * bw)
+        n = len(colors)
+        for i, name in enumerate(colors):
+            c = QColor(name)
+            left = round(x0 + bw * i / n)
+            right = round(x0 + bw * (i + 1) / n)
+            if right <= 0 or left >= w:
+                continue
+            gl.glViewport(max(left, 0), 0, max(1, min(right, w) - max(left, 0)), h)
+            gl.glUseProgram(self.flat_program)
+            gl.glUniform4f(self.flat_loc, c.redF(), c.greenF(), c.blueF(), 1.0)
+            gl.glBindVertexArray(self.vao.value)
+            gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
 
     def _draw_lens(self, page: Page, view: LensView) -> None:
         gl = self.gl

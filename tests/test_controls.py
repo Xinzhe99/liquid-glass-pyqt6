@@ -4,16 +4,20 @@ from __future__ import annotations
 import unittest
 
 from PyQt6.QtCore import QPointF, QRectF
+from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication
 
 from liquid_glass.controls import (
     GlassButton,
     GlassCheckbox,
+    GlassSearch,
     GlassSlider,
     GlassSlideToConfirm,
     GlassSwitch,
     GlassTabs,
 )
+from liquid_glass.layer import Ctx
+from liquid_glass.tokens import GLASS_TOKENS
 
 
 def settle(c, n: int = 800) -> None:
@@ -80,6 +84,21 @@ class ControlsTest(unittest.TestCase):
         sd.pointer_release(QPointF(cx + 320, cy), 0)
         self.assertTrue(sd.confirmed)
         self.assertGreater(sd.pos.x, 0.9)
+
+    def test_search_lens_spans_its_field(self) -> None:
+        # Custom lens() overrides must be in design units: a 52px field is not 52 design units.
+        s = GlassSearch(QRectF(0, 0, 340, 52), ["Liquid glass"])
+        ctx = Ctx(
+            tokens=GLASS_TOKENS["dark"],
+            theme="dark",
+            surface=QColor("#111318"),
+            pointer=QPointF(-1, -1),
+            pointer_active=False,
+        )
+        lens = s.lens(ctx)
+        u = s.unit()
+        self.assertAlmostEqual(lens.hx * u, s.rect.width() / 2, delta=0.5)
+        self.assertAlmostEqual(lens.x * u + s.canvas_rect().x(), s.rect.center().x(), delta=0.5)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Tests](https://img.shields.io/badge/tests-10%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-11%20passing-brightgreen)
 
 Glass controls for PyQt6: every surface is a refracting lens with a bevel, chromatic
 dispersion, a rim light, a caustic and a drop shadow, drawn by **one shared OpenGL 3.3 context**
@@ -20,11 +20,14 @@ Python 3.10+ and PyQt6.
 pip install PyQt6
 git clone https://github.com/Xinzhe99/liquid-glass-pyqt6.git
 cd liquid-glass-pyqt6
-python demo.py                  # the interactive gallery
+python demo.py                  # the interactive gallery (two pages)
+python demo.py --page b        # start on the second page
 python demo.py --grab win.png   # open it, grab one frame, quit
 python demo.py --shot out.png 2 # render offscreen at 2x, no window
+python demo.py --shot d.png 1.5 --dialog
 python examples/button_preview.py button.png
 python examples/embed_scene.py  # in an ordinary Qt window
+python examples/bench.py        # frame cost
 python -m unittest discover -s tests
 ```
 
@@ -86,6 +89,17 @@ Controls are Qt objects with signals (`clicked`, `toggled(bool)`, `valueChanged(
 | Travel | `GlassTabs` | Segmented control whose selection travels as a lens that magnifies what it passes. |
 | Rise | `GlassDialog` | Pane of frosted glass that rises over the dimmed page; modal, with OK / Cancel. |
 | Type | `GlassInput` | Text field of glass with caret, placeholder, clear button and clipboard paste. |
+| Drop | `GlassActionButton` | Arrow droplet: press and it melts into a spinner, then a check. |
+| Unfold | `GlassSelect` | Trigger that unfolds into a list; the list is one body of glass. |
+| Unroll | `GlassDropdownMenu` | Menu of actions under a trigger. |
+| Bud | `GlassPopover` | Arbitrary content in a small surface that unfolds from its trigger. |
+| List | `GlassMenu` | Menu entries with keyboard shortcuts. |
+| Part | `GlassAccordion` | Tiles that part to let one open; the open tile carries the lens. |
+| Turn | `GlassDateReel` | Three wheels of dates turning like drums under one pane. |
+| Seek | `GlassSearch` | Search field that grows down into its results. |
+The gallery has two pages; `Next page →` sweeps the page behind a band of colour.
+
+![The second page](docs/images/more.png)
 
 ![Button at rest, hovered, pressed](docs/images/button-light.png)
 
@@ -126,8 +140,8 @@ Measured with `python examples/bench.py 120 1.5` (gallery, one slider animating)
 
 | Device pixels | Cached layers | Re-upload every layer |
 | --- | --- | --- |
-| 1800 × 1484 | **1.4 ms/frame**, 1 upload/frame | 8.3 ms/frame, 28 uploads/frame |
-| 2400 × 1979 | **2.2 ms/frame**, 1 upload/frame | 12.3 ms/frame, 28 uploads/frame |
+| 1800 × 1500 | **1.4 ms/frame**, 1 upload/frame | 8.1 ms/frame, 30 uploads/frame |
+| 2400 × 2000 | **1.9 ms/frame**, 1 upload/frame | 13.2 ms/frame, 30 uploads/frame |
 
 The saves come from the kit's cost model: back and front layers have their own version stamps
 (only the animating control re-uploads), the page texture is cached, QImage rows are uploaded
@@ -144,10 +158,13 @@ capped at 2, as upstream does.
 | `liquid_glass/physics.py` | springs, optics, `pressed_lens` |
 | `liquid_glass/tokens.py` | light/dark glass palette |
 | `liquid_glass/layer.py` | `GlassControl`: canvas, layers, light, pull, pointer/keyboard |
-| `liquid_glass/controls.py` | the controls in the table above |
+| `liquid_glass/controls.py` | buttons, switch, checkbox, slider, tabs, slide, badge, group, input, dialog, search |
+| `liquid_glass/popups.py` | `GlassSelect`, `GlassDropdownMenu`, `GlassPopover`, `GlassMenu` |
+| `liquid_glass/extras.py` | `GlassActionButton`, `GlassAccordion`, `GlassToaster`, `GlassDateReel` |
 | `liquid_glass/widgets.py` | `GlassCard` |
-| `liquid_glass/scene.py` | `GlassScene`, event routing, focus, modal routing |
+| `liquid_glass/scene.py` | `GlassScene`, event routing, focus, modal routing, page sweep |
 | `liquid_glass/offscreen.py` | render a page to a `QImage` without a window |
+| `demo.py` | the two-page gallery |
 | `examples/` | button preview, embedding, benchmark |
 | `tests/` | interaction, scene routing and offscreen render tests |
 
@@ -156,12 +173,9 @@ capped at 2, as upstream does.
 The shader, the spring integrator, the optics, the theme tokens and the control proportions come
 from the kit. The PyQt6 port differs in how it is hosted: controls are objects drawn inside one
 scene rather than individual widgets, and the page is a `QPainter` snapshot rather than a walk of
-the DOM. The eight standalone controls were compared against the kit's docs pages (button,
-switch, checkbox, slider, tabs); the shared shader keeps the look close.
-
-Not ported yet: `GlassActionButton` (gooey droplet), `GlassSelect` / `GlassDropdownMenu` /
-`GlassPopover` / `GlassMenu`, `GlassToaster`, `GlassAccordion`, `GlassDateReel`, `GlassSearch`,
-`sweepPage`. The renderer already supports them; each is a new control.
+the DOM. Every component in the kit's docs has a PyQt6 counterpart here (button, action button,
+badge, tabs, slide to confirm, switch, checkbox, slider, select, dropdown, popover, menu, search,
+accordion, date reel, toast, dialog), plus the page sweep; the shared shader keeps the look close.
 
 ## Contributing
 

@@ -20,14 +20,17 @@ from .controls import (
     GlassCheckbox,
     GlassDialog,
     GlassInput,
+    GlassSearch,
     GlassSlider,
     GlassSlideToConfirm,
     GlassSwitch,
     GlassTabs,
 )
+from .extras import GlassAccordion, GlassActionButton, GlassDateReel, GlassToaster
 from .layer import Ctx, GlassControl, SurfaceSpec
 from .offscreen import render_offscreen
 from .physics import GlassOptics, LensState, S, clamp, lerp, saturate, step_spring
+from .popups import GlassDropdownMenu, GlassMenu, GlassPopover, GlassSelect, MenuEntry
 from .runtime import GlassRuntime, LensView, Page
 from .scene import GlassScene, request_glass_surface_format
 from .tokens import GLASS_TOKENS, GlassTokens
@@ -38,24 +41,34 @@ __version__ = "0.1.0"
 __all__ = [
     "GLASS_TOKENS",
     "Ctx",
+    "GlassAccordion",
+    "GlassActionButton",
     "GlassBadge",
     "GlassButton",
     "GlassButtonGroup",
     "GlassCard",
     "GlassCheckbox",
     "GlassControl",
+    "GlassDateReel",
     "GlassDialog",
+    "GlassDropdownMenu",
     "GlassInput",
+    "GlassMenu",
     "GlassOptics",
+    "GlassPopover",
     "GlassRuntime",
     "GlassScene",
+    "GlassSearch",
+    "GlassSelect",
     "GlassSlideToConfirm",
     "GlassSlider",
     "GlassSwitch",
     "GlassTabs",
+    "GlassToaster",
     "GlassTokens",
     "LensState",
     "LensView",
+    "MenuEntry",
     "Page",
     "S",
     "SurfaceSpec",

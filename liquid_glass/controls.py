@@ -19,8 +19,10 @@ from .physics import (
     pressed_lens,
     saturate,
     scaled,
+    smooth,
     step_spring,
 )
+from .runtime import LensView
 from .tokens import WHITE_FROST_CENTER, WHITE_FROST_EDGE, GlassTokens
 
 ACCENT = QColor("#3291FF")
@@ -945,9 +947,29 @@ class GlassDialog(GlassControl):
         self._pane_h = 280.0
         self._down = ""
 
-    # The dialog's canvas is the whole page, with no room needed around it.
-    def margins(self) -> tuple[float, float, float, float]:
-        return 0.0, 0.0, 0.0, 0.0
+    # The glass is the pane; the dim is its own full-page overlay view.
+    def canvas_rect(self) -> QRectF:
+        cx, cy = self.rect.center().x(), self.rect.center().y() + 26
+        w, h = self._pane_w + 160, self._pane_h + 186
+        return QRectF(cx - w / 2, cy - h / 2, w, h)
+
+    def build_views(self, ctx: Ctx) -> list[LensView]:
+        views = super().build_views(ctx)
+        if self.dim > 0:
+            views.insert(
+                0,
+                LensView(
+                    key=(id(self), "dim"),
+                    left=self.rect.x(),
+                    top=self.rect.y(),
+                    width=self.rect.width(),
+                    height=self.rect.height(),
+                    unit=self.unit(),
+                    lens=self.lens(ctx),
+                    dim=self.dim,
+                ),
+            )
+        return views
 
     def pane_rect(self) -> QRectF:
         cx, cy = self.rect.center().x(), self.rect.center().y() + (1 - saturate(self.rise.x)) * 26
@@ -992,14 +1014,15 @@ class GlassDialog(GlassControl):
         pr = self.pane_rect()
         c = self.canvas_rect()
         k = saturate(self.rise.x)
+        d = self.du
         return LensState(
-            x=pr.center().x() - c.x(),
-            y=pr.center().y() - c.y(),
-            hx=pr.width() / 2,
-            hy=pr.height() / 2,
-            radius=28.0,
-            bevel=42.0,
-            refract=22.0 * (0.4 + 0.6 * k),
+            x=d(pr.center().x() - c.x()),
+            y=d(pr.center().y() - c.y()),
+            hx=d(pr.width() / 2),
+            hy=d(pr.height() / 2),
+            radius=d(28.0),
+            bevel=d(42.0),
+            refract=d(22.0 * (0.4 + 0.6 * k)),
             mag=0.0,
             disp=0.1,
             blur_center=0.9,
@@ -1010,15 +1033,11 @@ class GlassDialog(GlassControl):
             inner=0.1,
             top_refl=0.35,
             shadow_opacity=0.3,
-            shadow_softness=40.0,
-            shadow_offset=24.0,
+            shadow_softness=d(40.0),
+            shadow_offset=d(24.0),
             frost_center=int(QColor("#3a3f4a").rgba()),
             frost_edge=int(QColor("#1b1d23").rgba()),
         )
-
-    def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
-        if self.dim > 0:
-            p.fillRect(QRectF(0, 0, self.rect.width(), self.rect.height()), QColor(6, 8, 12, int(self.dim * 255)))
 
     def _buttons(self) -> tuple[QRectF, QRectF]:
         pr = self.pane_rect()
@@ -1094,3 +1113,167 @@ class GlassDialog(GlassControl):
         if self.is_open:
             self.accepted.emit()
             self.close_dialog()
+
+
+class GlassSearch(GlassInput):
+    """A search field that grows down into its results: one body of glass, several layers."""
+
+    resultSelected = pyqtSignal(str)
+
+    def __init__(self, rect: QRectF, results: list[str], *, placeholder: str = "Search", max_rows: int = 4) -> None:
+        super().__init__(rect, placeholder=placeholder)
+        self.all_results = results
+        self.filtered = results
+        self.max_rows = max_rows
+        self.hover = -1
+        self.open_spring = S()
+        self.open_amount = 0.0
+        self.textChanged.connect(self._filter)
+
+    def _filter(self, text: str) -> None:
+        needle = text.strip().lower()
+        self.filtered = [r for r in self.all_results if needle in r.lower()][: self.max_rows] if needle else self.all_results[: self.max_rows]
+        self.hover = -1
+        self.version += 1
+        self.front_version += 1
+        self.wake()
+
+    def panel_height(self) -> float:
+        return 10.0 + len(self.filtered) * 34.0 if self.open_amount > 0.001 else 0.0
+
+    def canvas_rect(self) -> QRectF:
+        r = self.rect
+        if self.open_amount <= 0.001:
+            return r.adjusted(-24, -18, 24, 30)
+        return r.adjusted(-24, -18, 24, 24 + 10 + self.max_rows * 34 + 40)
+
+    def field_local(self) -> QRectF:
+        c = self.canvas_rect()
+        return QRectF(self.rect.x() - c.x(), self.rect.y() - c.y(), self.rect.width(), self.rect.height())
+
+    def row_rect(self, i: int) -> QRectF:
+        return QRectF(self.rect.x() + 6, self.rect.bottom() + 6 + 6 + i * 34, self.rect.width() - 12, 34)
+
+    def hit_rect(self) -> QRectF:
+        r = self.rect
+        if self.open_amount > 0.001:
+            r = r.united(QRectF(self.rect.x(), self.rect.bottom(), self.rect.width(), 10 + len(self.filtered) * 34))
+        return r
+
+    def focus_in(self, visible: bool = False) -> None:
+        super().focus_in(visible)
+        self.wake()
+
+    def step_extra(self, dt: float, reduced: bool) -> bool:
+        target = 1.0 if self.focused and (self.filtered or self.text) else 0.0
+        if reduced:
+            self.open_spring = S(target)
+            self.open_amount = target
+            return False
+        moving = step_spring(self.open_spring, target, 17.0, 0.85, dt)
+        self.open_amount = saturate(self.open_spring.x)
+        return moving
+
+    def lens(self, ctx: Ctx) -> LensState:
+        k = smooth(0.0, 1.0, self.open_amount)
+        f = self.field_local()
+        d = self.du
+        ph = 10 + len(self.filtered) * 34
+        hy = lerp(self.rect.height() / 2, (self.rect.height() + 6 + ph) / 2, k)
+        cy = lerp(f.center().y(), f.center().y() + hy - self.rect.height() / 2, k)
+        return LensState(
+            x=d(f.center().x()),
+            y=d(cy),
+            hx=d(self.rect.width() / 2),
+            hy=d(hy),
+            radius=d(lerp(self.rect.height() / 2, 16.0, k)),
+            bevel=d(lerp(26.0, 30.0, k)),
+            refract=d(lerp(8.0, 20.0, k)),
+            disp=0.12 * (1 - k),
+            blur_center=lerp(0.35, 1.0, k),
+            blur_edge=lerp(2.2, 2.8, k),
+            frost=lerp(0.06, 0.38, k),
+            rim=0.55,
+            caustic=0.08 * (1 - k),
+            inner=0.1 * (1 - k),
+            top_refl=0.35 * (1 - k * 0.5),
+            shadow_opacity=lerp(0.16, 0.28, k),
+            shadow_softness=d(lerp(20.0, 30.0, k)),
+            shadow_offset=d(lerp(10.0, 16.0, k)),
+            frost_center=int(QColor("#3a3f4a" if ctx.theme == "dark" else "#f9fafc").rgba()),
+            frost_edge=int(QColor("#1b1d23" if ctx.theme == "dark" else "#e2e4e9").rgba()),
+        )
+
+    def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        if self.open_amount <= 0.01 or self.hover < 0:
+            return
+        r = self.row_rect(self.hover)
+        c = self.canvas_rect()
+        local = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
+        P.fill_round(p, local, 9, QColor(255, 255, 255, 28))
+
+    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        t: GlassTokens = ctx.tokens  # type: ignore[assignment]
+        f = self.field_local()
+        super().paint_front(p, f, ctx)
+        if self.open_amount <= 0.02:
+            return
+        c = self.canvas_rect()
+        visible = smooth(0.15, 1.0, self.open_amount)
+        p.save()
+        p.setClipRect(QRectF(f.x(), f.bottom() + 6, f.width(), (10 + len(self.filtered) * 34) * visible))
+        if not self.filtered:
+            P.text(p, "No results", QRectF(f.x(), f.bottom() + 12, f.width(), 30), 12, QColor(t.text_muted), align=Qt.AlignmentFlag.AlignHCenter)
+        for i, res in enumerate(self.filtered):
+            r = self.row_rect(i)
+            local = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
+            P.text(p, res, local.adjusted(10, 0, -10, 0), 12.5, QColor(t.text), align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        p.restore()
+
+    def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
+        if self.open_amount > 0.5:
+            for i in range(len(self.filtered)):
+                if self.row_rect(i).contains(point):
+                    self._choose(i)
+                    return True
+        return super().pointer_press(point, button_id)
+
+    def pointer_move(self, point: QPointF, pressed: bool) -> None:
+        super().pointer_move(point, pressed)
+        if self.open_amount <= 0.01:
+            return
+        hover = -1
+        for i in range(len(self.filtered)):
+            if self.row_rect(i).contains(point):
+                hover = i
+                break
+        if hover != self.hover:
+            self.hover = hover
+            self.version += 1
+            self.wake()
+
+    def _choose(self, i: int) -> None:
+        value = self.filtered[i]
+        self._set_text(value, len(value))
+        self.resultSelected.emit(value)
+        self.open_spring.v = 0.0
+        self.focus_out()
+        self.wake()
+
+    def key_press(self, e: QKeyEvent) -> bool:
+        if self.open_amount > 0.3 and self.filtered:
+            if e.key() == Qt.Key.Key_Down:
+                self.hover = min(len(self.filtered) - 1, self.hover + 1)
+                self.version += 1
+                return True
+            if e.key() == Qt.Key.Key_Up:
+                self.hover = max(0, self.hover - 1)
+                self.version += 1
+                return True
+            if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.hover >= 0:
+                self._choose(self.hover)
+                return True
+            if e.key() == Qt.Key.Key_Escape:
+                self.focus_out()
+                return True
+        return super().key_press(e)

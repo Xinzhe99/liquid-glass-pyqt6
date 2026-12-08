@@ -122,6 +122,10 @@ class GlassControl(QObject):
     def unit(self) -> float:
         return getattr(self, "_unit", max(self.host_height(), 1.0) / DESIGN_HEIGHT)
 
+    def du(self, v: float) -> float:
+        """Logical px in the shader's design units (custom lens() overrides use this)."""
+        return v / self.unit()
+
     def host_rect(self) -> QRectF:
         return self.rect
 
@@ -215,6 +219,10 @@ class GlassControl(QObject):
 
     def key_press(self, e: QKeyEvent) -> bool:
         """Handle a key while focused; True when it was used."""
+        return False
+
+    def wheel_event(self, delta: int, point: QPointF) -> bool:
+        """Handle a wheel step over this control; True when it was used."""
         return False
 
     def focus_in(self, visible: bool = False) -> None:
@@ -374,6 +382,13 @@ class GlassControl(QObject):
             p.setPen(QPen(QColor("#3291FF"), 2))
             r = box.adjusted(-3, -3, 3, 3)
             p.drawRoundedRect(r, min(r.width(), r.height()) / 2, min(r.width(), r.height()) / 2)
+
+    def build_views(self, ctx: Ctx) -> list[LensView]:
+        """The glass this control draws: one lens by default, more for a control of several parts."""
+        return [self.build_view(ctx)]
+
+    def dismiss(self) -> None:
+        """Close a transient surface (a popup) when a press lands elsewhere."""
 
     def build_view(self, ctx: Ctx) -> LensView:
         self._last_ctx = ctx

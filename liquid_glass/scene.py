@@ -57,6 +57,11 @@ class GlassScene(QOpenGLWidget):
         self._timer.timeout.connect(self._tick)
         self._clock = QElapsedTimer()
         self._reduced = False
+        # The page sweep: [progress, colours], or None.
+        self._sweep: list | None = None
+        self._sweep_next: str | None = None
+        self._sweep_middle = None
+        self._sweep_switched = False
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, False)
@@ -81,6 +86,18 @@ class GlassScene(QOpenGLWidget):
         if c in self._focus:
             self._focus.remove(c)
             self._focus_index = -1
+        self.wake()
+
+    def set_content(self, paint_page: Callable[[QPainter], None], controls: list[GlassControl]) -> None:
+        """Replaces the page and its controls (the glass runtime and context stay)."""
+        self.paint_page = paint_page
+        self.controls = controls
+        for c in controls:
+            c.wake = self.wake
+        self._focus = [c for c in controls if c.focusable]
+        self._focus_index = -1
+        self._pressed = None
+        self._page = None
         self.wake()
 
     def set_theme(self, theme: str, surface: QColor | None = None) -> None:
@@ -118,8 +135,30 @@ class GlassScene(QOpenGLWidget):
             return
         page = self._page_now()
         ctx = self._ctx()
-        page.lenses = [c.build_view(ctx) for c in self.controls if c.visible]
-        self._runtime.render(page)
+        views: list = []
+        for c in self.controls:
+            if c.visible:
+                views.extend(c.build_views(ctx))
+        page.lenses = views
+        band = None
+        if self._sweep is not None:
+            band = (self._sweep[0], self._sweep[1])
+        self._runtime.render(page, band=band)
+
+    # -- page sweep -----------------------------------------------------------------------
+    SWEEP_COLORS = ("#3291FF", "#7c5cff", "#ff6ea8", "#ffc46b")
+
+    def sweep(self, theme: str | None = None, on_middle=None) -> None:
+        """Turns the page behind a band of colour: at its middle, switches the theme and/or runs a callback."""
+        if self._sweep is not None:
+            return
+        self._sweep = [0.0, self.SWEEP_COLORS]  # type: ignore[assignment]
+        self._sweep_next = theme
+        self._sweep_middle = on_middle
+        self._sweep_switched = False
+        self._clock.restart()
+        self._timer.start()
+        self.wake()
 
     # -- animation ------------------------------------------------------------------------
     def wake(self) -> None:
@@ -133,6 +172,19 @@ class GlassScene(QOpenGLWidget):
         moving = False
         for c in self.controls:
             moving = c.step(dt, self._reduced) or moving
+        if self._sweep is not None:
+            self._sweep[0] = min(1.0, self._sweep[0] + dt / 0.75)
+            if self._sweep[0] >= 0.5 and not self._sweep_switched:
+                self._sweep_switched = True
+                if self._sweep_next is not None:
+                    self.set_theme(self._sweep_next)
+                if self._sweep_middle is not None:
+                    middle, self._sweep_middle = self._sweep_middle, None
+                    middle()
+            if self._sweep[0] >= 1.0:
+                self._sweep = None
+                self._sweep_next = None
+            moving = True
         if moving:
             self.update()
         else:
@@ -158,12 +210,18 @@ class GlassScene(QOpenGLWidget):
         self._pointer = p
         self._pointer_active = True
         modal = self._modal()
-        for c in ([modal] if modal is not None else reversed(self.controls)):
-            if c.pointer_press(p, 0):
-                self._pressed = c
-                if c.focusable and modal is None:
-                    self._set_focus(c, keyboard=False)
-                break
+        if modal is not None:
+            if modal.pointer_press(p, 0):
+                self._pressed = modal
+        else:
+            target = next((c for c in reversed(self.controls) if c.contains(p)), None)
+            for c in self.controls:
+                if c is not target:
+                    c.dismiss()
+            if target is not None and target.pointer_press(p, 0):
+                self._pressed = target
+                if target.focusable:
+                    self._set_focus(target, keyboard=False)
         self.wake()
 
     def mouseReleaseEvent(self, e: QMouseEvent) -> None:
@@ -174,6 +232,17 @@ class GlassScene(QOpenGLWidget):
             self._pressed.pointer_release(p, 0)
             self._pressed = None
         self.wake()
+
+    def wheelEvent(self, e) -> None:
+        p = QPointF(e.position())
+        modal = self._modal()
+        pool = [modal] if modal is not None else self.controls
+        for c in reversed(pool):
+            if c.visible and c.wheel_event(e.angleDelta().y(), p):
+                self.wake()
+                e.accept()
+                return
+        super().wheelEvent(e)
 
     def leaveEvent(self, e) -> None:
         self._pointer_active = False
