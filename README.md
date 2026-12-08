@@ -11,7 +11,8 @@ skin that gives the ordinary Qt widget set the same look. The shader, springs an
 ported from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT).
 
 Migrating an existing app? See [docs/MIGRATION.md](docs/MIGRATION.md) - `apply_glass(app)` skins
-every standard widget in one call, and [docs/API.md](docs/API.md) covers the conventions.
+every standard widget in one call. [docs/COOKBOOK.md](docs/COOKBOOK.md) has copy-paste recipes
+for every control, and [docs/API.md](docs/API.md) covers the conventions.
 
 ![The gallery](docs/images/gallery.png)
 
