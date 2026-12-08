@@ -33,9 +33,11 @@ from .more import GlassProgressBar, GlassRadioButton
 from .offscreen import render_offscreen
 from .physics import GlassOptics, LensState, S, clamp, lerp, saturate, step_spring
 from .popups import GlassDropdownMenu, GlassMenu, GlassPopover, GlassSelect, MenuEntry
+from .prompts import GlassMessageBox, GlassProgressDialog
 from .runtime import GlassRuntime, LensView, Page
 from .scene import GlassScene, request_glass_surface_format
 from .style import GlassStyle, apply_glass, glass_palette, glass_qss
+from .tables import GlassTable
 from .text import GlassTextEdit
 from .tokens import GLASS_TOKENS, GlassTokens
 from .views import GlassListWidget
@@ -60,9 +62,11 @@ __all__ = [
     "GlassInput",
     "GlassListWidget",
     "GlassMenu",
+    "GlassMessageBox",
     "GlassOptics",
     "GlassPopover",
     "GlassProgressBar",
+    "GlassProgressDialog",
     "GlassRadioButton",
     "GlassRuntime",
     "GlassScene",
@@ -74,6 +78,7 @@ __all__ = [
     "GlassSpinBox",
     "GlassStyle",
     "GlassSwitch",
+    "GlassTable",
     "GlassTabs",
     "GlassTextEdit",
     "GlassToaster",

@@ -19,13 +19,7 @@ from typing import ClassVar
 
 from PyQt6.QtCore import QPointF, QRect, Qt
 from PyQt6.QtGui import QColor, QPainter, QPalette, QPen, QPolygonF
-from PyQt6.QtWidgets import (
-    QApplication,
-    QProxyStyle,
-    QStyle,
-    QStyleOption,
-    QWidget,
-)
+from PyQt6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOption, QWidget
 
 from .tokens import GLASS_TOKENS, GlassTokens
 
@@ -73,8 +67,13 @@ def _mix(a: QColor, b: QColor, t: float) -> QColor:
     )
 
 
-def _resolve(theme: str, accent: QColor | str | None) -> tuple[GlassTokens, QColor]:
-    tokens = GLASS_TOKENS.get(theme, GLASS_TOKENS["dark"])
+def _resolve(
+    theme: str,
+    accent: QColor | str | None,
+    tokens: GlassTokens | None = None,
+) -> tuple[GlassTokens, QColor]:
+    if tokens is None:
+        tokens = GLASS_TOKENS.get(theme, GLASS_TOKENS["dark"])
     color = QColor(tokens.accent) if accent is None else QColor(accent)
     if not color.isValid():
         color = QColor(tokens.accent)
@@ -98,13 +97,20 @@ class GlassStyle(QProxyStyle):
         QStyle.PrimitiveElement.PE_IndicatorSpinDown: "down",
     }
 
-    def __init__(self, base: QStyle | None = None, theme: str = "dark") -> None:
+    def __init__(
+        self,
+        base: QStyle | None = None,
+        theme: str = "dark",
+        tokens: GlassTokens | None = None,
+    ) -> None:
         super().__init__(base)
         self.theme = theme
+        self.tokens = tokens
 
-    def set_theme(self, theme: str) -> None:
-        """Use ``theme``'s text colour for the chevrons."""
+    def set_theme(self, theme: str, tokens: GlassTokens | None = None) -> None:
+        """Use ``theme``'s (or explicit ``tokens``') text colour for the chevrons."""
         self.theme = theme
+        self.tokens = tokens
 
     def drawPrimitive(
         self,
@@ -118,7 +124,7 @@ class GlassStyle(QProxyStyle):
         if direction is None:
             super().drawPrimitive(element, option, painter, widget)
             return
-        tokens = GLASS_TOKENS.get(self.theme, GLASS_TOKENS["dark"])
+        tokens = self.tokens or GLASS_TOKENS.get(self.theme, GLASS_TOKENS["dark"])
         enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
         color = QColor(tokens.text if enabled else tokens.text_muted)
         self._draw_chevron(painter, option.rect, direction, color)
@@ -669,24 +675,34 @@ QFileDialog QToolButton {
 """
 
 
-def glass_qss(theme: str = "dark", accent: QColor | str | None = None) -> str:
+def glass_qss(
+    theme: str = "dark",
+    accent: QColor | str | None = None,
+    *,
+    extra_qss: str = "",
+    font_family: str | None = None,
+    font_size: float | None = None,
+    tokens: GlassTokens | None = None,
+) -> str:
     """The glass stylesheet for ``theme`` (``"light"`` or ``"dark"``).
 
     ``accent`` overrides the theme's accent colour; it may be a QColor or any string
-    QColor understands. The result covers stock Qt widgets: buttons, text fields,
-    combo/spin boxes, check/radio indicators, sliders, progress bars, scroll bars,
-    tabs, group boxes, menus and tool bars, item views and headers, tooltips and
-    common dialogs.
+    QColor understands. ``tokens`` replaces the theme lookup entirely, ``font_family``
+    and ``font_size`` (pt) apply to every widget, and ``extra_qss`` is appended
+    verbatim after the glass rules so the app's own rules win. The result covers stock
+    Qt widgets: buttons, text fields, combo/spin boxes, check/radio indicators,
+    sliders, progress bars, scroll bars, tabs, group boxes, menus and tool bars, item
+    views and headers, tooltips and common dialogs.
     """
-    tokens, accent_color = _resolve(theme, accent)
-    surface = _parse_color(tokens.surface)
-    track = _parse_color(tokens.track)
-    frost = _parse_color(tokens.frost_center)
-    frost_edge = _parse_color(tokens.frost_edge)
-    text = _parse_color(tokens.text)
-    muted = _parse_color(tokens.text_muted)
-    well = _parse_color(tokens.well)
-    deep = _parse_color(tokens.accent_deep)
+    resolved, accent_color = _resolve(theme, accent, tokens)
+    surface = _parse_color(resolved.surface)
+    track = _parse_color(resolved.track)
+    frost = _parse_color(resolved.frost_center)
+    frost_edge = _parse_color(resolved.frost_edge)
+    text = _parse_color(resolved.text)
+    muted = _parse_color(resolved.text_muted)
+    well = _parse_color(resolved.well)
+    deep = _parse_color(resolved.accent_deep)
     white = QColor("#ffffff")
     dark_surface = surface.lightness() < 128
 
@@ -722,20 +738,34 @@ def glass_qss(theme: str = "dark", accent: QColor | str | None = None) -> str:
         "scroll": _css(scroll),
         "scroll_hover": _css(scroll_hover),
     }
-    return _QSS % values
+    sheet = _QSS % values
+    font_rules = []
+    if font_family is not None:
+        font_rules.append(f'font-family: "{font_family}";')
+    if font_size is not None:
+        font_rules.append(f"font-size: {font_size:g}pt;")
+    if font_rules:
+        sheet = "* {\n    " + "\n    ".join(font_rules) + "\n}\n" + sheet
+    return sheet + extra_qss
 
 
 def glass_palette(
-    theme: str = "dark", accent: QColor | str | None = None
+    theme: str = "dark",
+    accent: QColor | str | None = None,
+    *,
+    tokens: GlassTokens | None = None,
 ) -> QPalette:
-    """A QPalette matching :func:`glass_qss` for ``theme`` with an optional accent."""
-    tokens, accent_color = _resolve(theme, accent)
-    surface = _parse_color(tokens.surface)
-    text = _parse_color(tokens.text)
-    muted = _parse_color(tokens.text_muted)
-    frost = _parse_color(tokens.frost_center)
-    frost_edge = _parse_color(tokens.frost_edge)
-    track = _parse_color(tokens.track)
+    """A QPalette matching :func:`glass_qss` for ``theme`` with an optional accent.
+
+    ``tokens`` replaces the theme lookup, as in :func:`glass_qss`.
+    """
+    resolved, accent_color = _resolve(theme, accent, tokens)
+    surface = _parse_color(resolved.surface)
+    text = _parse_color(resolved.text)
+    muted = _parse_color(resolved.text_muted)
+    frost = _parse_color(resolved.frost_center)
+    frost_edge = _parse_color(resolved.frost_edge)
+    track = _parse_color(resolved.track)
     black = QColor("#000000")
     white = QColor("#ffffff")
 
@@ -774,30 +804,53 @@ def glass_palette(
 
 
 _STYLE_PROPERTY = "_liquid_glass_style"
+_ARGS_PROPERTY = "_liquid_glass_args"
 
 
 def apply_glass(
     target: QApplication | QWidget,
     theme: str = "dark",
     accent: QColor | str | None = None,
+    *,
+    extra_qss: str = "",
+    font_family: str | None = None,
+    font_size: float | None = None,
+    tokens: GlassTokens | None = None,
 ) -> None:
     """Apply the glass palette and stylesheet to an application or a widget tree.
 
-    ``target`` may be the QApplication or any QWidget. Calling it again with the same
-    arguments is a no-op, so it is safe to re-apply on theme changes.
+    ``target`` may be the QApplication or any QWidget. ``extra_qss`` is appended after
+    the glass rules so the app's own rules win, ``font_family`` and ``font_size`` (pt)
+    apply to every widget, and ``tokens`` replaces the theme lookup. Calling it again
+    with the same arguments is a no-op, so it is safe to re-apply on theme changes.
     """
+    palette = glass_palette(theme, accent, tokens=tokens)
+    sheet = glass_qss(
+        theme,
+        accent,
+        extra_qss=extra_qss,
+        font_family=font_family,
+        font_size=font_size,
+        tokens=tokens,
+    )
+    args = (theme, accent, extra_qss, font_family, font_size, tokens)
+    if (
+        target.property(_ARGS_PROPERTY) == args
+        and target.palette() == palette
+        and target.styleSheet() == sheet
+    ):
+        return
     app = QApplication.instance()
     if isinstance(app, QApplication):
         style = app.property(_STYLE_PROPERTY)
         if isinstance(style, GlassStyle):
-            style.set_theme(theme)
+            style.set_theme(theme, tokens)
         else:
-            style = GlassStyle(app.style(), theme)
+            style = GlassStyle(app.style(), theme, tokens)
             app.setProperty(_STYLE_PROPERTY, style)
             app.setStyle(style)
-    palette = glass_palette(theme, accent)
-    sheet = glass_qss(theme, accent)
     if target.palette() != palette:
         target.setPalette(palette)
     if target.styleSheet() != sheet:
         target.setStyleSheet(sheet)
+    target.setProperty(_ARGS_PROPERTY, args)

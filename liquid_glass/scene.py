@@ -65,11 +65,14 @@ class GlassScene(QOpenGLWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, False)
+        # Keep the previous frame so the runtime can redraw only what changed.
+        self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
     # -- lifecycle ------------------------------------------------------------------------
     def initializeGL(self) -> None:
         self._gl = G.make_current()
         self._runtime = GlassRuntime(self._gl)
+        self._runtime.preserve_frame = True
 
     # -- composition ----------------------------------------------------------------------
     def add_control(self, c: GlassControl) -> None:
@@ -111,6 +114,14 @@ class GlassScene(QOpenGLWidget):
 
     def resizeGL(self, w: int, h: int) -> None:
         self._page = None
+        if self._runtime is not None:
+            self._runtime.invalidate()
+
+    def showEvent(self, e) -> None:
+        # The framebuffer may have been discarded while hidden: start from a full frame.
+        if self._runtime is not None:
+            self._runtime.invalidate()
+        super().showEvent(e)
 
     def _modal(self) -> GlassControl | None:
         for c in reversed(self.controls):

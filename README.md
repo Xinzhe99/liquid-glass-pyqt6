@@ -105,6 +105,11 @@ Controls are Qt objects with signals (`clicked`, `toggled(bool)`, `valueChanged(
 | Count | `GlassSpinBox` | Numeric field with glass stepper zones; type, step or click. |
 | Page | `GlassScrollBar` | Thin glass thumb over a track; drag, wheel or keys. |
 | Pop | `GlassToaster` | Toast that slides in, waits, and slides out. |
+| Span | `GlassRangeSlider` | Two-thumb slider: the glass fill between them is the chosen range, values printed under each thumb. |
+| Precise | `GlassDoubleSpinBox` | Float field of glass: decimals, negative values, prefix and suffix, stepped by chevrons or arrows. |
+| Grid | `GlassTable` | Header and rows under one pane; the selected row is a band the glass bends, with wheel and arrow scrolling. |
+| Ask | `GlassMessageBox` | Prompt dialog: title, message, a coloured kind glyph and confirm / cancel actions that report a result. |
+| Advance | `GlassProgressDialog` | Dialog with a progress track, percentage and a cancel action; a negative value turns it into a busy shimmer. |
 The gallery has three pages; `Next page →` sweeps the page behind a band of colour.
 
 ![The second page](docs/images/more.png)
@@ -161,6 +166,11 @@ The saves come from the kit's cost model: back and front layers have their own v
 straight from memory (no copy or flip), and the loop stops at rest. The device pixel ratio is
 capped at 2, as upstream does.
 
+Only lenses that changed are redrawn: each one keeps its rect and state fingerprint, and the
+frame is scissored to the union of the old and new rects (the page is repainted under them and
+every intersecting lens re-blended in order). Idle lens textures are evicted after a grace
+period, so a scene that creates and drops surfaces keeps a flat memory footprint.
+
 ## Layout
 
 | Path | What |
@@ -178,6 +188,9 @@ capped at 2, as upstream does.
 | `liquid_glass/fields.py` | `GlassSpinBox`, `GlassScrollBar` |
 | `liquid_glass/text.py` | `GlassTextEdit` |
 | `liquid_glass/views.py` | `GlassListWidget` |
+| `liquid_glass/ranges.py` | `GlassRangeSlider`, `GlassDoubleSpinBox` |
+| `liquid_glass/tables.py` | `GlassTable` |
+| `liquid_glass/prompts.py` | `GlassMessageBox`, `GlassProgressDialog` |
 | `liquid_glass/widgets.py` | `GlassCard` |
 | `liquid_glass/style.py` | `apply_glass`, `glass_qss`, `glass_palette`: the standard-widget skin |
 | `liquid_glass/scene.py` | `GlassScene`, event routing, focus, modal routing, page sweep |

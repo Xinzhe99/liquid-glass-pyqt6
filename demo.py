@@ -49,7 +49,10 @@ from liquid_glass.popups import (
     GlassSelect,
     MenuEntry,
 )
+from liquid_glass.prompts import GlassMessageBox, GlassProgressDialog
+from liquid_glass.ranges import GlassDoubleSpinBox, GlassRangeSlider
 from liquid_glass.scene import GlassScene, request_glass_surface_format
+from liquid_glass.tables import GlassTable
 from liquid_glass.text import GlassTextEdit
 from liquid_glass.tokens import GLASS_TOKENS
 from liquid_glass.views import GlassListWidget
@@ -290,8 +293,49 @@ def page_c(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     controls.append(lw)
     labels.append(("List: click, wheel, arrows, Enter", 660, 144))
 
+    table = GlassTable(
+        QRectF(80, 520, 520, 280),
+        headers=["Component", "Kind", "Size", "State"],
+        rows=[
+            ["Button", "control", "190×60", "springy"],
+            ["Switch", "control", "64×28", "on"],
+            ["Slider", "control", "520×12", "62%"],
+            ["Tabs", "control", "430×52", "2"],
+            ["Dialog", "overlay", "480×280", "modal"],
+            ["Table", "view", "520×280", "selected"],
+            ["List", "view", "380×300", "7 rows"],
+            ["Text", "field", "520×300", "wrapped"],
+        ],
+        index=5,
+    )
+    controls.append(table)
+    labels.append(("Table: click a row, wheel, arrows", 80, 514))
+
+    mb = GlassMessageBox(QRectF(0, 0, W, H), title="Delete project?", message="This permanently removes the project and every file it holds.", icon_kind="warning", confirm="Delete", cancel="Keep")
+    mb_btn = GlassButton(QRectF(660, 520, 180, 56), "Message box")
+    mb_btn.on_clicked = mb.open_dialog
+    controls.append(mb_btn)
+
+    pd = GlassProgressDialog(QRectF(0, 0, W, H), title="Uploading assets", message="Preparing the build and sending it to the server.")
+
+    def start_progress() -> None:
+        pd.set_value(42)
+        pd.open_dialog()
+
+    pd_btn = GlassButton(QRectF(660, 600, 180, 56), "Progress")
+    pd_btn.on_clicked = start_progress
+    controls.extend([pd_btn, mb, pd])
+
+    rng = GlassRangeSlider(QRectF(660, 700, 380, 48), low=20, high=68, show_values=True)
+    controls.append(rng)
+    labels.append(("Range slider: drag either thumb", 660, 694))
+
+    dspin = GlassDoubleSpinBox(QRectF(660, 790, 170, 44), value=3.5, maximum=10, step=0.25, decimals=2, prefix="$", suffix=" USD")
+    controls.append(dspin)
+    labels.append(("Double spin box", 660, 784))
+
     controls.append(_nav_button("c", goto))
-    return controls, labels, wallpaper("LIQUID GLASS · TEXT", "Multi-line text and lists", labels)
+    return controls, labels, wallpaper("LIQUID GLASS · VIEWS", "Text, lists, tables and prompt dialogs", labels)
 
 
 PAGES = {"a": page_a, "b": page_b, "c": page_c}

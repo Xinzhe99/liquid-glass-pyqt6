@@ -20,6 +20,8 @@ from .physics import LensState
 from .tokens import GLASS_TOKENS, rgb
 
 SHADER_DPR_REF = 2.27
+LENS_CACHE_GRACE = 120  # frames a hidden view keeps its layers
+LENS_CACHE_MAX = 256  # hard cap on cached layers
 SHADER_DIR = Path(__file__).parent
 
 # The quad three's PlaneGeometry drew: two triangles that meet on the same diagonal, each corner
@@ -108,16 +110,24 @@ class Page:
 
 
 class _LensCache:
-    __slots__ = ("back_tex", "back_version", "front_tex", "front_version", "h", "page_version", "w")
+    __slots__ = (
+        "back_img", "back_tex", "back_version", "fp", "front_img", "front_tex", "front_version",
+        "h", "last_frame", "page_version", "rect", "w",
+    )
 
     def __init__(self) -> None:
         self.back_tex = 0
         self.front_tex = 0
+        self.back_img = None
+        self.front_img = None
         self.w = 0
         self.h = 0
         self.back_version = -1
         self.front_version = -1
         self.page_version = -1
+        self.last_frame = 0
+        self.fp = None
+        self.rect = None
 
 
 class GlassRuntime:
@@ -158,9 +168,24 @@ class GlassRuntime:
         gl.glEnableVertexAttribArray(1)
         gl.glVertexAttribPointer(1, 2, G.GL_FLOAT, False, 16, ctypes.c_void_p(8))
         self.uploads = 0
+        # Bound once: the property getters on _GLFunctions and ctypes conversion are per-call costs.
+        self._u1f = gl.glUniform1f
+        self._u2f = gl.glUniform2f
+        self._u3f = gl.glUniform3f
+        self._u4f = gl.glUniform4f
+        self._tex_image = gl.glTexImage2D
+        self._tex_sub = gl.glTexSubImage2D
+        self._tex_size: dict[int, tuple[int, int]] = {}
+        gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
         self.page_tex = 0
         self.page_key = None
         self.lens_cache: dict[object, _LensCache] = {}
+        self._frame = 0
+        self._delete_textures = gl.glDeleteTextures
+        self.preserve_frame = False  # set when the surface keeps the previous frame's pixels
+        self._last_keys: list[object] | None = None
+        self._last_size: tuple[int, int] | None = None
+        self._band_active = False
         gl.glUseProgram(self.program)
         gl.glUniform1i(self.loc["uBack"], 0)
         gl.glUniform1i(self.loc["uFront"], 1)
@@ -178,9 +203,9 @@ class GlassRuntime:
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR_MIPMAP_LINEAR if mipmap else G.GL_LINEAR)
-        gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
         ptr = ctypes.c_void_p(int(img.constBits()))  # top row first; the shaders flip v
-        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, img.width(), img.height(), 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
+        self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, img.width(), img.height(), 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
+        self._tex_size[tex.value] = (img.width(), img.height())
         if mipmap:
             gl.glGenerateMipmap(G.GL_TEXTURE_2D)
         self.uploads += 1
@@ -191,15 +216,40 @@ class GlassRuntime:
         if not tex:
             return self._make_texture(img, mipmap)
         gl.glBindTexture(G.GL_TEXTURE_2D, tex)
-        gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
         ptr = ctypes.c_void_p(int(img.constBits()))
-        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, img.width(), img.height(), 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
+        size = (img.width(), img.height())
+        if self._tex_size.get(tex) == size:
+            self._tex_sub(G.GL_TEXTURE_2D, 0, 0, 0, size[0], size[1], G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
+        else:
+            self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, size[0], size[1], 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
+            self._tex_size[tex] = size
         if mipmap:
             gl.glGenerateMipmap(G.GL_TEXTURE_2D)
         self.uploads += 1
         return tex
 
+    def _evict_lenses(self) -> None:
+        """Drops layers (and their textures) of views unseen for a while, and beyond a hard cap."""
+        cutoff = self._frame - LENS_CACHE_GRACE
+        dead = [k for k, c in self.lens_cache.items() if c.last_frame < cutoff]
+        rest = len(self.lens_cache) - len(dead)
+        if rest > LENS_CACHE_MAX:
+            oldest = sorted((c.last_frame, k) for k, c in self.lens_cache.items() if c.last_frame >= cutoff)
+            dead.extend(k for _, k in oldest[: rest - LENS_CACHE_MAX])
+        for k in dead:
+            cache = self.lens_cache.pop(k)
+            ids = [t for t in (cache.back_tex, cache.front_tex) if t]
+            if ids:
+                self._delete_textures(len(ids), (ctypes.c_uint * len(ids))(*ids))
+                for t in ids:
+                    self._tex_size.pop(t, None)
+
     # -- drawing ----------------------------------------------------------------------------
+    def invalidate(self) -> None:
+        """Forget the previous frame: the next render redraws everything (after a hide, restore...)."""
+        self._last_keys = None
+        self._last_size = None
+
     def _draw_quad(self, program: int) -> None:
         gl = self.gl
         gl.glUseProgram(program)
@@ -212,9 +262,15 @@ class GlassRuntime:
         gl.glClear(G.GL_COLOR_BUFFER_BIT)
 
     def render(self, page: Page, band: tuple[float, tuple[str, ...]] | None = None) -> None:
-        """Draws the page, an optional sweep band and every lens into the bound framebuffer."""
-        gl = self.gl
+        """Draws the page, an optional sweep band and every lens into the bound framebuffer.
+
+        With ``preserve_frame`` the framebuffer still holds the previous frame, so only the page
+        under the lenses that changed is redrawn, clipped to their bounds.
+        """
         dpr = page.dpr
+        self._frame += 1
+        if self._frame % 30 == 0:
+            self._evict_lenses()
         dev_w, dev_h = round(page.width * dpr), round(page.height * dpr)
         # A dim view is a marker, not a pass: it dims the page image every lens samples.
         dim = max((v.dim for v in page.lenses), default=0.0)
@@ -224,27 +280,124 @@ class GlassRuntime:
             page.version += 1
         page_img = page.ensure_image()
         key = (page.version, page_img.cacheKey(), dev_w, dev_h)
-        if key != self.page_key:
+        page_changed = key != self.page_key
+        if page_changed:
             self.page_key = key
             self.page_tex = self._upload(self.page_tex, page_img, True)
 
+        drawn = [v for v in page.lenses if v.dim <= 0]
+        keys = [v.key for v in drawn]
+        full = (
+            not self.preserve_frame
+            or band is not None
+            or self._band_active
+            or page_changed
+            or self._last_keys != keys
+            or self._last_size != (dev_w, dev_h)
+        )
+        self._band_active = band is not None
+        if full:
+            self._render_all(page, drawn, band, dev_w, dev_h)
+            self._last_keys = keys
+            self._last_size = (dev_w, dev_h)
+            for view in drawn:
+                cache = self.lens_cache.get(view.key)
+                if cache is not None:
+                    cache.rect = self._lens_rect(view, page)
+                    cache.fp = self._fingerprint(view, page)
+            return
+        box = self._dirty_box(page, drawn)
+        if box is None:
+            return
+        x0, y0, x1, y1 = box
+        if (x1 - x0) * (y1 - y0) >= 0.55 * dev_w * dev_h:
+            self._render_all(page, drawn, None, dev_w, dev_h)
+            return
+        self._render_dirty(page, drawn, box, dev_w, dev_h)
+
+    def _render_all(
+        self, page: Page, drawn: list[LensView], band: tuple[float, tuple[str, ...]] | None, w: int, h: int
+    ) -> None:
+        gl = self.gl
         gl.glDisable(G.GL_BLEND)
         gl.glDisable(G.GL_DEPTH_TEST)
-        gl.glViewport(0, 0, dev_w, dev_h)
+        gl.glViewport(0, 0, w, h)
         gl.glActiveTexture(G.GL_TEXTURE0)
         gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
         self._draw_quad(self.copy_program)
-
         if band is not None:
-            self._draw_band(dev_w, dev_h, band[0], band[1])
-
+            self._draw_band(w, h, band[0], band[1])
         gl.glEnable(G.GL_BLEND)
         gl.glBlendFunc(0x0001, 0x0303)  # ONE, ONE_MINUS_SRC_ALPHA: layers are premultiplied
+        gl.glUseProgram(self.program)
+        gl.glBindVertexArray(self.vao.value)
+        for lens in drawn:
+            self._draw_lens(page, lens)
+        gl.glDisable(G.GL_BLEND)
+        gl.glUseProgram(0)
+        gl.glBindVertexArray(0)
 
-        for lens in page.lenses:
-            if lens.dim <= 0:
-                self._draw_lens(page, lens)
+    def _lens_rect(self, view: LensView, page: Page) -> tuple[int, int, int, int]:
+        """The lens quad in device px as (x0, y0, x1, y1), origin bottom-left like the viewport."""
+        dpr = page.dpr
+        x = round(view.left * dpr)
+        y = round((page.height - view.top - view.height) * dpr)
+        return (x, y, x + max(2, round(view.width * dpr)), y + max(2, round(view.height * dpr)))
 
+    def _fingerprint(self, view: LensView, page: Page) -> tuple:
+        """Everything that changes a lens's pixels, so an unchanged one can be left alone."""
+        return (
+            view.left, view.top, view.width, view.height, view.unit, view.lens, view.surface,
+            view.light_dir, view.light_mix, view.light, view.fg_hide, view.back_version,
+            view.front_version, page.version, page.dpr, page.theme, page.surface.rgba(),
+        )
+
+    def _dirty_box(self, page: Page, drawn: list[LensView]) -> tuple[int, int, int, int] | None:
+        """Device-px bounds of what changed since the last frame, or None when nothing did."""
+        box = None
+        for view in drawn:
+            cache = self.lens_cache.get(view.key)
+            if cache is None:
+                return (0, 0, round(page.width * page.dpr), round(page.height * page.dpr))
+            rect = self._lens_rect(view, page)
+            fp = self._fingerprint(view, page)
+            if cache.fp != fp:
+                box = _union(box, rect)
+                if cache.rect is not None and cache.rect != rect:
+                    box = _union(box, cache.rect)
+            cache.fp = fp
+            cache.rect = rect
+            cache.last_frame = self._frame
+        if box is None:
+            return None
+        w, h = round(page.width * page.dpr), round(page.height * page.dpr)
+        x0, y0 = max(0, box[0]), max(0, box[1])
+        x1, y1 = min(w, box[2]), min(h, box[3])
+        if x1 <= x0 or y1 <= y0:
+            return None
+        return (x0, y0, x1, y1)
+
+    def _render_dirty(
+        self, page: Page, drawn: list[LensView], box: tuple[int, int, int, int], w: int, h: int
+    ) -> None:
+        gl = self.gl
+        x0, y0, x1, y1 = box
+        gl.glEnable(G.GL_SCISSOR_TEST)
+        gl.glScissor(x0, y0, x1 - x0, y1 - y0)
+        gl.glDisable(G.GL_BLEND)
+        gl.glViewport(0, 0, w, h)
+        gl.glActiveTexture(G.GL_TEXTURE0)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
+        self._draw_quad(self.copy_program)
+        gl.glEnable(G.GL_BLEND)
+        gl.glBlendFunc(0x0001, 0x0303)
+        gl.glUseProgram(self.program)
+        gl.glBindVertexArray(self.vao.value)
+        for view in drawn:
+            cache = self.lens_cache.get(view.key)
+            if cache is not None and _overlaps(cache.rect, box):
+                self._draw_lens(page, view)
+        gl.glDisable(G.GL_SCISSOR_TEST)
         gl.glDisable(G.GL_BLEND)
         gl.glUseProgram(0)
         gl.glBindVertexArray(0)
@@ -275,6 +428,7 @@ class GlassRuntime:
         cache = self.lens_cache.get(view.key)
         if cache is None:
             cache = self.lens_cache[view.key] = _LensCache()
+        cache.last_frame = self._frame
         size_changed = cache.w != cw or cache.h != ch
         back_changed = size_changed or cache.back_version != view.back_version or cache.page_version != page.version
         front_changed = size_changed or cache.front_version != view.front_version
@@ -285,7 +439,9 @@ class GlassRuntime:
             cache.w, cache.h = cw, ch
 
         if back_changed:
-            back = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
+            if size_changed or cache.back_img is None:
+                cache.back_img = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
+            back = cache.back_img
             back.fill(page.surface)
             bp = QPainter(back)
             bp.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -304,7 +460,9 @@ class GlassRuntime:
             cache.back_tex = self._upload(cache.back_tex, back, True)
 
         if front_changed:
-            front = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
+            if size_changed or cache.front_img is None:
+                cache.front_img = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
+            front = cache.front_img
             front.fill(Qt.GlobalColor.transparent)
             if view.paint_front is not None:
                 fp = QPainter(front)
@@ -325,60 +483,51 @@ class GlassRuntime:
         gl.glBindTexture(G.GL_TEXTURE_2D, cache.back_tex)
         gl.glActiveTexture(G.GL_TEXTURE1)
         gl.glBindTexture(G.GL_TEXTURE_2D, cache.front_tex)
-        gl.glUseProgram(self.program)
-        self._set_uniforms(view, cw, ch, dpr, page)
         gl.glBindVertexArray(self.vao.value)
+        self._set_uniforms(view, cw, ch, dpr, page)
         gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
 
     def _set_uniforms(self, view: LensView, cw: int, ch: int, dpr: float, page: Page) -> None:
-        gl = self.gl
-        loc = self.loc
+        L = self.loc
+        u1f, u2f, u3f, u4f = self._u1f, self._u2f, self._u3f, self._u4f
         lens = view.lens
         unit = view.unit * dpr
 
-        def f(name: str, value: float) -> None:
-            gl.glUniform1f(loc[name], value)
-
-        def v2(name: str, a: float, b: float) -> None:
-            gl.glUniform2f(loc[name], a, b)
-
-        def v3(name: str, c: tuple[float, float, float]) -> None:
-            gl.glUniform3f(loc[name], c[0], c[1], c[2])
-
-        def v4(name: str, c: tuple[float, float, float, float]) -> None:
-            gl.glUniform4f(loc[name], c[0], c[1], c[2], c[3])
-
-        v2("uSize", cw, ch)
-        f("uUnit", unit)
-        f("uDevicePx", 1.0 / unit if unit else 1.0)
-        f("uBlurShift", math.log2(max(unit / SHADER_DPR_REF, 1e-3)))
-        v2("uCenter", lens.x, lens.y)
-        v2("uStretch", lens.stretch_x, lens.stretch_y)
-        v2("uHalf", max(lens.hx, 0.5), max(lens.hy, 0.5))
-        f("uRadius", max(0.0, min(lens.radius, min(lens.hx, lens.hy) - 0.5)))
-        f("uBevel", max(lens.bevel, 1.0))
-        f("uRefract", lens.refract)
-        v2("uShift", lens.shift_x, 0.0)
-        f("uMag", lens.mag)
-        f("uDisp", lens.disp)
-        f("uBlurC", lens.blur_center)
-        f("uBlurE", lens.blur_edge)
-        v3("uSurface", view.surface if view.surface is not None else _rgb(page.surface))
-        f("uTopRefl", lens.top_refl)
-        v3("uFrostCenter", _rgb(QColor.fromRgba(lens.frost_center)) if lens.frost_center is not None else rgb(page.tokens().frost_center))
-        v3("uFrostEdge", _rgb(QColor.fromRgba(lens.frost_edge)) if lens.frost_edge is not None else rgb(page.tokens().frost_edge))
-        f("uFrost", lens.frost)
-        f("uInner", lens.inner)
-        v2("uLightDir", view.light_dir[0], view.light_dir[1])
-        f("uLightMix", view.light_mix)
-        f("uRim", lens.rim)
-        f("uCaustic", lens.caustic)
-        v4("uLight", view.light)
-        f("uLensOn", 1.0 if lens.visible else 0.0)
-        f("uFgHide", view.fg_hide)
-        f("uShSoft", lens.shadow_softness)
-        f("uShOff", lens.shadow_offset)
-        f("uShOp", lens.shadow_opacity)
+        u2f(L["uSize"], cw, ch)
+        u1f(L["uUnit"], unit)
+        u1f(L["uDevicePx"], 1.0 / unit if unit else 1.0)
+        u1f(L["uBlurShift"], math.log2(max(unit / SHADER_DPR_REF, 1e-3)))
+        u2f(L["uCenter"], lens.x, lens.y)
+        u2f(L["uStretch"], lens.stretch_x, lens.stretch_y)
+        u2f(L["uHalf"], max(lens.hx, 0.5), max(lens.hy, 0.5))
+        u1f(L["uRadius"], max(0.0, min(lens.radius, min(lens.hx, lens.hy) - 0.5)))
+        u1f(L["uBevel"], max(lens.bevel, 1.0))
+        u1f(L["uRefract"], lens.refract)
+        u2f(L["uShift"], lens.shift_x, 0.0)
+        u1f(L["uMag"], lens.mag)
+        u1f(L["uDisp"], lens.disp)
+        u1f(L["uBlurC"], lens.blur_center)
+        u1f(L["uBlurE"], lens.blur_edge)
+        surf = view.surface if view.surface is not None else _rgb(page.surface)
+        u3f(L["uSurface"], surf[0], surf[1], surf[2])
+        u1f(L["uTopRefl"], lens.top_refl)
+        fc = _rgb(QColor.fromRgba(lens.frost_center)) if lens.frost_center is not None else rgb(page.tokens().frost_center)
+        u3f(L["uFrostCenter"], fc[0], fc[1], fc[2])
+        fe = _rgb(QColor.fromRgba(lens.frost_edge)) if lens.frost_edge is not None else rgb(page.tokens().frost_edge)
+        u3f(L["uFrostEdge"], fe[0], fe[1], fe[2])
+        u1f(L["uFrost"], lens.frost)
+        u1f(L["uInner"], lens.inner)
+        u2f(L["uLightDir"], view.light_dir[0], view.light_dir[1])
+        u1f(L["uLightMix"], view.light_mix)
+        u1f(L["uRim"], lens.rim)
+        u1f(L["uCaustic"], lens.caustic)
+        li = view.light
+        u4f(L["uLight"], li[0], li[1], li[2], li[3])
+        u1f(L["uLensOn"], 1.0 if lens.visible else 0.0)
+        u1f(L["uFgHide"], view.fg_hide)
+        u1f(L["uShSoft"], lens.shadow_softness)
+        u1f(L["uShOff"], lens.shadow_offset)
+        u1f(L["uShOp"], lens.shadow_opacity)
 
 
 UNIFORMS = (
@@ -391,3 +540,13 @@ UNIFORMS = (
 
 def _rgb(c: QColor) -> tuple[float, float, float]:
     return (c.redF(), c.greenF(), c.blueF())
+
+
+def _union(a: tuple[int, int, int, int] | None, b: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    if a is None:
+        return b
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
+def _overlaps(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]

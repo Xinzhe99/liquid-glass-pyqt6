@@ -41,7 +41,11 @@ class Offscreen:
 
 @contextmanager
 def offscreen_runtime(width: int, height: int, samples: int = 0) -> Iterator[Offscreen]:
-    """A hidden GL 3.3 surface and framebuffer of ``width × height`` device px."""
+    """A hidden GL 3.3 surface and framebuffer of ``width × height`` device px.
+
+    The framebuffer is kept between renders, so repeated renders only redraw what changed;
+    call ``runtime.invalidate()`` after clearing it yourself.
+    """
     _ensure_app()
     fmt = QSurfaceFormat()
     fmt.setVersion(3, 3)
@@ -68,7 +72,9 @@ def offscreen_runtime(width: int, height: int, samples: int = 0) -> Iterator[Off
         fbo.bind()
         gl = G.make_current()
         gl.glViewport(0, 0, width, height)
-        yield Offscreen(GlassRuntime(gl), gl, fbo)
+        runtime = GlassRuntime(gl)
+        runtime.preserve_frame = True  # nothing clears the fbo between renders
+        yield Offscreen(runtime, gl, fbo)
         fbo.release()
     finally:
         ctx.doneCurrent()

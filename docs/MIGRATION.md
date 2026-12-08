@@ -28,6 +28,27 @@ pressed, checked, focus and disabled states.
 apply_glass(my_dialog, theme="light")
 ```
 
+### Keeping your own stylesheet
+
+An app that already ships a stylesheet can keep it: pass it as `extra_qss` and it is appended
+after the glass rules, so your selectors win where they overlap.
+
+```python
+apply_glass(app, theme="dark", extra_qss=open("my_theme.qss").read())
+```
+
+`font_family` and `font_size` (pt) restyle type globally, and `tokens=` takes a
+`GlassTokens` (any palette you build, not just light/dark):
+
+```python
+from dataclasses import replace
+
+from liquid_glass import GLASS_TOKENS, apply_glass
+
+gray = replace(GLASS_TOKENS["dark"], surface="#202226", track="#3a3c42")
+apply_glass(app, tokens=gray, font_size=11)
+```
+
 See `examples/widget_gallery.py` for every widget skinned at once.
 
 ## Path 2 - real lens glass (hero surfaces)

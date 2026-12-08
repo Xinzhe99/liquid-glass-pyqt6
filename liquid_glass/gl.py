@@ -81,6 +81,7 @@ _ARGS = {
     "glDisable": (_U,),
     "glBlendFunc": (_U, _U),
     "glViewport": (_I, _I, _I, _I),
+    "glScissor": (_I, _I, _I, _I),
     "glClearColor": (_F, _F, _F, _F),
     "glClear": (_U,),
     "glGenTextures": (_I, _PU),
@@ -154,6 +155,7 @@ _FUNCS = [
     ("glDisable", None),
     ("glBlendFunc", None),
     ("glViewport", None),
+    ("glScissor", None),
     ("glClearColor", None),
     ("glClear", None),
     ("glGenTextures", None),
@@ -262,6 +264,7 @@ GL_RGBA16F = 0x881A
 GL_HALF_FLOAT = 0x140B
 GL_FRAMEBUFFER_COMPLETE = 0x8CD5
 GL_COLOR_BUFFER_BIT = 0x4000
+GL_SCISSOR_TEST = 0x0C11
 GL_MULTISAMPLE = 0x809D
 GL_DEPTH_TEST = 0x0B71
 GL_BLEND = 0x0BE2
