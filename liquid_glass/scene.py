@@ -1,0 +1,168 @@
+"""GlassScene: the QOpenGLWidget that draws a page and its glass with one GL context."""
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from PyQt6.QtCore import QElapsedTimer, QPointF, Qt, QTimer
+from PyQt6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QSurfaceFormat
+from PyQt6.QtOpenGLWidgets import QOpenGLWidget
+
+from . import gl as G
+from .layer import Ctx, GlassControl
+from .runtime import GlassRuntime, Page
+from .tokens import GLASS_TOKENS
+
+
+def request_glass_surface_format(samples: int = 4) -> QSurfaceFormat:
+    """A 3.3 core format with multisampling: call before QApplication is created."""
+    fmt = QSurfaceFormat()
+    fmt.setVersion(3, 3)
+    fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
+    fmt.setDepthBufferSize(0)
+    fmt.setStencilBufferSize(0)
+    fmt.setSamples(samples)
+    QSurfaceFormat.setDefaultFormat(fmt)
+    return fmt
+
+
+class GlassScene(QOpenGLWidget):
+    """A page painted with QPainter, every glass control on it drawn by one shared lens shader."""
+
+    def __init__(
+        self,
+        paint_page: Callable[[QPainter], None],
+        controls: list[GlassControl],
+        *,
+        theme: str = "dark",
+        surface: QColor | None = None,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.paint_page = paint_page
+        self.controls = controls
+        self.theme = theme
+        self.surface = surface or QColor("#101216")
+        self._page: Page | None = None
+        self._runtime: GlassRuntime | None = None
+        self._gl: G._GLFunctions | None = None
+        self._pointer = QPointF(-1e5, -1e5)
+        self._pointer_active = False
+        self._pressed: GlassControl | None = None
+        self._focus: list[GlassControl] = [c for c in controls if c.focusable]
+        self._focus_index = -1
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._tick)
+        self._clock = QElapsedTimer()
+        self._reduced = False
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, False)
+
+    # -- lifecycle ------------------------------------------------------------------------
+    def initializeGL(self) -> None:
+        self._gl = G.make_current()
+        self._runtime = GlassRuntime(self._gl)
+
+    def resizeGL(self, w: int, h: int) -> None:
+        self._page = None
+
+    def _ctx(self) -> Ctx:
+        return Ctx(tokens=GLASS_TOKENS[self.theme], theme=self.theme, surface=self.surface, pointer=self._pointer, pointer_active=self._pointer_active)
+
+    def _page_now(self) -> Page:
+        dpr = max(self.devicePixelRatioF(), 1.0)
+        if self._page is None or self._page.width != self.width() or self._page.height != self.height() or self._page.dpr != dpr:
+            self._page = Page(width=float(self.width()), height=float(self.height()), dpr=dpr, theme=self.theme, surface=self.surface, paint=self.paint_page)
+        self._page.theme = self.theme
+        self._page.surface = self.surface
+        return self._page
+
+    def paintGL(self) -> None:
+        if self._runtime is None:
+            return
+        page = self._page_now()
+        ctx = self._ctx()
+        page.lenses = [c.build_view(ctx) for c in self.controls]
+        self._runtime.render(page)
+
+    # -- animation ------------------------------------------------------------------------
+    def wake(self) -> None:
+        if not self._timer.isActive():
+            self._clock.restart()
+            self._timer.start()
+        self.update()
+
+    def _tick(self) -> None:
+        dt = min(self._clock.restart() / 1000.0, 1 / 30.0) if self._clock.isValid() else 1 / 60.0
+        moving = False
+        for c in self.controls:
+            moving = c.step(dt, self._reduced) or moving
+        if moving:
+            self.update()
+        else:
+            self._timer.stop()
+
+    # -- pointer --------------------------------------------------------------------------
+    def _local(self, e: QMouseEvent) -> QPointF:
+        return QPointF(e.position())
+
+    def mouseMoveEvent(self, e: QMouseEvent) -> None:
+        self._pointer = self._local(e)
+        self._pointer_active = True
+        pressed = e.buttons() & Qt.MouseButton.LeftButton
+        for c in self.controls:
+            c.pointer_move(self._pointer, bool(pressed))
+        self.wake()
+
+    def mousePressEvent(self, e: QMouseEvent) -> None:
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        p = self._local(e)
+        self._pointer = p
+        self._pointer_active = True
+        for c in reversed(self.controls):
+            if c.pointer_press(p, 0):
+                self._pressed = c
+                if c.focusable:
+                    self._set_focus(c)
+                break
+        self.wake()
+
+    def mouseReleaseEvent(self, e: QMouseEvent) -> None:
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        p = self._local(e)
+        if self._pressed is not None:
+            self._pressed.pointer_release(p, 0)
+            self._pressed = None
+        self.wake()
+
+    def leaveEvent(self, e) -> None:
+        self._pointer_active = False
+        for c in self.controls:
+            c.pointer_leave()
+        self.wake()
+        super().leaveEvent(e)
+
+    # -- keyboard -------------------------------------------------------------------------
+    def _set_focus(self, c: GlassControl) -> None:
+        for other in self._focus:
+            if other is not c:
+                other.focus_out()
+        c.focus_in()
+        self._focus_index = self._focus.index(c) if c in self._focus else -1
+
+    def keyPressEvent(self, e: QKeyEvent) -> None:
+        key = e.key()
+        if key == Qt.Key.Key_Tab and self._focus:
+            step = -1 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+            self._focus_index = (self._focus_index + step) % len(self._focus)
+            self._set_focus(self._focus[self._focus_index])
+            self.wake()
+            return
+        if key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and 0 <= self._focus_index < len(self._focus):
+            self._focus[self._focus_index].activate()
+            self.wake()
+            return
+        super().keyPressEvent(e)

@@ -1,0 +1,376 @@
+"""GlassControl: one glass surface in a shared GL scene, with the kit's springs and light.
+
+Every control owns a canvas (the glass plus room for its bend and shadow), a lens in design
+units, a back layer (what the glass bends: the page under it plus what the control draws
+beneath the glass) and a front layer (crisp content above it). The scene draws them all with
+one GL context, as the kit does.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QPainter, QPen
+
+from .physics import (
+    HOVER_X,
+    HOVER_Y,
+    PRESS,
+    GlassOptics,
+    LensState,
+    S,
+    clamp,
+    lerp,
+    rubber_band,
+    saturate,
+    step_spring,
+)
+from .runtime import LensView
+
+DESIGN_HEIGHT = 120.0
+PRESS_SCALE = 1.08
+HOVER_SCALE = 1.04
+HOVER_GROW = 0.08
+MAX_GROW_PX = 6.0
+
+LIGHT = {"strength": 0.30, "size": 0.9, "size_min": 36.0, "size_max": 180.0, "rise": 0.24, "rise_bounce": 0.2, "fade": 0.42}
+PULL = {"small_until": 72.0, "small_reach": 4.0, "small_reach_per_px": 0.15, "reach": 3.0, "reach_per_px": 0.04, "reach_max": 10.0, "resistance": 0.55, "follow": 0.18, "follow_per_px": 5e-4, "release": 0.5, "release_bounce": 0.42, "stretch": 0.5, "small_stretch_max": 0.2, "stretch_max": 0.12}
+
+
+@dataclass
+class Ctx:
+    """What the controls read from the page around them."""
+
+    tokens: object
+    theme: str
+    surface: QColor
+    pointer: QPointF
+    pointer_active: bool
+
+
+@dataclass
+class SurfaceSpec:
+    """Per-control optics and material."""
+
+    optics: GlassOptics | None = None
+    tint: QColor | None = None
+    tint_amount: float = 0.0
+    press_frost: float = 0.0
+
+
+class GlassControl:
+    """Base glass surface. Subclasses paint layers and may replace the lens."""
+
+    def __init__(
+        self,
+        rect: QRectF,
+        *,
+        radius: float | None = None,
+        swell: bool = True,
+        cursor_light: bool = True,
+        focusable: bool = True,
+        pull: bool = True,
+        spec: SurfaceSpec | None = None,
+    ) -> None:
+        self.rect = QRectF(rect)
+        self.radius = radius
+        self.swell = swell
+        self.cursor_light = cursor_light
+        self.focusable = focusable
+        self.pull_enabled = pull and swell
+        self.spec = spec or SurfaceSpec()
+        self.optics = self.spec.optics or GlassOptics()
+        self.tint = self.spec.tint
+        self.tint_amount = self.spec.tint_amount
+        self.press_frost = self.spec.press_frost
+        self.hovered = False
+        self.pressed = False
+        self.focused = False
+        self.enabled = True
+        self.pointer = QPointF(0, 0)
+        self.pointer_active = False
+        self.version = 0
+        self.press = S()
+        self.grow_x = S()
+        self.grow_y = S()
+        self.scale = S(1.0)
+        self.glow = S()
+        self.light_mix = 0.0
+        self.glow_at = (0.0, 0.0)
+        self.pull_x = S()
+        self.pull_y = S()
+        self._pull_from = QPointF(0, 0)
+        self._pull_target = (0.0, 0.0)
+        self._pull_held = False
+        self._pull_id = -1
+        self._dirty = True
+        self._last_ctx: Ctx | None = None
+
+    # -- geometry -------------------------------------------------------------------------
+    def unit(self) -> float:
+        return getattr(self, "_unit", max(self.host_height(), 1.0) / DESIGN_HEIGHT)
+
+    def host_rect(self) -> QRectF:
+        return self.rect
+
+    def host_width(self) -> float:
+        return self.rect.width()
+
+    def host_height(self) -> float:
+        return self.rect.height()
+
+    def margins(self) -> tuple[float, float, float, float]:
+        """Room around the host for the bend, the shadow and a swell: left, top, right, bottom."""
+        h = self.host_height()
+        w = self.host_width()
+        if self.swell:
+            side = w * 0.04 + h * 0.08 + 14.0
+            top = h * 0.12 + 14.0
+        else:
+            side = 14.0
+            top = 12.0
+        bottom = max(top, h * 0.35 + 16.0)
+        return side, top, side, bottom
+
+    def canvas_rect(self) -> QRectF:
+        ml, mt, mr, mb = self.margins()
+        r = self.rect
+        return QRectF(r.x() - ml, r.y() - mt, r.width() + ml + mr, r.height() + mt + mb)
+
+    def box(self) -> QRectF:
+        """The host inside the canvas."""
+        c = self.canvas_rect()
+        return QRectF(self.rect.x() - c.x(), self.rect.y() - c.y(), self.rect.width(), self.rect.height())
+
+    def hit_rect(self) -> QRectF:
+        return self.rect
+
+    def contains(self, point: QPointF) -> bool:
+        return self.enabled and self.hit_rect().contains(point)
+
+    # -- interaction ----------------------------------------------------------------------
+    def pointer_move(self, point: QPointF, pressed: bool) -> None:
+        self.pointer = point
+        was = self.hovered
+        self.hovered = self.contains(point)
+        if self.hovered != was:
+            self.version += 1
+        if pressed and self.pull_enabled and self.pressed:
+            dx = point.x() - self._pull_from.x()
+            dy = point.y() - self._pull_from.y()
+            size = max(self.host_width(), self.host_height())
+            limit = PULL["small_reach"] + PULL["small_reach_per_px"] * size if size <= PULL["small_until"] else min(PULL["reach_max"], PULL["reach"] + PULL["reach_per_px"] * size)
+            self._pull_target = (rubber_band(dx, limit, PULL["resistance"]), rubber_band(dy, limit, PULL["resistance"]))
+            self._pull_held = True
+
+    def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
+        if not self.contains(point):
+            return False
+        self.pressed = True
+        self.version += 1
+        self._pull_from = QPointF(point)
+        self._pull_id = button_id
+        self._pull_held = False
+        self._pull_target = (0.0, 0.0)
+        self.glow_at = (point.x() - self.lens_center().x(), point.y() - self.lens_center().y())
+        return True
+
+    def pointer_release(self, point: QPointF, button_id: int = 0) -> None:
+        if not self.pressed:
+            return
+        inside = self.contains(point)
+        self.pressed = False
+        self._pull_held = False
+        self.version += 1
+        if inside and button_id == self._pull_id:
+            self.activate()
+
+    def pointer_leave(self) -> None:
+        if self.hovered:
+            self.hovered = False
+            self.version += 1
+
+    def activate(self) -> None:
+        """A press that ended inside, or Space/Enter on the focused control."""
+
+    def focus_in(self) -> None:
+        if self.focused:
+            return
+        self.focused = True
+        self.version += 1
+
+    def focus_out(self) -> None:
+        if not self.focused:
+            return
+        self.focused = False
+        self.version += 1
+
+    # -- springs --------------------------------------------------------------------------
+    def step(self, dt: float, reduced: bool) -> bool:
+        if reduced:
+            self.press.x = 1.0 if self.pressed else 0.0
+            self.press.v = 0.0
+            self.grow_x.x = 1.0 if self.hovered else 0.0
+            self.grow_x.v = 0.0
+            self.grow_y.x = 1.0 if self.hovered else 0.0
+            self.grow_y.v = 0.0
+            self.scale.x = 1.0
+            self.scale.v = 0.0
+            self.glow.x = 1.0 if self.pressed else 0.0
+            self.glow.v = 0.0
+            self.light_mix = 1.0 if self.pointer_active else 0.0
+            moving = self.step_extra(dt, reduced)
+            return moving
+
+        hov = 1.0 if self.hovered and self.swell else 0.0
+        down = 1.0 if self.pressed and self.swell else 0.0
+        target = min(PRESS_SCALE, self.max_scale()) if down else min(HOVER_SCALE, self.max_scale()) if hov else 1.0
+        a = step_spring(self.press, down, PRESS["omega"], PRESS["zeta"], dt)
+        b = step_spring(self.grow_x, hov, HOVER_X["omega"], HOVER_X["zeta"], dt)
+        c = step_spring(self.grow_y, hov, HOVER_Y["omega"], HOVER_Y["zeta"], dt)
+        d = step_spring(self.scale, target, PRESS["omega"], PRESS["zeta"], dt)
+        e = step_spring(
+            self.glow,
+            down,
+            2 * math.pi / (LIGHT["rise"] if self.pressed else LIGHT["fade"]),
+            min(1.0, max(0.05, 1.0 - LIGHT["rise_bounce"])) if self.pressed else 1.0,
+            dt,
+        )
+
+        # The pull after a held pointer: rubber band while held, gel back when let go.
+        if self._pull_held:
+            tx, ty = self._pull_target
+            f = step_spring(self.pull_x, tx, 2 * math.pi / PULL["follow"], 1.0, dt)
+            g = step_spring(self.pull_y, ty, 2 * math.pi / PULL["follow"], 1.0, dt)
+        else:
+            f = step_spring(self.pull_x, 0.0, 2 * math.pi / PULL["release"], 1.0 - PULL["release_bounce"], dt)
+            g = step_spring(self.pull_y, 0.0, 2 * math.pi / PULL["release"], 1.0 - PULL["release_bounce"], dt)
+
+        mix_target = 1.0 if self.pointer_active and self.cursor_light else 0.0
+        self.light_mix += (mix_target - self.light_mix) * min(1.0, dt * 6.0)
+        if abs(self.light_mix - mix_target) < 0.002:
+            self.light_mix = mix_target
+        light_moving = abs(self.light_mix - mix_target) > 0.0 or e or self.glow.x not in (0.0, 1.0)
+
+        extra = self.step_extra(dt, reduced)
+        moving = a or b or c or d or f or g or light_moving or extra
+        if moving:
+            self.version += 1
+        return moving
+
+    def step_extra(self, dt: float, reduced: bool) -> bool:
+        return False
+
+    def max_scale(self) -> float:
+        return 1 + (2 * MAX_GROW_PX) / max(self.host_width(), 1)
+
+    # -- lens -----------------------------------------------------------------------------
+    def lens_center(self) -> QPointF:
+        return self.rect.center()
+
+    def lens(self, ctx: Ctx) -> LensState:
+        # Everything here is in design units (the shader's frame), as the kit's controls are.
+        u = self.unit()
+        w, h = self.host_width() / u, self.host_height() / u
+        p = clamp(self.press.x, -0.12, 1.15)
+        pc = saturate(self.press.x)
+        s = max(0.5, self.scale.x)
+        k = lerp(1.0, min(PRESS_SCALE, self.max_scale()), p) / s
+        grow = (h * HOVER_GROW) / s
+        hx = (w / 2) * k + grow * self.grow_x.x
+        hy = (h / 2) * k + grow * self.grow_y.x
+        # A held pointer stretches the glass along the pull and thins it across.
+        pull_len = math.hypot(self.pull_x.x, self.pull_y.x) / u
+        sx = 1 + min(0.18, (pull_len / max(w, 1)) * PULL["stretch"] * 0.4)
+        sy = 1 - (sx - 1) * 0.5
+        hx *= sx
+        hy *= sy
+        c = self.box().center()
+        c = QPointF(c.x() / u + self.pull_x.x / u / 2, c.y() / u + self.pull_y.x / u / 2)
+        radius = min(hx, hy) if self.radius is None else min((self.radius / u) * (hy / max(h / 2, 0.001)), min(hx, hy) - 1)
+        o = self.optics
+        base_frost = saturate(self.tint_amount)
+        frost = saturate(base_frost + (1.0 - base_frost) * self.press_frost * pc)
+        clear = 1.0 - frost
+        bevel = lerp(DESIGN_HEIGHT * 0.42, 62.0, pc)
+        refract = lerp(o.rest_refraction, o.refraction, pc) * lerp(0.06, 1.0, clear)
+        return LensState(
+            x=c.x(),
+            y=c.y(),
+            hx=hx,
+            hy=hy,
+            radius=radius,
+            bevel=max(bevel, 2.0),
+            refract=refract,
+            mag=o.magnification * pc,
+            disp=o.dispersion * clear,
+            blur_center=lerp(o.blur_center, o.frost_blur, frost),
+            blur_edge=lerp(o.blur_edge, o.frost_blur, frost),
+            frost=frost,
+            rim=o.rim_intensity * lerp(0.04, 1.0, clear),
+            caustic=o.caustic_strength * clear,
+            inner=o.inner_shading * clear,
+            top_refl=o.top_reflection * clear,
+            shadow_opacity=o.shadow_opacity * lerp(0.55, 1.0, pc) * clear,
+            shadow_softness=o.shadow_softness * lerp(0.6, 1.0, pc),
+            shadow_offset=o.shadow_offset * lerp(0.5, 1.0, pc),
+            stretch_x=1.0,
+            stretch_y=1.0,
+            shift_x=0.0,
+            frost_center=int(self.tint.rgba()) if self.tint is not None else None,
+            frost_edge=int(self.tint.darker(125).rgba()) if self.tint is not None else None,
+        )
+
+    def light(self, ctx: Ctx) -> tuple[tuple[float, float], float, tuple[float, float, float, float]]:
+        unit = self.unit()
+        c = self.lens_center()
+        dx, dy = ctx.pointer.x() - c.x(), ctx.pointer.y() - c.y()
+        d = math.hypot(dx, dy)
+        light_dir = (dx / d, dy / d) if d > 0.5 else (0.0, -1.0)
+        shine = clamp(self.glow.x)
+        span = min(max(LIGHT["size_min"], LIGHT["size"] * 2 * max(self.host_width(), self.host_height())), LIGHT["size_max"])
+        if shine > 0:
+            light = (self.glow_at[0] / unit, self.glow_at[1] / unit, span / unit, shine * LIGHT["strength"])
+        else:
+            light = (0.0, 0.0, 1.0, 0.0)
+        return light_dir, self.light_mix, light
+
+    # -- layers ---------------------------------------------------------------------------
+    def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        pass
+
+    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        if self.focused:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor("#3291FF"), 2))
+            r = box.adjusted(-3, -3, 3, 3)
+            p.drawRoundedRect(r, min(r.width(), r.height()) / 2, min(r.width(), r.height()) / 2)
+
+    def build_view(self, ctx: Ctx) -> LensView:
+        self._last_ctx = ctx
+        c = self.canvas_rect()
+        lens = self.lens(ctx)
+        light_dir, light_mix, light = self.light(ctx)
+        box = self.box()
+        return LensView(
+            key=id(self),
+            left=c.x(),
+            top=c.y(),
+            width=c.width(),
+            height=c.height(),
+            unit=self.unit(),
+            lens=lens,
+            paint_back=lambda p: self.paint_back(p, box, ctx),
+            paint_front=lambda p: self.paint_front(p, box, ctx),
+            surface=(ctx.surface.redF(), ctx.surface.greenF(), ctx.surface.blueF()),
+            light_dir=light_dir,
+            light_mix=light_mix,
+            light=light,
+            version=self.version,
+        )
+
+    def take_dirty(self) -> bool:
+        d = self._dirty
+        self._dirty = False
+        return d

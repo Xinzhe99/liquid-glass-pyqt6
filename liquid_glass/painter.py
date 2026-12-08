@@ -1,0 +1,93 @@
+"""Small QPainter helpers shared by the controls. Coordinates are logical (CSS-like) px."""
+from __future__ import annotations
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+
+from .tokens import GlassTokens
+
+
+def fill_round(p: QPainter, rect: QRectF, radius: float, c: QColor) -> None:
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawRoundedRect(rect, radius, radius)
+
+
+def stroke_round(p: QPainter, rect: QRectF, radius: float, c: QColor, width: float = 1.0) -> None:
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(c, width))
+    p.drawRoundedRect(rect.adjusted(width / 2, width / 2, -width / 2, -width / 2), radius, radius)
+
+
+def font(size: float, weight: QFont.Weight = QFont.Weight.Medium, family: str = "Segoe UI") -> QFont:
+    f = QFont(family)
+    f.setPixelSize(max(1, round(size)))
+    f.setWeight(weight)
+    f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return f
+
+
+def text(
+    p: QPainter,
+    s: str,
+    rect: QRectF,
+    size: float,
+    c: QColor,
+    weight: QFont.Weight = QFont.Weight.Medium,
+    align: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignCenter,
+    family: str = "Segoe UI",
+) -> None:
+    p.setFont(font(size, weight, family))
+    p.setPen(c)
+    p.drawText(rect, int(align), s)
+
+
+def icon_check(p: QPainter, cx: float, cy: float, box: float, progress: float, c: QColor) -> None:
+    """The checkbox's check, drawn in as the fill arrives (the kit's drawMark)."""
+    if progress <= 0.02:
+        return
+    pts = [(cx + x * box, cy + y * box) for x, y in ((-0.27, 0.02), (-0.08, 0.2), (0.29, -0.2))]
+    l1 = ((pts[1][0] - pts[0][0]) ** 2 + (pts[1][1] - pts[0][1]) ** 2) ** 0.5
+    l2 = ((pts[2][0] - pts[1][0]) ** 2 + (pts[2][1] - pts[1][1]) ** 2) ** 0.5
+    want = (l1 + l2) * progress
+    path = QPainterPath(QPointF(*pts[0]))
+    if want <= l1:
+        t = want / l1 if l1 else 0.0
+        path.lineTo(QPointF(pts[0][0] + (pts[1][0] - pts[0][0]) * t, pts[0][1] + (pts[1][1] - pts[0][1]) * t))
+    else:
+        path.lineTo(QPointF(*pts[1]))
+        t = (want - l1) / l2 if l2 else 0.0
+        path.lineTo(QPointF(pts[1][0] + (pts[2][0] - pts[1][0]) * t, pts[1][1] + (pts[2][1] - pts[1][1]) * t))
+    pen = QPen(c, box * 0.13)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+
+
+def draw_track(
+    p: QPainter,
+    x: float,
+    y: float,
+    length: float,
+    height: float,
+    fill_end: float,
+    track: QColor,
+    accent: QColor,
+    fill_opacity: float = 1.0,
+) -> None:
+    """Slider-style track: flat inactive pill plus a flat accent fill ending at fill_end."""
+    r = height / 2
+    fill_round(p, QRectF(x, y - r, length, height), r, track)
+    if fill_end <= x or fill_opacity <= 0:
+        return
+    end = max(x + height, fill_end)
+    p.save()
+    p.setOpacity(fill_opacity)
+    fill_round(p, QRectF(x, y - r, end - x, height), r, accent)
+    p.restore()
+
+
+def tokens_text(tokens: GlassTokens, muted: bool = False) -> QColor:
+    return QColor(tokens.text_muted if muted else tokens.text)
