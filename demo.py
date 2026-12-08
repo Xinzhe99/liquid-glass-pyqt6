@@ -406,6 +406,8 @@ def main(argv: list[str]) -> int:
     request_glass_surface_format(4)
     app = QApplication(argv)
     demo = Demo()
+    if "--page" in argv:
+        demo.goto(argv[argv.index("--page") + 1])
     demo.show()
     if "--grab" in argv:
         from PyQt6.QtCore import QTimer

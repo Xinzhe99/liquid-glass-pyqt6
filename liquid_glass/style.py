@@ -17,10 +17,11 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from PyQt6.QtCore import QPointF, QRect, Qt
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QPainter, QPalette, QPen, QPolygonF
 from PyQt6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOption, QWidget
 
+from .painter import FONT_FAMILY, load_fonts
 from .tokens import GLASS_TOKENS, GlassTokens
 
 
@@ -81,10 +82,11 @@ def _resolve(
 
 
 class GlassStyle(QProxyStyle):
-    """A proxy style that draws glass chevron arrows over the base style.
+    """A proxy style that draws the glass details style sheets cannot express.
 
-    Qt style sheets can restyle arrow sub-controls but cannot draw the arrow itself
-    without an image; this style fills that gap for combo and spin boxes while every
+    Qt style sheets can restyle arrow and indicator sub-controls but cannot draw
+    their content without an image, so this style draws the chevrons of combo and
+    spin boxes and the check, dash and dot of check boxes and radio buttons; every
     other primitive falls through to the wrapped style.
     """
 
@@ -96,21 +98,39 @@ class GlassStyle(QProxyStyle):
         QStyle.PrimitiveElement.PE_IndicatorSpinUp: "up",
         QStyle.PrimitiveElement.PE_IndicatorSpinDown: "down",
     }
+    _INDICATORS: ClassVar[dict[QStyle.PrimitiveElement, str]] = {
+        QStyle.PrimitiveElement.PE_IndicatorCheckBox: "check",
+        QStyle.PrimitiveElement.PE_IndicatorItemViewItemCheck: "check",
+        QStyle.PrimitiveElement.PE_IndicatorRadioButton: "radio",
+    }
 
     def __init__(
         self,
         base: QStyle | None = None,
         theme: str = "dark",
         tokens: GlassTokens | None = None,
+        accent: QColor | str | None = None,
     ) -> None:
         super().__init__(base)
         self.theme = theme
         self.tokens = tokens
+        self.accent = QColor(accent) if accent is not None else None
 
-    def set_theme(self, theme: str, tokens: GlassTokens | None = None) -> None:
-        """Use ``theme``'s (or explicit ``tokens``') text colour for the chevrons."""
+    def set_theme(
+        self,
+        theme: str,
+        tokens: GlassTokens | None = None,
+        accent: QColor | str | None = None,
+    ) -> None:
+        """Use ``theme``'s (or explicit ``tokens``/``accent``) colours for the details."""
         self.theme = theme
         self.tokens = tokens
+        self.accent = QColor(accent) if accent is not None else None
+
+    def _colours(self) -> tuple[GlassTokens, QColor]:
+        tokens = self.tokens or GLASS_TOKENS.get(self.theme, GLASS_TOKENS["dark"])
+        accent = self.accent if self.accent is not None and self.accent.isValid() else QColor(tokens.accent)
+        return tokens, accent
 
     def drawPrimitive(
         self,
@@ -119,15 +139,88 @@ class GlassStyle(QProxyStyle):
         painter: QPainter,
         widget: QWidget | None = None,
     ) -> None:
-        """Draw arrow primitives as chevrons and defer everything else."""
+        """Draw arrows as chevrons, checks and dots as glass, and defer the rest."""
+        kind = self._INDICATORS.get(element)
+        if kind is not None:
+            self._draw_indicator(kind, option, painter)
+            return
         direction = self._ARROWS.get(element)
         if direction is None:
             super().drawPrimitive(element, option, painter, widget)
             return
-        tokens = self.tokens or GLASS_TOKENS.get(self.theme, GLASS_TOKENS["dark"])
+        tokens, _accent = self._colours()
         enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
         color = QColor(tokens.text if enabled else tokens.text_muted)
         self._draw_chevron(painter, option.rect, direction, color)
+
+    def _draw_indicator(self, kind: str, option: QStyleOption, painter: QPainter) -> None:
+        tokens, accent = self._colours()
+        state = option.state
+        enabled = bool(state & QStyle.StateFlag.State_Enabled)
+        on = bool(state & QStyle.StateFlag.State_On)
+        partial = bool(state & QStyle.StateFlag.State_NoChange)
+        hover = bool(state & QStyle.StateFlag.State_MouseOver)
+        well = QColor(tokens.well)
+        dark = QColor(tokens.surface).lightness() < 128
+        rim = QColor(255, 255, 255, 64 if dark else 176)
+        mark = QColor("#ffffff")
+        if not enabled:
+            accent = QColor(tokens.text_muted)
+            well = QColor(tokens.track)
+            rim = QColor(255, 255, 255, 18 if dark else 60)
+            mark = QColor(255, 255, 255, 160)
+        rect = option.rect
+        side = float(min(rect.width(), rect.height()))
+        if side <= 1:
+            return
+        box = QRectF(
+            rect.center().x() - side / 2 + 0.5,
+            rect.center().y() - side / 2 + 0.5,
+            side - 1,
+            side - 1,
+        )
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if kind == "radio":
+            if on:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(accent)
+                painter.drawEllipse(box)
+                dot = box.adjusted(side * 0.3, side * 0.3, -side * 0.3, -side * 0.3)
+                painter.setBrush(mark)
+                painter.drawEllipse(dot)
+            else:
+                painter.setPen(QPen(accent if hover else rim, 1.2))
+                painter.setBrush(well)
+                painter.drawEllipse(box)
+        else:
+            radius = max(2.0, side * 0.3)
+            if on or partial:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(accent)
+                painter.drawRoundedRect(box, radius, radius)
+                pen = QPen(mark, max(1.4, side * 0.09))
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                if on:
+                    points = [
+                        QPointF(box.x() + side * 0.26, box.y() + side * 0.52),
+                        QPointF(box.x() + side * 0.43, box.y() + side * 0.69),
+                        QPointF(box.x() + side * 0.75, box.y() + side * 0.32),
+                    ]
+                else:
+                    points = [
+                        QPointF(box.x() + side * 0.3, box.center().y()),
+                        QPointF(box.x() + side * 0.7, box.center().y()),
+                    ]
+                painter.drawPolyline(QPolygonF(points))
+            else:
+                painter.setPen(QPen(accent if hover else rim, 1.2))
+                painter.setBrush(well)
+                painter.drawRoundedRect(box, radius, radius)
+        painter.restore()
 
     @staticmethod
     def _draw_chevron(
@@ -305,46 +398,6 @@ QCheckBox, QRadioButton {
     background: transparent;
     color: %(text)s;
     spacing: 6px;
-}
-QCheckBox::indicator {
-    width: 16px;
-    height: 16px;
-    border: 1px solid %(rim)s;
-    border-radius: 5px;
-    background-color: %(well)s;
-}
-QCheckBox::indicator:hover {
-    border-color: %(accent)s;
-}
-QCheckBox::indicator:checked {
-    background-color: %(accent)s;
-    border-color: %(accent)s;
-}
-QCheckBox::indicator:indeterminate {
-    background-color: %(accent_soft)s;
-    border-color: %(accent)s;
-}
-QCheckBox::indicator:disabled {
-    border-color: %(rim_soft)s;
-    background-color: %(well)s;
-}
-QRadioButton::indicator {
-    width: 16px;
-    height: 16px;
-    border: 1px solid %(rim)s;
-    border-radius: 8px;
-    background-color: %(well)s;
-}
-QRadioButton::indicator:hover {
-    border-color: %(accent)s;
-}
-QRadioButton::indicator:checked {
-    background-color: %(accent)s;
-    border-color: %(accent)s;
-}
-QRadioButton::indicator:disabled {
-    border-color: %(rim_soft)s;
-    background-color: %(well)s;
 }
 
 /* ---- sliders ---------------------------------------------------------- */
@@ -820,10 +873,14 @@ def apply_glass(
     """Apply the glass palette and stylesheet to an application or a widget tree.
 
     ``target`` may be the QApplication or any QWidget. ``extra_qss`` is appended after
-    the glass rules so the app's own rules win, ``font_family`` and ``font_size`` (pt)
-    apply to every widget, and ``tokens`` replaces the theme lookup. Calling it again
-    with the same arguments is a no-op, so it is safe to re-apply on theme changes.
+    the glass rules so the app's own rules win, ``font_family`` (default: the bundled
+    Inter, so the skin looks the same on every OS) and ``font_size`` (pt) apply to every
+    widget, and ``tokens`` replaces the theme lookup. Calling it again with the same
+    arguments is a no-op, so it is safe to re-apply on theme changes.
     """
+    if font_family is None:
+        font_family = FONT_FAMILY
+    load_fonts()
     palette = glass_palette(theme, accent, tokens=tokens)
     sheet = glass_qss(
         theme,
@@ -842,11 +899,12 @@ def apply_glass(
         return
     app = QApplication.instance()
     if isinstance(app, QApplication):
+        accent_color = _resolve(theme, accent, tokens)[1]
         style = app.property(_STYLE_PROPERTY)
         if isinstance(style, GlassStyle):
-            style.set_theme(theme, tokens)
+            style.set_theme(theme, tokens, accent_color)
         else:
-            style = GlassStyle(app.style(), theme, tokens)
+            style = GlassStyle(app.style(), theme, tokens, accent_color)
             app.setProperty(_STYLE_PROPERTY, style)
             app.setStyle(style)
     if target.palette() != palette:

@@ -17,3 +17,10 @@ Written for this port:
 - the ctypes OpenGL layer (PyQt6 does not expose the GL function table to Python);
 - the shared-runtime drawing, page snapshot, QPainter layer painting and QOpenGLWidget scene;
 - the PyQt6 control classes, event routing and offscreen renderer.
+
+Bundled font
+============
+
+liquid_glass/assets/fonts contains Inter (https://rsms.me/inter/),
+Copyright (c) 2016 The Inter Project Authors, licensed under the SIL Open Font
+License 1.1 - see liquid_glass/assets/fonts/OFL.txt.

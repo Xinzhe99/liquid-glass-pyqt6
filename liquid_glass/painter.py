@@ -1,10 +1,29 @@
 """Small QPainter helpers shared by the controls. Coordinates are logical (CSS-like) px."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen
 
 from .tokens import GlassTokens
+
+FONT_FAMILY = "Inter"
+_FONT_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
+_fonts_loaded = False
+
+
+def load_fonts() -> None:
+    """Register the bundled Inter faces once, so text looks the same on every OS.
+
+    Called lazily from :func:`font`: ``QFontDatabase`` needs a running ``QGuiApplication``.
+    """
+    global _fonts_loaded
+    if _fonts_loaded:
+        return
+    _fonts_loaded = True
+    for path in sorted(_FONT_DIR.glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(path))
 
 
 def fill_round(p: QPainter, rect: QRectF, radius: float, c: QColor) -> None:
@@ -19,7 +38,8 @@ def stroke_round(p: QPainter, rect: QRectF, radius: float, c: QColor, width: flo
     p.drawRoundedRect(rect.adjusted(width / 2, width / 2, -width / 2, -width / 2), radius, radius)
 
 
-def font(size: float, weight: QFont.Weight = QFont.Weight.Medium, family: str = "Segoe UI") -> QFont:
+def font(size: float, weight: QFont.Weight = QFont.Weight.Medium, family: str = FONT_FAMILY) -> QFont:
+    load_fonts()
     f = QFont(family)
     f.setPixelSize(max(1, round(size)))
     f.setWeight(weight)
@@ -35,7 +55,7 @@ def text(
     c: QColor,
     weight: QFont.Weight = QFont.Weight.Medium,
     align: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignCenter,
-    family: str = "Segoe UI",
+    family: str = FONT_FAMILY,
 ) -> None:
     p.setFont(font(size, weight, family))
     p.setPen(c)

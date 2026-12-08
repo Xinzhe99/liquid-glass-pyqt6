@@ -168,6 +168,8 @@ class GlassAccordion(GlassControl):
         for i, s in self.progress.items():
             target = 1.0 if i in self.open else 0.0
             if reduced:
+                if s.x != target:
+                    self.front_version += 1
                 s.x, s.v = target, 0.0
             else:
                 moving = step_spring(s, target, 15.0, 0.85, dt) or moving
@@ -187,6 +189,9 @@ class GlassAccordion(GlassControl):
         else:
             moving = step_spring(self._lens, target_y, 18.0, 0.9, dt) or moving
             moving = step_spring(self._lens_h, target_h, 18.0, 0.9, dt) or moving
+        if moving:
+            # Tile content and the lens follow the springs in the front layer.
+            self.front_version += 1
         return moving
 
     def lens(self, ctx: Ctx):
@@ -224,15 +229,12 @@ class GlassAccordion(GlassControl):
         )
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
-        t = _tokens(ctx)
         c = self.canvas_rect()
         p.save()
         p.translate(self.rect.x() - c.x(), self.rect.y() - c.y())
-        for i, (title, _body) in enumerate(self.items):
+        for i in range(len(self.items)):
             r = self.tile_rects()[i]
             P.fill_round(p, r, 14, QColor(255, 255, 255, 20 if ctx.theme == "dark" else 255))
-            P.text(p, title, QRectF(r.x() + 18, r.y(), r.width() - 40, self.BASE), 13, QColor(t.text), weight=P.QFont.Weight.DemiBold, align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            P.text(p, "⌄" if i in self.open else "›", QRectF(r.right() - 30, r.y(), 18, self.BASE), 14, QColor(t.text_muted), align=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         p.restore()
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
@@ -241,6 +243,10 @@ class GlassAccordion(GlassControl):
         p.save()
         p.translate(self.rect.x() - c.x(), self.rect.y() - c.y())
         rs = self.tile_rects()
+        for i, (title, _body) in enumerate(self.items):
+            r = rs[i]
+            P.text(p, title, QRectF(r.x() + 18, r.y(), r.width() - 40, self.BASE), 13, QColor(t.text), weight=P.QFont.Weight.DemiBold, align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            P.text(p, "⌄" if i in self.open else "›", QRectF(r.right() - 30, r.y(), 18, self.BASE), 14, QColor(t.text_muted), align=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         for i in self.open:
             r = rs[i]
             if r.height() <= self.BASE + 4:
@@ -301,12 +307,17 @@ class GlassToaster(GlassControl):
     def step_extra(self, dt: float, reduced: bool) -> bool:
         target = 1.0 if self._timer.isActive() else 0.0
         if reduced:
+            if self.shown_spring.x != target:
+                self.front_version += 1
             self.shown_spring = S(target)
             self.visible = target > 0
             return False
         moving = step_spring(self.shown_spring, target, 14.0, 0.8, dt)
         if not self._timer.isActive() and not moving and self.shown_spring.x < 0.01:
             self.visible = False
+        if moving:
+            # The toast's text slides with shown_spring in the front layer.
+            self.front_version += 1
         return moving
 
     def activate(self) -> None:
@@ -495,13 +506,19 @@ class GlassDateReel(GlassControl):
         )
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
-        t = _tokens(ctx)
         c = self.canvas_rect()
         p.save()
         p.translate(self.rect.x() - c.x(), self.rect.y() - c.y())
         wr = self.wheel_rect()
         # The middle band where a value is chosen.
         P.fill_round(p, QRectF(wr.x(), wr.center().y() - self.ROW / 2, wr.width(), self.ROW), 10, QColor(255, 255, 255, 26))
+        p.restore()
+
+    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        t = _tokens(ctx)
+        c = self.canvas_rect()
+        p.save()
+        p.translate(self.rect.x() - c.x(), self.rect.y() - c.y())
         for i in range(3):
             col = self.column_rect(i)
             p.save()
@@ -522,9 +539,6 @@ class GlassDateReel(GlassControl):
             col = self.column_rect(i)
             P.text(p, name, QRectF(col.x(), 4, col.width(), 22), 10.5, QColor(t.text_muted), weight=P.QFont.Weight.Medium)
         p.restore()
-
-    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
-        t = _tokens(ctx)
         d = self.value()
         P.text(p, d.toString("yyyy-MM-dd"), QRectF(box.x(), box.bottom() - 22, box.width(), 18), 10.5, QColor(t.text_muted))
         super().paint_front(p, box, ctx)

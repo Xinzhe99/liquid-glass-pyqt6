@@ -148,6 +148,10 @@ flowchart LR
 - **No GL bindings needed.** PyQt6 does not expose the GL function table to Python, so
   `liquid_glass/gl.py` loads it with `ctypes` (opengl32 + `wglGetProcAddress` on Windows, libGL on
   Linux, the OpenGL framework on macOS).
+- **Same look everywhere.** Text uses the bundled Inter faces
+  (`liquid_glass/assets/fonts`, OFL) registered at first paint, with hinting off, so Windows,
+  Linux and macOS measure and draw the same glyphs instead of falling back to Segoe UI, SF or
+  DejaVu. CI runs the test suite on all three systems.
 - **Two ways in.** `GlassScene` draws real lenses for hero surfaces. For everything else,
   `apply_glass(app)` sets a palette and a stylesheet generated from the same tokens, so an
   existing widget tree gets the glass look without being rebuilt (`liquid_glass/style.py`).
@@ -178,6 +182,7 @@ period, so a scene that creates and drops surfaces keeps a flat memory footprint
 | `liquid_glass/gl.py` | ctypes OpenGL calls |
 | `liquid_glass/runtime.py` | `GlassRuntime`, `Page`, `LensView`: shader, textures, lens draw |
 | `liquid_glass/shaders/` | the lens fragment shader and its vertex shader |
+| `liquid_glass/assets/fonts/` | bundled Inter faces (OFL) so text matches on every OS |
 | `liquid_glass/physics.py` | springs, optics, `pressed_lens` |
 | `liquid_glass/tokens.py` | light/dark glass palette |
 | `liquid_glass/layer.py` | `GlassControl`: canvas, layers, light, pull, pointer/keyboard |

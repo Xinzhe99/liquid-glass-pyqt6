@@ -35,4 +35,4 @@ dev = ["ruff>=0.5"]
 packages = ["liquid_glass"]
 
 [tool.setuptools.package-data]
-liquid_glass = ["*.vert", "*.frag"]
+liquid_glass = ["*.vert", "*.frag", "assets/fonts/*.ttf", "assets/fonts/*.txt"]

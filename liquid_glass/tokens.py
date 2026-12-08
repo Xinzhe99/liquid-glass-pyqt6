@@ -29,7 +29,7 @@ GLASS_TOKENS = {
         frost_edge="#e2e4e9",
         text="#1d1d1f",
         text_muted="#6e6e75",
-        well="rgba(0, 0, 0, 0.055)",
+        well="#0e000000",
     ),
     "dark": GlassTokens(
         surface="#17181c",
@@ -40,7 +40,7 @@ GLASS_TOKENS = {
         frost_edge="#1c1d21",
         text="#f5f5f7",
         text_muted="#8d8d95",
-        well="rgba(255, 255, 255, 0.06)",
+        well="#0fffffff",
     ),
 }
 

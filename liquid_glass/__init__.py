@@ -34,6 +34,7 @@ from .offscreen import render_offscreen
 from .physics import GlassOptics, LensState, S, clamp, lerp, saturate, step_spring
 from .popups import GlassDropdownMenu, GlassMenu, GlassPopover, GlassSelect, MenuEntry
 from .prompts import GlassMessageBox, GlassProgressDialog
+from .ranges import GlassDoubleSpinBox, GlassRangeSlider
 from .runtime import GlassRuntime, LensView, Page
 from .scene import GlassScene, request_glass_surface_format
 from .style import GlassStyle, apply_glass, glass_palette, glass_qss
@@ -58,6 +59,7 @@ __all__ = [
     "GlassControl",
     "GlassDateReel",
     "GlassDialog",
+    "GlassDoubleSpinBox",
     "GlassDropdownMenu",
     "GlassInput",
     "GlassListWidget",
@@ -68,6 +70,7 @@ __all__ = [
     "GlassProgressBar",
     "GlassProgressDialog",
     "GlassRadioButton",
+    "GlassRangeSlider",
     "GlassRuntime",
     "GlassScene",
     "GlassScrollBar",

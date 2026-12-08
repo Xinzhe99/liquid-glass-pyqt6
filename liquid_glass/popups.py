@@ -121,11 +121,16 @@ class GlassPopup(GlassControl):
     def step_extra(self, dt: float, reduced: bool) -> bool:
         target = 1.0 if self.is_open else 0.0
         if reduced:
+            if self.open_amount != target:
+                self.front_version += 1
             self.open_spring = S(target)
             self.open_amount = target
             return False
         moving = step_spring(self.open_spring, target, 16.0, 0.82, dt)
         self.open_amount = clamp(self.open_spring.x, 0.0, 1.12)
+        if moving:
+            # The panel's text is revealed by open_amount in the front layer.
+            self.front_version += 1
         return moving
 
     # -- lens -----------------------------------------------------------------------------

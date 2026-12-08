@@ -37,8 +37,10 @@ after the glass rules, so your selectors win where they overlap.
 apply_glass(app, theme="dark", extra_qss=open("my_theme.qss").read())
 ```
 
-`font_family` and `font_size` (pt) restyle type globally, and `tokens=` takes a
-`GlassTokens` (any palette you build, not just light/dark):
+`font_family` and `font_size` (pt) restyle type globally; the family defaults to the
+bundled Inter faces (registered on first use) so the skin looks the same on Windows,
+Linux and macOS. `tokens=` takes a `GlassTokens` (any palette you build, not just
+light/dark):
 
 ```python
 from dataclasses import replace
