@@ -101,7 +101,8 @@ void main() {
   px = ( vec2( vUv.x, ( 1.0 - vUv.y ) ) * uSize );
   p = ( px / vec2( uUnit ) );
   st = vec2( vUv.x, vUv.y );
-  stBack = st;
+  // QImage rows are uploaded top-down, so texture v = 0 is the top row (no UNPACK_FLIP_Y).
+  stBack = vec2( st.x, ( 1.0 - st.y ) );
   baseTexel = texture( uBack, stBack );
   base = baseTexel;
 
@@ -128,10 +129,10 @@ void main() {
   origin = ( uCenter + uShift );
   magnified = ( local * vec2( ( 1.0 / ( ( uMag * h ) + 1.0 ) ) ) );
   atG = ( ( ( origin + magnified ) + refr ) * vec2( uUnit ) );
-  uvG = clamp( vec2( ( atG.x / uSize.x ), ( 1.0 - ( atG.y / uSize.y ) ) ), vec2( 0.0005, 0.0005 ), vec2( 0.9995, 0.9995 ) );
+  uvG = clamp( vec2( ( atG.x / uSize.x ), ( atG.y / uSize.y ) ), vec2( 0.0005, 0.0005 ), vec2( 0.9995, 0.9995 ) );
   disp = ( uDisp * 0.35 );
   atR = ( ( ( origin + magnified ) + ( refr * vec2( ( disp + 1.0 ) ) ) ) * vec2( uUnit ) );
-  uvR = clamp( vec2( ( atR.x / uSize.x ), ( 1.0 - ( atR.y / uSize.y ) ) ), vec2( 0.0005, 0.0005 ), vec2( 0.9995, 0.9995 ) );
+  uvR = clamp( vec2( ( atR.x / uSize.x ), ( atR.y / uSize.y ) ), vec2( 0.0005, 0.0005 ), vec2( 0.9995, 0.9995 ) );
   stR = uvR;
   lod = max( ( mix( uBlurC, uBlurE, pow( edge, 1.3 ) ) + uBlurShift ), 0.0 );
   texelR = textureLod( uBack, stR, lod );
@@ -139,7 +140,7 @@ void main() {
   stG = uvGreen;
   texelG = textureLod( uBack, stG, lod );
   atB = ( ( ( origin + magnified ) + ( refr * vec2( ( 1.0 - disp ) ) ) ) * vec2( uUnit ) );
-  uvB = clamp( vec2( ( atB.x / uSize.x ), ( 1.0 - ( atB.y / uSize.y ) ) ), vec2( 0.0005, 0.0005 ), vec2( 0.9995, 0.9995 ) );
+  uvB = clamp( vec2( ( atB.x / uSize.x ), ( atB.y / uSize.y ) ), vec2( 0.0005, 0.0005 ), vec2( 0.9995, 0.9995 ) );
   stB = uvB;
   texelB = textureLod( uBack, stB, lod );
   glass = vec3( ( texelR.xyz + ( vec3( ( 1.0 - texelR.w ) ) * uSurface ) ).x, ( texelG.xyz + ( vec3( ( 1.0 - texelG.w ) ) * uSurface ) ).y, ( texelB.xyz + ( vec3( ( 1.0 - texelB.w ) ) * uSurface ) ).z );
@@ -185,7 +186,7 @@ void main() {
   mask = ( smoothstep( aa, ( - aa ), dist ) * uLensOn );
 
   // Foreground layer on top (optionally hidden inside the clear lens)
-  stFg = vec2( vUv.x, vUv.y );
+  stFg = vec2( vUv.x, ( 1.0 - vUv.y ) );
   stFront = stFg;
   fgTexel = texture( uFront, stFront );
   fg = ( fgTexel * vec4( ( 1.0 - ( ( mask * ( 1.0 - uFrost ) ) * uFgHide ) ) ) );

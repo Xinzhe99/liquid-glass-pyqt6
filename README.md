@@ -1,80 +1,171 @@
 # Liquid Glass for PyQt6
 
-A PyQt6 port of the glass controls from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT).
-Every surface is a refracting lens drawn by one shared OpenGL 3.3 context, with the kit's springs,
-optics and control proportions ported to Python.
+![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
+![Tests](https://img.shields.io/badge/tests-10%20passing-brightgreen)
+
+Glass controls for PyQt6: every surface is a refracting lens with a bevel, chromatic
+dispersion, a rim light, a caustic and a drop shadow, drawn by **one shared OpenGL 3.3 context**
+with the shader, springs and optics ported from
+[bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT).
 
 ![The gallery](docs/images/gallery.png)
 
-## What is ported
+## Install and run
 
-| Verb | Component | State |
-| --- | --- | --- |
-| Press | `GlassButton` | ported: hover swell (width/height out of phase), press spring, pointer light, pull |
-| Flip | `GlassSwitch` | ported: frosted knob that turns into a clear lens while crossing, drag and flick |
-| Tick | `GlassCheckbox` | ported: recessed box, fill spring, check drawn in, clear glass cap |
-| Slide | `GlassSlider` | ported: white pill that opens into a wide lens, squash & stretch |
-| Drag | `GlassSlideToConfirm` | ported |
-| Travel | `GlassTabs` | ported, simplified lens: flat highlight at rest, clear magnifying glass while travelling |
-| Hold | `GlassCard` | ported: frosted pane with a bending rim |
-| Flow | `GlassBadge` | ported |
-
-Not ported yet (they need different plumbing than a single canvas): menus, popover, select,
-dialog, toaster, accordion, date reel, search/input, the action button's gooey droplet, and the
-page sweep. The glass engine underneath is the same, so each is a new control, not a new renderer.
-
-![Button at rest, hovered, pressed](docs/images/button-light.png)
-
-## Run
-
-Requires Python 3.10+ and PyQt6.
+Python 3.10+ and PyQt6.
 
 ```sh
 pip install PyQt6
-python demo.py                 # the interactive gallery
+git clone https://github.com/Xinzhe99/liquid-glass-pyqt6.git
+cd liquid-glass-pyqt6
+python demo.py                  # the interactive gallery
 python demo.py --grab win.png   # open it, grab one frame, quit
 python demo.py --shot out.png 2 # render offscreen at 2x, no window
 python examples/button_preview.py button.png
+python examples/embed_scene.py  # in an ordinary Qt window
 python -m unittest discover -s tests
 ```
 
+Or install it as a package:
+
+```sh
+pip install .
+```
+
+## Use it in your app
+
+`GlassScene` is a normal `QOpenGLWidget`: put it in any layout and give it controls and a page
+painter.
+
+```python
+from PyQt6.QtCore import QRectF
+from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtWidgets import QApplication
+from liquid_glass import GlassButton, GlassScene, GlassSwitch, request_glass_surface_format
+
+
+def paint_page(p: QPainter) -> None:
+    p.fillRect(p.viewport(), QColor("#12141a"))
+
+
+request_glass_surface_format()  # 3.3 core + 4x MSAA, before QApplication
+app = QApplication([])
+scene = GlassScene(
+    paint_page,
+    [
+        GlassButton(QRectF(40, 60, 190, 60), "Save"),
+        GlassSwitch(QRectF(260, 76, 64, 28), on=True),
+    ],
+    theme="dark",
+    surface=QColor("#12141a"),
+)
+scene.resize(760, 360)
+scene.show()
+app.exec()
+```
+
+Controls are Qt objects with signals (`clicked`, `toggled(bool)`, `valueChanged(float)`,
+`currentChanged(int)`, `confirmedChanged(bool)`, `accepted`/`rejected`, `textChanged(str)`,
+`returnPressed(str)`), so they connect like any other Qt object. `GlassScene` also has
+`add_control`, `remove_control` and `set_theme`.
+
+## Components
+
+| Verb | Component | What it does |
+| --- | --- | --- |
+| Press | `GlassButton` | Pill of glass that swells under the pointer, presses with a spring and can be pulled after the pointer. |
+| Share | `GlassButtonGroup` | Related actions in one body of glass, with separators. |
+| Hold | `GlassCard` | Frosted pane that holds your content while its rim bends what slides behind it. |
+| Flow | `GlassBadge` | One-word badge whose text sits in the glass. |
+| Flip | `GlassSwitch` | Track with a frosted knob that swells into a clear lens as it crosses; drag or flick. |
+| Tick | `GlassCheckbox` | Recessed box under a clear glass cap; the check draws itself in. |
+| Slide | `GlassSlider` | White pill that opens into a wide lens while held, with squash & stretch. |
+| Drag | `GlassSlideToConfirm` | Drag the glass thumb to the end to run one deliberate action. |
+| Travel | `GlassTabs` | Segmented control whose selection travels as a lens that magnifies what it passes. |
+| Rise | `GlassDialog` | Pane of frosted glass that rises over the dimmed page; modal, with OK / Cancel. |
+| Type | `GlassInput` | Text field of glass with caret, placeholder, clear button and clipboard paste. |
+
+![Button at rest, hovered, pressed](docs/images/button-light.png)
+
+The dialog over the dimmed page:
+
+![Dialog](docs/images/dialog.png)
+
 ## How it works
 
-- **One engine.** `GlassScene` is the only `QOpenGLWidget`; it owns the GL context and draws the
-  page and every glass surface on it. There is no per-control context.
-- **A page snapshot.** The page is painted once with `QPainter` into an image. Each control's
-  canvas takes the slice of that page under it and paints its own back layer (tracks, fills,
-  marks) on top; its front layer holds crisp content (text, icons, focus ring).
-- **The lens shader.** `liquid_glass/shaders/lens.frag` is the upstream control shader: SDF
-  rounded box, bevel height field, chromatic refraction, mip-blurred backdrop, frost, rim light,
-  caustic, inner shading and drop shadow. The `std140` uniform block became plain uniforms
-  because PyQt6 exposes no uniform-block API; the maths is untouched.
+```mermaid
+flowchart LR
+  subgraph Scene["GlassScene (one QOpenGLWidget)"]
+    Page["Page image<br/>QPainter snapshot"] --> Runtime
+    Controls["GlassControls<br/>springs + state"] --> Runtime
+    Runtime["GlassRuntime<br/>one GL context"] --> Shader["lens shader<br/>GLSL 330"]
+    Shader --> FB[("multisampled<br/>framebuffer")]
+  end
+```
+
+- **One engine.** Only `GlassScene` owns a GL context. Every control on the page is drawn by the
+  same lens program, as in the kit's shared runtime.
+- **A page snapshot.** The page is painted once with `QPainter`. Each control's canvas takes the
+  slice of that page under it and paints its own back layer (tracks, fills, marks) on top; its
+  front layer holds crisp content (text, icons, caret, focus ring).
+- **The lens shader.** `liquid_glass/shaders/lens.frag` is the upstream control shader: SDF rounded
+  box, bevel height field, chromatic refraction, mip-blurred backdrop, frost, rim light, caustic,
+  inner shading and drop shadow. The `std140` uniform block became plain uniforms because PyQt6
+  exposes no uniform-block API; the maths and constants are untouched.
 - **Springs, not tweens.** `liquid_glass/physics.py` is the kit's damped-spring integrator and
-  lens morph. The animation timer stops completely when nothing moves.
+  lens morph. When nothing moves, the animation timer stops completely.
+- **No GL bindings needed.** PyQt6 does not expose the GL function table to Python, so
+  `liquid_glass/gl.py` loads it with `ctypes` (opengl32 + `wglGetProcAddress` on Windows, libGL on
+  Linux, the OpenGL framework on macOS).
+
+## Performance
+
+Measured with `python examples/bench.py 120 1.5` (gallery, one slider animating):
+
+| Device pixels | Cached layers | Re-upload every layer |
+| --- | --- | --- |
+| 1800 × 1484 | **1.4 ms/frame**, 1 upload/frame | 8.3 ms/frame, 28 uploads/frame |
+| 2400 × 1979 | **2.2 ms/frame**, 1 upload/frame | 12.3 ms/frame, 28 uploads/frame |
+
+The saves come from the kit's cost model: back and front layers have their own version stamps
+(only the animating control re-uploads), the page texture is cached, QImage rows are uploaded
+straight from memory (no copy or flip), and the loop stops at rest. The device pixel ratio is
+capped at 2, as upstream does.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `liquid_glass/gl.py` | ctypes OpenGL calls (PyQt6 does not expose the GL function table to Python) |
-| `liquid_glass/runtime.py` | `GlassRuntime`, `Page`, `LensView`: compiles the shader, owns textures, draws lenses |
+| `liquid_glass/gl.py` | ctypes OpenGL calls |
+| `liquid_glass/runtime.py` | `GlassRuntime`, `Page`, `LensView`: shader, textures, lens draw |
 | `liquid_glass/shaders/` | the lens fragment shader and its vertex shader |
 | `liquid_glass/physics.py` | springs, optics, `pressed_lens` |
 | `liquid_glass/tokens.py` | light/dark glass palette |
-| `liquid_glass/layer.py` | `GlassControl`: canvas, layers, light, pull, pointer/keyboard handling |
-| `liquid_glass/controls.py` | Button, Switch, Checkbox, Slider, Tabs, SlideToConfirm, Badge |
-| `liquid_glass/widgets.py` | Card |
-| `liquid_glass/scene.py` | the `QOpenGLWidget` scene and event routing |
+| `liquid_glass/layer.py` | `GlassControl`: canvas, layers, light, pull, pointer/keyboard |
+| `liquid_glass/controls.py` | the controls in the table above |
+| `liquid_glass/widgets.py` | `GlassCard` |
+| `liquid_glass/scene.py` | `GlassScene`, event routing, focus, modal routing |
 | `liquid_glass/offscreen.py` | render a page to a `QImage` without a window |
-| `demo.py` | the gallery |
+| `examples/` | button preview, embedding, benchmark |
+| `tests/` | interaction, scene routing and offscreen render tests |
 
-## Differences from the React kit
+## Upstream alignment
 
-- Controls are objects drawn inside one scene, not individual `QWidget`s. Qt's widget stack
-  would need one GL context (or one page grab) per control; one canvas keeps the kit's model.
-- The page is a `QPainter` snapshot rather than a walk of the DOM. Moving page content would be
-  repainted on demand.
-- The PyQt6 port covers the eight controls above; the renderer is shared with the rest.
+The shader, the spring integrator, the optics, the theme tokens and the control proportions come
+from the kit. The PyQt6 port differs in how it is hosted: controls are objects drawn inside one
+scene rather than individual widgets, and the page is a `QPainter` snapshot rather than a walk of
+the DOM. The eight standalone controls were compared against the kit's docs pages (button,
+switch, checkbox, slider, tabs); the shared shader keeps the look close.
+
+Not ported yet: `GlassActionButton` (gooey droplet), `GlassSelect` / `GlassDropdownMenu` /
+`GlassPopover` / `GlassMenu`, `GlassToaster`, `GlassAccordion`, `GlassDateReel`, `GlassSearch`,
+`sweepPage`. The renderer already supports them; each is a new control.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

@@ -40,6 +40,8 @@ class GlassScene(QOpenGLWidget):
         super().__init__(parent)
         self.paint_page = paint_page
         self.controls = controls
+        for c in controls:
+            c.wake = self.wake
         self.theme = theme
         self.surface = surface or QColor("#101216")
         self._page: Page | None = None
@@ -64,14 +66,47 @@ class GlassScene(QOpenGLWidget):
         self._gl = G.make_current()
         self._runtime = GlassRuntime(self._gl)
 
+    # -- composition ----------------------------------------------------------------------
+    def add_control(self, c: GlassControl) -> None:
+        c.wake = self.wake
+        self.controls.append(c)
+        if c.focusable:
+            self._focus.append(c)
+        self._page = None
+        self.wake()
+
+    def remove_control(self, c: GlassControl) -> None:
+        if c in self.controls:
+            self.controls.remove(c)
+        if c in self._focus:
+            self._focus.remove(c)
+            self._focus_index = -1
+        self.wake()
+
+    def set_theme(self, theme: str, surface: QColor | None = None) -> None:
+        self.theme = theme
+        if surface is not None:
+            self.surface = surface
+        if self._page is not None:
+            self._page.image = None
+            self._page.version += 1
+        self.wake()
+
     def resizeGL(self, w: int, h: int) -> None:
         self._page = None
+
+    def _modal(self) -> GlassControl | None:
+        for c in reversed(self.controls):
+            if c.modal_active:
+                return c
+        return None
 
     def _ctx(self) -> Ctx:
         return Ctx(tokens=GLASS_TOKENS[self.theme], theme=self.theme, surface=self.surface, pointer=self._pointer, pointer_active=self._pointer_active)
 
     def _page_now(self) -> Page:
-        dpr = max(self.devicePixelRatioF(), 1.0)
+        # The kit caps the pixel ratio at 2: above that the glass costs more than it shows.
+        dpr = max(1.0, min(self.devicePixelRatioF(), 2.0))
         if self._page is None or self._page.width != self.width() or self._page.height != self.height() or self._page.dpr != dpr:
             self._page = Page(width=float(self.width()), height=float(self.height()), dpr=dpr, theme=self.theme, surface=self.surface, paint=self.paint_page)
         self._page.theme = self.theme
@@ -83,7 +118,7 @@ class GlassScene(QOpenGLWidget):
             return
         page = self._page_now()
         ctx = self._ctx()
-        page.lenses = [c.build_view(ctx) for c in self.controls]
+        page.lenses = [c.build_view(ctx) for c in self.controls if c.visible]
         self._runtime.render(page)
 
     # -- animation ------------------------------------------------------------------------
@@ -111,7 +146,8 @@ class GlassScene(QOpenGLWidget):
         self._pointer = self._local(e)
         self._pointer_active = True
         pressed = e.buttons() & Qt.MouseButton.LeftButton
-        for c in self.controls:
+        modal = self._modal()
+        for c in ([modal] if modal is not None else self.controls):
             c.pointer_move(self._pointer, bool(pressed))
         self.wake()
 
@@ -121,11 +157,12 @@ class GlassScene(QOpenGLWidget):
         p = self._local(e)
         self._pointer = p
         self._pointer_active = True
-        for c in reversed(self.controls):
+        modal = self._modal()
+        for c in ([modal] if modal is not None else reversed(self.controls)):
             if c.pointer_press(p, 0):
                 self._pressed = c
-                if c.focusable:
-                    self._set_focus(c)
+                if c.focusable and modal is None:
+                    self._set_focus(c, keyboard=False)
                 break
         self.wake()
 
@@ -146,22 +183,34 @@ class GlassScene(QOpenGLWidget):
         super().leaveEvent(e)
 
     # -- keyboard -------------------------------------------------------------------------
-    def _set_focus(self, c: GlassControl) -> None:
+    def _set_focus(self, c: GlassControl, keyboard: bool = True) -> None:
         for other in self._focus:
             if other is not c:
                 other.focus_out()
-        c.focus_in()
+        c.focus_in(visible=keyboard)
         self._focus_index = self._focus.index(c) if c in self._focus else -1
 
     def keyPressEvent(self, e: QKeyEvent) -> None:
         key = e.key()
-        if key == Qt.Key.Key_Tab and self._focus:
-            step = -1 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
-            self._focus_index = (self._focus_index + step) % len(self._focus)
-            self._set_focus(self._focus[self._focus_index])
+        modal = self._modal()
+        if modal is not None:
+            if modal.key_press(e):
+                self.wake()
+                return
+            if key == Qt.Key.Key_Escape:
+                modal.activate()
+                self.wake()
+                return
+        if modal is None and 0 <= self._focus_index < len(self._focus) and self._focus[self._focus_index].key_press(e):
             self.wake()
             return
-        if key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and 0 <= self._focus_index < len(self._focus):
+        if modal is None and key == Qt.Key.Key_Tab and self._focus:
+            step = -1 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+            self._focus_index = (self._focus_index + step) % len(self._focus)
+            self._set_focus(self._focus[self._focus_index], keyboard=True)
+            self.wake()
+            return
+        if modal is None and key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and 0 <= self._focus_index < len(self._focus):
             self._focus[self._focus_index].activate()
             self.wake()
             return

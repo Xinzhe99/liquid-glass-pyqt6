@@ -10,8 +10,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtCore import QObject, QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
 
 from .physics import (
     HOVER_X,
@@ -59,7 +59,7 @@ class SurfaceSpec:
     press_frost: float = 0.0
 
 
-class GlassControl:
+class GlassControl(QObject):
     """Base glass surface. Subclasses paint layers and may replace the lens."""
 
     def __init__(
@@ -73,6 +73,7 @@ class GlassControl:
         pull: bool = True,
         spec: SurfaceSpec | None = None,
     ) -> None:
+        super().__init__()
         self.rect = QRectF(rect)
         self.radius = radius
         self.swell = swell
@@ -87,10 +88,15 @@ class GlassControl:
         self.hovered = False
         self.pressed = False
         self.focused = False
+        self.focus_visible = False
         self.enabled = True
         self.pointer = QPointF(0, 0)
         self.pointer_active = False
         self.version = 0
+        self.front_version = 0
+        # Whether the class paints anything beneath the glass: a button's back layer is just the
+        # page under it and never changes while the page does not.
+        self.paints_back = type(self).paint_back is not GlassControl.paint_back
         self.press = S()
         self.grow_x = S()
         self.grow_y = S()
@@ -106,6 +112,11 @@ class GlassControl:
         self._pull_id = -1
         self._dirty = True
         self._last_ctx: Ctx | None = None
+        # Set by the scene: asks for another frame (caret blink, async work).
+        self.wake = lambda: None
+        # A surface that takes every event while it is up (a dialog).
+        self.modal_active = False
+        self.visible = True
 
     # -- geometry -------------------------------------------------------------------------
     def unit(self) -> float:
@@ -148,6 +159,14 @@ class GlassControl:
 
     def contains(self, point: QPointF) -> bool:
         return self.enabled and self.hit_rect().contains(point)
+
+    def set_enabled(self, enabled: bool) -> None:
+        """A disabled control keeps drawing (you can fade it yourself) but takes no input."""
+        self.enabled = enabled
+        if not enabled:
+            self.pressed = False
+            self.hovered = False
+        self.version += 1
 
     # -- interaction ----------------------------------------------------------------------
     def pointer_move(self, point: QPointF, pressed: bool) -> None:
@@ -194,17 +213,25 @@ class GlassControl:
     def activate(self) -> None:
         """A press that ended inside, or Space/Enter on the focused control."""
 
-    def focus_in(self) -> None:
-        if self.focused:
+    def key_press(self, e: QKeyEvent) -> bool:
+        """Handle a key while focused; True when it was used."""
+        return False
+
+    def focus_in(self, visible: bool = False) -> None:
+        if self.focused and self.focus_visible == visible:
             return
         self.focused = True
+        self.focus_visible = visible
         self.version += 1
+        self.front_version += 1
 
     def focus_out(self) -> None:
         if not self.focused:
             return
         self.focused = False
+        self.focus_visible = False
         self.version += 1
+        self.front_version += 1
 
     # -- springs --------------------------------------------------------------------------
     def step(self, dt: float, reduced: bool) -> bool:
@@ -341,7 +368,8 @@ class GlassControl:
         pass
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
-        if self.focused:
+        # A ring for the keyboard's focus, never for a click (focus-visible, as the kit's outline).
+        if self.focused and self.focus_visible:
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor("#3291FF"), 2))
             r = box.adjusted(-3, -3, 3, 3)
@@ -367,7 +395,8 @@ class GlassControl:
             light_dir=light_dir,
             light_mix=light_mix,
             light=light,
-            version=self.version,
+            back_version=self.version if self.paints_back else 0,
+            front_version=self.front_version,
         )
 
     def take_dirty(self) -> bool:

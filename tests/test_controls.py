@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 
 from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtWidgets import QApplication
 
 from liquid_glass.controls import (
     GlassButton,
@@ -25,7 +25,7 @@ def settle(c, n: int = 800) -> None:
 class ControlsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.app = QGuiApplication.instance() or QGuiApplication([])
+        cls.app = QApplication.instance() or QApplication([])
 
     def test_button_clicks_and_presses(self) -> None:
         clicks: list[int] = []

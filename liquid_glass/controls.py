@@ -4,8 +4,8 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QKeyEvent, QPainter
 
 from . import painter as P
 from .layer import Ctx, GlassControl, SurfaceSpec
@@ -32,6 +32,8 @@ def _tokens(ctx: Ctx) -> GlassTokens:
 
 class GlassButton(GlassControl):
     """A pill of glass that swells under the pointer and presses in with a spring."""
+
+    clicked = pyqtSignal()
 
     def __init__(
         self,
@@ -74,6 +76,7 @@ class GlassButton(GlassControl):
         self.font_size = font_size
 
     def activate(self) -> None:
+        self.clicked.emit()
         if self.on_click:
             self.on_click()
 
@@ -85,6 +88,8 @@ class GlassButton(GlassControl):
 
 class GlassSwitch(GlassControl):
     """A track with a frosted knob that swells into a clear lens as it crosses (kit proportions)."""
+
+    toggled = pyqtSignal(bool)
 
     TRACK = (137.0, 60.0)
     KNOB = (81.0, 51.0)
@@ -192,6 +197,7 @@ class GlassSwitch(GlassControl):
             return
         self.on = value
         self.version += 1
+        self.toggled.emit(value)
         if self.on_change:
             self.on_change(value)
 
@@ -223,6 +229,8 @@ class GlassSwitch(GlassControl):
 class GlassCheckbox(GlassControl):
     """A recessed box under a cap of clear glass; the check draws itself in as the fill arrives."""
 
+    toggled = pyqtSignal(bool)
+
     BOX = 100.0
     MARGIN = (40.0, 40.0, 40.0, 120.0)
     CAP = 1.2
@@ -252,6 +260,7 @@ class GlassCheckbox(GlassControl):
     def activate(self) -> None:
         self.on = not self.on
         self.version += 1
+        self.toggled.emit(self.on)
         if self.on_change:
             self.on_change(self.on)
 
@@ -285,11 +294,13 @@ class GlassCheckbox(GlassControl):
 class GlassSlider(GlassControl):
     """The hero slider: a white pill that opens into a wide clear lens while held."""
 
+    valueChanged = pyqtSignal(float)
+
     TRACK = 32.0
     LENS = (245.0, 120.0)
     REST = (132.0, 68.0)
     PRESS_LEAD = 22.0
-    MARGIN = (80.0, 80.0, 80.0, 220.0)
+    MARGIN = (80.0, 80.0, 80.0, 140.0)
 
     def __init__(self, rect: QRectF, *, value: float = 50.0, minimum: float = 0.0, maximum: float = 100.0, step: float = 1.0, on_change=None, track_h: float = 12.0, label: str = "", color: QColor | None = None) -> None:
         super().__init__(rect, cursor_light=True, pull=False)
@@ -366,8 +377,11 @@ class GlassSlider(GlassControl):
         if value == self.raw_value:
             return
         self.raw_value = value
+        self.front_version = 0
         self.fraction = saturate((value - self.minimum) / (self.maximum - self.minimum)) if self.maximum > self.minimum else 0.0
         self.version += 1
+        self.front_version += 1
+        self.valueChanged.emit(value)
         if self.on_change:
             self.on_change(value)
 
@@ -418,6 +432,8 @@ class GlassSlider(GlassControl):
 
 class GlassTabs(GlassControl):
     """A segmented control whose selection travels as a lens that magnifies what it passes."""
+
+    currentChanged = pyqtSignal(int)
 
     def __init__(self, rect: QRectF, options: list[str], *, index: int = 0, on_change=None, radius: float | None = None) -> None:
         super().__init__(rect, radius=radius, cursor_light=True, pull=False)
@@ -484,6 +500,8 @@ class GlassTabs(GlassControl):
                 if i != self.index:
                     self.index = i
                     self.version += 1
+                    self.front_version += 1
+                    self.currentChanged.emit(i)
                     if self.on_change:
                         self.on_change(i)
                 break
@@ -529,16 +547,29 @@ class GlassTabs(GlassControl):
             sel = self.selected_rect()
             P.fill_round(p, QRectF(sel.x() - self.canvas_rect().x(), sel.y() - self.canvas_rect().y(), sel.width(), sel.height()), sel.height() / 2, QColor("#ffffff"))
         for i, opt in enumerate(self.options):
+            if i == self.index:
+                continue  # the selected label is drawn above the lens, in paint_front
             rr = self.option_rects()[i]
-            on = i == self.index
             P.text(
                 p,
                 opt,
                 QRectF(rr.x() - self.canvas_rect().x(), rr.y() - self.canvas_rect().y(), rr.width(), rr.height()),
                 12.5,
-                QColor("#1d1d1f" if on else t.text_muted),
-                weight=P.QFont.Weight.DemiBold if on else P.QFont.Weight.Medium,
+                QColor(t.text_muted),
             )
+
+    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        rr = self.selected_rect()
+        c = self.canvas_rect()
+        P.text(
+            p,
+            self.options[self.index],
+            QRectF(rr.x() - c.x(), rr.y() - c.y(), rr.width(), rr.height()),
+            12.5,
+            QColor("#1d1d1f"),
+            weight=P.QFont.Weight.DemiBold,
+        )
+        super().paint_front(p, box, ctx)
 
 
 class GlassBadge(GlassControl):
@@ -555,6 +586,8 @@ class GlassBadge(GlassControl):
 
 class GlassSlideToConfirm(GlassControl):
     """A track: drag the glass thumb to the end to run one deliberate action."""
+
+    confirmedChanged = pyqtSignal(bool)
 
     PAD = 6.0
     THUMB = 94.0
@@ -614,6 +647,7 @@ class GlassSlideToConfirm(GlassControl):
         self.version += 1
         if self.pos.x > 0.9:
             self.confirmed = True
+            self.confirmedChanged.emit(True)
             if self.on_confirm:
                 self.on_confirm()
         else:
@@ -621,6 +655,7 @@ class GlassSlideToConfirm(GlassControl):
 
     def activate(self) -> None:
         self.confirmed = not self.confirmed
+        self.confirmedChanged.emit(self.confirmed)
         if self.confirmed and self.on_confirm:
             self.on_confirm()
 
@@ -630,8 +665,11 @@ class GlassSlideToConfirm(GlassControl):
         lens = pressed_lens(self.press.x, (self.THUMB, self.THUMB), (self.THUMB_PRESSED, self.THUMB_PRESSED), 1.0, o)
         ml = self.margins()[0] / self._unit
         mt = self.margins()[1] / self._unit
+        # A swollen thumb still ends inside the track.
+        track_w = self.host_width() / self._unit
+        x = min(max(self.thumb_x(), self.PAD + lens["hx"]), track_w - self.PAD - lens["hx"])
         return LensState(
-            x=ml + self.thumb_x(),
+            x=ml + x,
             y=mt + 60.0,
             frost_center=int(QColor(WHITE_FROST_CENTER).rgba()),
             frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()),
@@ -657,3 +695,402 @@ class GlassSlideToConfirm(GlassControl):
         P.text(p, self.done_label, QRectF(0, 0, w - self.THUMB * u, h), 13, QColor("#ffffff"), weight=P.QFont.Weight.DemiBold)
         p.restore()
         P.text(p, "›", QRectF(w - 34, 0, 24, h), 22, QColor(t.text_muted), weight=P.QFont.Weight.Medium)
+
+
+class GlassButtonGroup(GlassControl):
+    """Related actions in one body of glass, with separators: a toolbar of one tab stop."""
+
+    itemClicked = pyqtSignal(int)
+
+    def __init__(self, rect: QRectF, labels: list[str], *, on_item=None, font_size: float = 13.0) -> None:
+        super().__init__(rect, radius=None, pull=False)
+        self.labels = labels
+        self.on_item = on_item
+        self.font_size = font_size
+        self._down = -1
+
+    def item_rects(self) -> list[QRectF]:
+        n = max(len(self.labels), 1)
+        w = self.host_width() / n
+        return [QRectF(self.rect.x() + i * w, self.rect.y(), w, self.host_height()) for i in range(n)]
+
+    def _index_at(self, point: QPointF) -> int:
+        for i, r in enumerate(self.item_rects()):
+            if r.contains(point):
+                return i
+        return -1
+
+    def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
+        if not super().pointer_press(point, button_id):
+            return False
+        self._down = self._index_at(point)
+        return True
+
+    def pointer_release(self, point: QPointF, button_id: int = 0) -> None:
+        if not self.pressed:
+            return
+        i = self._index_at(point) if self.contains(point) else -1
+        self.pressed = False
+        self.version += 1
+        if i >= 0 and i == self._down:
+            self.itemClicked.emit(i)
+            if self.on_item:
+                self.on_item(i)
+        self._down = -1
+
+    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        t: GlassTokens = ctx.tokens  # type: ignore[assignment]
+        rs = self.item_rects()
+        c = self.canvas_rect()
+        for i, (label, r) in enumerate(zip(self.labels, rs)):
+            local = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
+            if i == self._down and self.pressed:
+                P.fill_round(p, local.adjusted(3, 3, -3, -3), local.height() / 2, QColor(255, 255, 255, 22))
+            P.text(p, label, local, self.font_size, QColor(t.text), weight=P.QFont.Weight.DemiBold)
+            if i:
+                x = local.x()
+                p.setPen(QColor(255, 255, 255, 36))
+                p.drawLine(int(x), int(local.top() + local.height() * 0.28), int(x), int(local.bottom() - local.height() * 0.28))
+        super().paint_front(p, box, ctx)
+
+
+class GlassInput(GlassControl):
+    """A text field of glass: caret, selection-free editing, clear button, placeholder."""
+
+    textChanged = pyqtSignal(str)
+    returnPressed = pyqtSignal(str)
+
+    def __init__(
+        self,
+        rect: QRectF,
+        *,
+        text: str = "",
+        placeholder: str = "Type here",
+        clearable: bool = True,
+        password: bool = False,
+        font_size: float = 13.0,
+        on_change=None,
+        on_submit=None,
+    ) -> None:
+        super().__init__(rect, radius=min(rect.height() / 2, 16.0), pull=False)
+        self.text = text
+        self.placeholder = placeholder
+        self.clearable = clearable
+        self.password = password
+        self.font_size = font_size
+        self.on_change = on_change
+        self.on_submit = on_submit
+        self.caret = len(text)
+        self.caret_on = True
+        from PyQt6.QtCore import QTimer
+
+        self._blink = QTimer(self)
+        self._blink.setInterval(530)
+        self._blink.timeout.connect(self._toggle_caret)
+
+    def _font(self):
+        return P.font(self.font_size)
+
+    def focus_in(self, visible: bool = False) -> None:
+        super().focus_in(visible)
+        self.caret_on = True
+        self._blink.start()
+        self.front_version += 1
+
+    def focus_out(self) -> None:
+        super().focus_out()
+        self._blink.stop()
+        self.caret_on = True
+        self.front_version += 1
+
+    def _toggle_caret(self) -> None:
+        self.caret_on = not self.caret_on
+        self.front_version += 1
+        self.wake()
+
+    def _clear_rect(self) -> QRectF:
+        r = self.rect
+        d = min(r.height() * 0.44, 18.0)
+        return QRectF(r.right() - d - r.height() * 0.28, r.center().y() - d / 2, d, d)
+
+    def _set_text(self, text: str, caret: int | None = None) -> None:
+        self.text = text
+        self.caret = min(len(text) if caret is None else caret, len(text))
+        self.front_version += 1
+        self.textChanged.emit(text)
+        if self.on_change:
+            self.on_change(text)
+        self.wake()
+
+    def key_press(self, e: QKeyEvent) -> bool:
+        key = e.key()
+        mod = e.modifiers()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.returnPressed.emit(self.text)
+            if self.on_submit:
+                self.on_submit(self.text)
+            return True
+        if key == Qt.Key.Key_Backspace:
+            if self.caret:
+                self._set_text(self.text[: self.caret - 1] + self.text[self.caret :], self.caret - 1)
+            return True
+        if key == Qt.Key.Key_Delete:
+            if self.caret < len(self.text):
+                self._set_text(self.text[: self.caret] + self.text[self.caret + 1 :], self.caret)
+            return True
+        if key == Qt.Key.Key_Left:
+            self.caret = max(0, self.caret - 1)
+            self.front_version += 1
+            return True
+        if key == Qt.Key.Key_Right:
+            self.caret = min(len(self.text), self.caret + 1)
+            self.front_version += 1
+            return True
+        if key == Qt.Key.Key_Home:
+            self.caret = 0
+            self.front_version += 1
+            return True
+        if key == Qt.Key.Key_End:
+            self.caret = len(self.text)
+            self.front_version += 1
+            return True
+        if mod & Qt.KeyboardModifier.ControlModifier:
+            if key == Qt.Key.Key_V:
+                from PyQt6.QtWidgets import QApplication
+
+                clip = QApplication.clipboard().text()
+                if clip:
+                    self._set_text(self.text[: self.caret] + clip + self.text[self.caret :], self.caret + len(clip))
+                return True
+            return key == Qt.Key.Key_A
+        if e.text() and e.text().isprintable() and e.text() != "\t":
+            self._set_text(self.text[: self.caret] + e.text() + self.text[self.caret :], self.caret + len(e.text()))
+            return True
+        return False
+
+    def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
+        if not self.contains(point):
+            return False
+        if self.clearable and self.text and self._clear_rect().contains(point):
+            self._set_text("", 0)
+            return True
+        # Caret from the click: the nearest letter boundary of the text before it.
+        from PyQt6.QtGui import QFontMetricsF
+
+        fm = QFontMetricsF(self._font())
+        x0 = self.rect.x() + self.rect.height() * 0.5
+        best, dist = 0, 1e9
+        for i in range(len(self.text) + 1):
+            d = abs(fm.horizontalAdvance(self.text[:i]) + x0 - point.x())
+            if d < dist:
+                best, dist = i, d
+        self.caret = best
+        self.front_version += 1
+        self.pointer_press_at = point
+        return True
+
+    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        t: GlassTokens = ctx.tokens  # type: ignore[assignment]
+        pad = box.height() * 0.5
+        area = QRectF(box.x() + pad, box.y(), box.width() - pad * 2, box.height())
+        if self.clearable and self.text:
+            area.setRight(self._clear_rect().left() - 6 - box.x() + box.x())
+        f = self._font()
+        p.setFont(f)
+        shown = "•" * len(self.text) if self.password else self.text
+        if not shown:
+            p.setPen(QColor(t.text_muted))
+            p.drawText(area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.placeholder)
+        else:
+            p.setPen(QColor(t.text))
+            p.drawText(area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), shown)
+        if self.focused and self.caret_on:
+            from PyQt6.QtGui import QFontMetricsF
+
+            fm = QFontMetricsF(f)
+            cx = area.x() + fm.horizontalAdvance(shown[: self.caret])
+            p.setPen(QColor("#3291FF"))
+            p.drawLine(int(cx), int(area.center().y() - area.height() * 0.3), int(cx), int(area.center().y() + area.height() * 0.3))
+        if self.clearable and self.text:
+            r = self._clear_rect()
+            local = QRectF(r.x() - self.canvas_rect().x(), r.y() - self.canvas_rect().y(), r.width(), r.height())
+            P.fill_round(p, local, local.width() / 2, QColor(255, 255, 255, 34))
+            p.setPen(QColor(t.text))
+            xx = local.width() * 0.3
+            p.drawLine(int(local.left() + xx), int(local.top() + xx), int(local.right() - xx), int(local.bottom() - xx))
+            p.drawLine(int(local.right() - xx), int(local.top() + xx), int(local.left() + xx), int(local.bottom() - xx))
+        super().paint_front(p, box, ctx)
+
+
+class GlassDialog(GlassControl):
+    """A pane of frosted glass that rises over the page, which dims and waits behind it."""
+
+    accepted = pyqtSignal()
+    rejected = pyqtSignal()
+
+    def __init__(self, page_rect: QRectF, *, title: str = "Open a dialog", message: str = "The page behind it dims and waits.", confirm: str = "OK", cancel: str = "Cancel") -> None:
+        super().__init__(page_rect, radius=0, swell=False, cursor_light=False, focusable=False, pull=False)
+        self.title = title
+        self.message = message
+        self.confirm = confirm
+        self.cancel = cancel
+        self.is_open = False
+        self.rise = S()
+        self.dim = 0.0
+        self.visible = False
+        self.static_back = True
+        self._back_stamp = 0
+        self._unit = 1.0  # a dialog is drawn in plain CSS px, not a 120-unit lens frame
+        self._pane_w = min(480.0, page_rect.width() - 80)
+        self._pane_h = 280.0
+        self._down = ""
+
+    # The dialog's canvas is the whole page, with no room needed around it.
+    def margins(self) -> tuple[float, float, float, float]:
+        return 0.0, 0.0, 0.0, 0.0
+
+    def pane_rect(self) -> QRectF:
+        cx, cy = self.rect.center().x(), self.rect.center().y() + (1 - saturate(self.rise.x)) * 26
+        k = 0.9 + 0.1 * saturate(self.rise.x)
+        return QRectF(cx - self._pane_w * k / 2, cy - self._pane_h * k / 2, self._pane_w * k, self._pane_h * k)
+
+    def open_dialog(self) -> None:
+        if self.is_open:
+            return
+        self.is_open = True
+        self.visible = True
+        self.modal_active = True
+        self.dim = 0.46
+        self._back_stamp += 1
+        self.front_version += 1
+        self.wake()
+
+    def close_dialog(self) -> None:
+        if not self.is_open:
+            return
+        self.is_open = False
+        self.modal_active = False
+        self.dim = 0.0
+        self._back_stamp += 1
+        self.front_version += 1
+        self.wake()
+
+    def step_extra(self, dt: float, reduced: bool) -> bool:
+        target = 1.0 if self.is_open else 0.0
+        if reduced:
+            self.rise = S(target)
+            self.visible = self.is_open
+            return False
+        moving = step_spring(self.rise, target, 14.0, 0.82, dt)
+        if not moving:
+            self.visible = self.is_open
+            if self.is_open:
+                self.front_version += 1
+        return moving
+
+    def lens(self, ctx: Ctx) -> LensState:
+        pr = self.pane_rect()
+        c = self.canvas_rect()
+        k = saturate(self.rise.x)
+        return LensState(
+            x=pr.center().x() - c.x(),
+            y=pr.center().y() - c.y(),
+            hx=pr.width() / 2,
+            hy=pr.height() / 2,
+            radius=28.0,
+            bevel=42.0,
+            refract=22.0 * (0.4 + 0.6 * k),
+            mag=0.0,
+            disp=0.1,
+            blur_center=0.9,
+            blur_edge=2.6,
+            frost=0.5,
+            rim=0.55,
+            caustic=0.08,
+            inner=0.1,
+            top_refl=0.35,
+            shadow_opacity=0.3,
+            shadow_softness=40.0,
+            shadow_offset=24.0,
+            frost_center=int(QColor("#3a3f4a").rgba()),
+            frost_edge=int(QColor("#1b1d23").rgba()),
+        )
+
+    def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        if self.dim > 0:
+            p.fillRect(QRectF(0, 0, self.rect.width(), self.rect.height()), QColor(6, 8, 12, int(self.dim * 255)))
+
+    def _buttons(self) -> tuple[QRectF, QRectF]:
+        pr = self.pane_rect()
+        bw = 104.0
+        bh = 40.0
+        y = pr.bottom() - 28 - bh
+        return (
+            QRectF(pr.right() - 28 - bw * 2 - 10, y, bw, bh),
+            QRectF(pr.right() - 28 - bw, y, bw, bh),
+        )
+
+    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        if self.rise.x < 0.9:
+            return
+        t: GlassTokens = ctx.tokens  # type: ignore[assignment]
+        pr = self.pane_rect()
+        c = self.canvas_rect()
+        local = QRectF(pr.x() - c.x(), pr.y() - c.y(), pr.width(), pr.height())
+        p.save()
+        p.setClipRect(local.adjusted(2, 2, -2, -2))
+        P.text(p, self.title, QRectF(local.x() + 28, local.y() + 32, local.width() - 56, 30), 18, QColor(t.text), weight=P.QFont.Weight.DemiBold, align=Qt.AlignmentFlag.AlignLeft)
+        P.text(
+            p,
+            self.message,
+            QRectF(local.x() + 28, local.y() + 72, local.width() - 56, 80),
+            13,
+            QColor(t.text_muted),
+            align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+        )
+        cancel, ok = self._buttons()
+        for r, label, filled in ((QRectF(cancel.x() - c.x(), cancel.y() - c.y(), cancel.width(), cancel.height()), self.cancel, False), (QRectF(ok.x() - c.x(), ok.y() - c.y(), ok.width(), ok.height()), self.confirm, True)):
+            if filled:
+                P.fill_round(p, r, r.height() / 2, QColor("#3291FF"))
+                P.text(p, label, r, 13, QColor("#ffffff"), weight=P.QFont.Weight.DemiBold)
+            else:
+                P.fill_round(p, r, r.height() / 2, QColor(255, 255, 255, 24))
+                P.text(p, label, r, 13, QColor(t.text), weight=P.QFont.Weight.DemiBold)
+        p.restore()
+
+    def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
+        if not self.is_open:
+            return False
+        self.pressed = True
+        cancel, ok = self._buttons()
+        self._down = "ok" if ok.contains(point) else "cancel" if cancel.contains(point) else "outside"
+        return True
+
+    def pointer_release(self, point: QPointF, button_id: int = 0) -> None:
+        if not self.pressed:
+            return
+        self.pressed = False
+        cancel, ok = self._buttons()
+        if ok.contains(point) and self._down == "ok":
+            self.accepted.emit()
+        elif (cancel.contains(point) and self._down == "cancel") or not self.pane_rect().contains(point):
+            self.rejected.emit()
+        self.close_dialog()
+
+    def key_press(self, e: QKeyEvent) -> bool:
+        if not self.is_open:
+            return False
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.accepted.emit()
+            self.close_dialog()
+            return True
+        if e.key() == Qt.Key.Key_Escape:
+            self.rejected.emit()
+            self.close_dialog()
+            return True
+        return False
+
+    def activate(self) -> None:
+        if self.is_open:
+            self.accepted.emit()
+            self.close_dialog()

@@ -4,7 +4,8 @@ from __future__ import annotations
 import unittest
 
 from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QColor, QGuiApplication, QPainter
+from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtWidgets import QApplication
 
 from liquid_glass.controls import GlassButton
 from liquid_glass.layer import Ctx
@@ -24,7 +25,7 @@ def page_paint(p: QPainter) -> None:
 class RenderTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.app = QGuiApplication.instance() or QGuiApplication([])
+        cls.app = QApplication.instance() or QApplication([])
 
     def test_button_bends_the_page(self) -> None:
         try:

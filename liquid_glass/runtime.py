@@ -20,7 +20,7 @@ from .physics import LensState
 from .tokens import GLASS_TOKENS, rgb
 
 SHADER_DPR_REF = 2.27
-SHADER_DIR = Path(__file__).with_name("shaders")
+SHADER_DIR = Path(__file__).parent
 
 # The quad three's PlaneGeometry drew: two triangles that meet on the same diagonal, each corner
 # with its place in the layers (v = 1 at the top).
@@ -37,7 +37,7 @@ COPY_FRAG = """#version 330 core
 in vec2 vUv;
 uniform sampler2D uTex;
 out vec4 outColor;
-void main() { outColor = texture(uTex, vec2(vUv.x, vUv.y)); }
+void main() { outColor = texture(uTex, vec2(vUv.x, (1.0 - vUv.y))); }
 """
 
 
@@ -59,7 +59,8 @@ class LensView:
     light_dir: tuple[float, float] = (0.0, -1.0)
     light_mix: float = 0.0
     light: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 0.0)
-    version: int = 0
+    back_version: int = 0
+    front_version: int = 0
 
 
 @dataclass
@@ -97,14 +98,15 @@ class Page:
 
 
 class _LensCache:
-    __slots__ = ("back_tex", "front_tex", "h", "page_version", "version", "w")
+    __slots__ = ("back_tex", "back_version", "front_tex", "front_version", "h", "page_version", "w")
 
     def __init__(self) -> None:
         self.back_tex = 0
         self.front_tex = 0
         self.w = 0
         self.h = 0
-        self.version = -1
+        self.back_version = -1
+        self.front_version = -1
         self.page_version = -1
 
 
@@ -138,6 +140,7 @@ class GlassRuntime:
         gl.glVertexAttribPointer(0, 2, G.GL_FLOAT, False, 16, ctypes.c_void_p(0))
         gl.glEnableVertexAttribArray(1)
         gl.glVertexAttribPointer(1, 2, G.GL_FLOAT, False, 16, ctypes.c_void_p(8))
+        self.uploads = 0
         self.page_tex = 0
         self.page_key = None
         self.lens_cache: dict[object, _LensCache] = {}
@@ -159,12 +162,11 @@ class GlassRuntime:
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR_MIPMAP_LINEAR if mipmap else G.GL_LINEAR)
         gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
-        flipped = img.mirrored(False, True)  # texture v = 1 at the top, as the shader reads it
-        w, h = flipped.width(), flipped.height()
-        ptr = ctypes.c_void_p(int(flipped.constBits()))
-        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, w, h, 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
+        ptr = ctypes.c_void_p(int(img.constBits()))  # top row first; the shaders flip v
+        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, img.width(), img.height(), 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
         if mipmap:
             gl.glGenerateMipmap(G.GL_TEXTURE_2D)
+        self.uploads += 1
         return tex.value
 
     def _upload(self, tex: int, img: QImage, mipmap: bool) -> int:
@@ -173,11 +175,11 @@ class GlassRuntime:
             return self._make_texture(img, mipmap)
         gl.glBindTexture(G.GL_TEXTURE_2D, tex)
         gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
-        flipped = img.mirrored(False, True)
-        ptr = ctypes.c_void_p(int(flipped.constBits()))
-        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, flipped.width(), flipped.height(), 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
+        ptr = ctypes.c_void_p(int(img.constBits()))
+        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, img.width(), img.height(), 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
         if mipmap:
             gl.glGenerateMipmap(G.GL_TEXTURE_2D)
+        self.uploads += 1
         return tex
 
     # -- drawing ----------------------------------------------------------------------------
@@ -228,11 +230,16 @@ class GlassRuntime:
         cache = self.lens_cache.get(view.key)
         if cache is None:
             cache = self.lens_cache[view.key] = _LensCache()
-        if cache.version != view.version or cache.page_version != page.version or cache.w != cw or cache.h != ch:
-            cache.version = view.version
+        size_changed = cache.w != cw or cache.h != ch
+        back_changed = size_changed or cache.back_version != view.back_version or cache.page_version != page.version
+        front_changed = size_changed or cache.front_version != view.front_version
+        if back_changed or front_changed:
+            cache.back_version = view.back_version
+            cache.front_version = view.front_version
             cache.page_version = page.version
             cache.w, cache.h = cw, ch
 
+        if back_changed:
             back = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
             back.fill(page.surface)
             bp = QPainter(back)
@@ -249,7 +256,9 @@ class GlassRuntime:
             if view.paint_back is not None:
                 view.paint_back(bp)
             bp.end()
+            cache.back_tex = self._upload(cache.back_tex, back, True)
 
+        if front_changed:
             front = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
             front.fill(Qt.GlobalColor.transparent)
             if view.paint_front is not None:
@@ -259,8 +268,6 @@ class GlassRuntime:
                 fp.scale(dpr, dpr)
                 view.paint_front(fp)
                 fp.end()
-
-            cache.back_tex = self._upload(cache.back_tex, back, True)
             cache.front_tex = self._upload(cache.front_tex, front, False)
 
         gl.glViewport(

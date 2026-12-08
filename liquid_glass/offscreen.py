@@ -1,6 +1,10 @@
 """Render a Page to a QImage without a window (for screenshots and tests)."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+
 from PyQt6.QtCore import QSize
 from PyQt6.QtGui import (
     QGuiApplication,
@@ -24,8 +28,20 @@ def _ensure_app() -> QGuiApplication:
     return app  # type: ignore[return-value]
 
 
-def render_offscreen(page: Page, samples: int = 0) -> QImage:
-    """Draws the page with the lens shader and reads it back, bottom-up in GL, top-down here."""
+@dataclass
+class Offscreen:
+    runtime: GlassRuntime
+    gl: G._GLFunctions
+    fbo: QOpenGLFramebufferObject
+
+    def to_image(self) -> QImage:
+        self.gl.glFinish()
+        return self.fbo.toImage()
+
+
+@contextmanager
+def offscreen_runtime(width: int, height: int, samples: int = 0) -> Iterator[Offscreen]:
+    """A hidden GL 3.3 surface and framebuffer of ``width × height`` device px."""
     _ensure_app()
     fmt = QSurfaceFormat()
     fmt.setVersion(3, 3)
@@ -43,21 +59,24 @@ def render_offscreen(page: Page, samples: int = 0) -> QImage:
     if not ctx.create() or not ctx.makeCurrent(surface):
         raise RuntimeError("could not create an OpenGL 3.3 context")
     try:
-        dev_w, dev_h = round(page.width * page.dpr), round(page.height * page.dpr)
         fbo_fmt = QOpenGLFramebufferObjectFormat()
         fbo_fmt.setAttachment(QOpenGLFramebufferObject.Attachment.NoAttachment)
         fbo_fmt.setSamples(max(0, samples))
-        fbo = QOpenGLFramebufferObject(QSize(dev_w, dev_h), fbo_fmt)
+        fbo = QOpenGLFramebufferObject(QSize(width, height), fbo_fmt)
         if not fbo.isValid():
             raise RuntimeError("no framebuffer")
         fbo.bind()
         gl = G.make_current()
-        gl.glViewport(0, 0, dev_w, dev_h)
-        runtime = GlassRuntime(gl)
-        runtime.render(page)
-        gl.glFinish()
-        img = fbo.toImage()
+        gl.glViewport(0, 0, width, height)
+        yield Offscreen(GlassRuntime(gl), gl, fbo)
         fbo.release()
-        return img
     finally:
         ctx.doneCurrent()
+
+
+def render_offscreen(page: Page, samples: int = 0) -> QImage:
+    """Draws the page with the lens shader and reads it back, top-down."""
+    dev_w, dev_h = round(page.width * page.dpr), round(page.height * page.dpr)
+    with offscreen_runtime(dev_w, dev_h, samples) as off:
+        off.runtime.render(page)
+        return off.to_image()
