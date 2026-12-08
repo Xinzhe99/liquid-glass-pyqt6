@@ -20,6 +20,8 @@ def step_spring(s: Spring, target: float, omega: float, zeta: float, dt: float) 
 
     Returns True while it still moves.
     """
+    if s.v == 0.0 and s.x == target:  # at rest: the integration below would keep it there
+        return False
     d = s.x - target
     if zeta > 0.9995:
         b = s.v + omega * d

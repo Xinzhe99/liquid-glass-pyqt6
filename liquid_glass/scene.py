@@ -62,6 +62,9 @@ class GlassScene(QOpenGLWidget):
         self._timer.timeout.connect(self._tick)
         self._clock = QElapsedTimer()
         self._reduced = False
+        # Controls whose springs may still move: only these are stepped each tick. Any
+        # event or wake re-arms every control, so a settled page costs one membership test.
+        self._moving: set = set(controls)
         # The page sweep: [progress, colours], or None.
         self._sweep: list | None = None
         self._sweep_next: str | None = None
@@ -178,6 +181,8 @@ class GlassScene(QOpenGLWidget):
 
     # -- animation ------------------------------------------------------------------------
     def wake(self) -> None:
+        # Anything can have changed: let every control step once more.
+        self._moving.update(self.controls)
         if not self._timer.isActive():
             self._clock.restart()
             self._timer.start()
@@ -187,7 +192,14 @@ class GlassScene(QOpenGLWidget):
         dt = min(self._clock.restart() / 1000.0, 1 / 30.0) if self._clock.isValid() else 1 / 60.0
         moving = False
         for c in self.controls:
-            moving = c.step(dt, self._reduced) or moving
+            now = (c.version, c.front_version)
+            # Step when armed by an event, or when the control changed since its last step
+            # (a moving spring bumps a version, so the change trails the motion by one tick).
+            if c in self._moving or now != c._tick_seen:
+                c._tick_seen = now
+                self._moving.discard(c)
+                if c.step(dt, self._reduced):
+                    moving = True
         if self._sweep is not None:
             self._sweep[0] = min(1.0, self._sweep[0] + dt / 0.75)
             if self._sweep[0] >= 0.5 and not self._sweep_switched:

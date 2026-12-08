@@ -122,6 +122,8 @@ class GlassControl(QObject):
         self._views: list[LensView] = []
         self._unit_h = -1.0
         self._unit_c = 1.0
+        # Versions seen at the last scene tick: an unchanged control is not stepped.
+        self._tick_seen: tuple | None = None
         self._last_ctx: Ctx | None = None
         # Set by the scene: asks for another frame (caret blink, async work).
         self.wake = lambda: None

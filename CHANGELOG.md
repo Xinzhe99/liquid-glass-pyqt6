@@ -21,6 +21,9 @@ All notable changes to this project are documented here. The format follows
   (one buffer update per lens instead of 31 uniform calls). Building views for 16 controls
   went from 1.33 to 0.12 ms per frame and a lens's uniform submission from 69 to 5 µs,
   with identical pixels.
+- The scene steps only the controls that are moving or changed since their last step, and
+  springs already at rest return immediately: the tick loop for 16 controls went from
+  0.30 to 0.014 ms per frame while one control animates.
 - Less memory: lens layers are painted into one shared scratch image per runtime instead
   of a staging image kept per cached lens (about 11 MB less at 1800x1500 with 15 lenses).
 
