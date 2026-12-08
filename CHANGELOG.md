@@ -14,10 +14,11 @@ All notable changes to this project are documented here. The format follows
   11 MB at 1800x1500) and a resolve every frame. Pass `samples=4` to get it back.
 - The lens layer cache keeps idle views for 60 frames instead of 120 and caps at 64 entries
   instead of 256, so the idle ceiling is four times lower.
-- Faster frames: `lens()` and `light()` are cached per control version, token colours are
-  parsed once, and frost colours are unpacked with integer math instead of a `QColor`
-  round-trip. The gallery benchmark went from 1.09 to 0.76 ms/frame (min of interleaved
-  runs) with identical pixels.
+- Faster frames: `build_views()` reuses its views while nothing that shapes them changed,
+  `lens()` and `light()` are cached per control version, `unit()` is cached per height,
+  token colours are parsed once, and frost colours are unpacked with integer math instead
+  of a `QColor` round-trip. Building views for 16 controls went from 1.33 to 0.12 ms per
+  frame with identical pixels.
 - Less memory: lens layers are painted into one shared scratch image per runtime instead
   of a staging image kept per cached lens (about 11 MB less at 1800x1500 with 15 lenses).
 

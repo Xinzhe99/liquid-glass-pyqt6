@@ -117,6 +117,11 @@ class GlassControl(QObject):
         self._lens_key: tuple = ()
         self._light_cache: tuple | None = None
         self._light_key: tuple = ()
+        # build_views reuses its result while every input that shapes a view is unchanged.
+        self._views_key: tuple = ()
+        self._views: list[LensView] = []
+        self._unit_h = -1.0
+        self._unit_c = 1.0
         self._last_ctx: Ctx | None = None
         # Set by the scene: asks for another frame (caret blink, async work).
         self.wake = lambda: None
@@ -126,7 +131,15 @@ class GlassControl(QObject):
 
     # -- geometry -------------------------------------------------------------------------
     def unit(self) -> float:
-        return getattr(self, "_unit", max(self.host_height(), 1.0) / DESIGN_HEIGHT)
+        # Subclasses may pin _unit; otherwise it follows the host height (cached per height).
+        u = self.__dict__.get("_unit")
+        if u is not None:
+            return u
+        h = self.rect.height()
+        if self._unit_h != h:
+            self._unit_h = h
+            self._unit_c = max(h, 1.0) / DESIGN_HEIGHT
+        return self._unit_c
 
     def du(self, v: float) -> float:
         """Logical px in the shader's design units (custom lens() overrides use this)."""
@@ -408,7 +421,16 @@ class GlassControl(QObject):
 
     def build_views(self, ctx: Ctx) -> list[LensView]:
         """The glass this control draws: one lens by default, more for a control of several parts."""
-        return [self.build_view(ctx)]
+        c = self.canvas_rect()
+        p = ctx.pointer
+        key = (
+            self.version, self.front_version, c.x(), c.y(), c.width(), c.height(),
+            ctx.theme, ctx.surface.rgba(), p.x(), p.y(), ctx.pointer_active,
+        )
+        if key != self._views_key:
+            self._views_key = key
+            self._views = [self.build_view(ctx)]
+        return self._views
 
     def dismiss(self) -> None:
         """Close a transient surface (a popup) when a press lands elsewhere."""
@@ -433,7 +455,8 @@ class GlassControl(QObject):
         c = self.canvas_rect()
         lens = self._lens_cached(ctx)
         light_dir, light_mix, light = self._light_cached(ctx)
-        box = self.box()
+        r = self.rect
+        box = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
         return LensView(
             key=id(self),
             left=c.x(),
