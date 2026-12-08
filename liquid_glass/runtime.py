@@ -111,15 +111,13 @@ class Page:
 
 class _LensCache:
     __slots__ = (
-        "back_img", "back_tex", "back_version", "fp", "front_img", "front_tex", "front_version",
+        "back_tex", "back_version", "fp", "front_tex", "front_version",
         "h", "last_frame", "page_version", "rect", "w",
     )
 
     def __init__(self) -> None:
         self.back_tex = 0
         self.front_tex = 0
-        self.back_img = None
-        self.front_img = None
         self.w = 0
         self.h = 0
         self.back_version = -1
@@ -176,6 +174,10 @@ class GlassRuntime:
         self._tex_image = gl.glTexImage2D
         self._tex_sub = gl.glTexSubImage2D
         self._tex_size: dict[int, tuple[int, int]] = {}
+        # One scratch image each for the back and front layers: painted and uploaded in the
+        # same call, so no per-lens staging image has to be kept around.
+        self._back_scratch: QImage | None = None
+        self._front_scratch: QImage | None = None
         gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
         self.page_tex = 0
         self.page_key = None
@@ -439,9 +441,9 @@ class GlassRuntime:
             cache.w, cache.h = cw, ch
 
         if back_changed:
-            if size_changed or cache.back_img is None:
-                cache.back_img = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
-            back = cache.back_img
+            back = self._back_scratch
+            if back is None or back.width() != cw or back.height() != ch:
+                back = self._back_scratch = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
             back.fill(page.surface)
             bp = QPainter(back)
             bp.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -460,9 +462,9 @@ class GlassRuntime:
             cache.back_tex = self._upload(cache.back_tex, back, True)
 
         if front_changed:
-            if size_changed or cache.front_img is None:
-                cache.front_img = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
-            front = cache.front_img
+            front = self._front_scratch
+            if front is None or front.width() != cw or front.height() != ch:
+                front = self._front_scratch = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
             front.fill(Qt.GlobalColor.transparent)
             if view.paint_front is not None:
                 fp = QPainter(front)
@@ -511,9 +513,9 @@ class GlassRuntime:
         surf = view.surface if view.surface is not None else _rgb(page.surface)
         u3f(L["uSurface"], surf[0], surf[1], surf[2])
         u1f(L["uTopRefl"], lens.top_refl)
-        fc = _rgb(QColor.fromRgba(lens.frost_center)) if lens.frost_center is not None else rgb(page.tokens().frost_center)
+        fc = _rgb_int(lens.frost_center) if lens.frost_center is not None else rgb(page.tokens().frost_center)
         u3f(L["uFrostCenter"], fc[0], fc[1], fc[2])
-        fe = _rgb(QColor.fromRgba(lens.frost_edge)) if lens.frost_edge is not None else rgb(page.tokens().frost_edge)
+        fe = _rgb_int(lens.frost_edge) if lens.frost_edge is not None else rgb(page.tokens().frost_edge)
         u3f(L["uFrostEdge"], fe[0], fe[1], fe[2])
         u1f(L["uFrost"], lens.frost)
         u1f(L["uInner"], lens.inner)
@@ -540,6 +542,11 @@ UNIFORMS = (
 
 def _rgb(c: QColor) -> tuple[float, float, float]:
     return (c.redF(), c.greenF(), c.blueF())
+
+
+def _rgb_int(argb: int) -> tuple[float, float, float]:
+    """A 0xAARRGGBB colour as floats: the same numbers as QColor.redF/greenF/blueF, without the round-trip."""
+    return ((argb >> 16 & 255) / 255, (argb >> 8 & 255) / 255, (argb & 255) / 255)
 
 
 def _union(a: tuple[int, int, int, int] | None, b: tuple[int, int, int, int]) -> tuple[int, int, int, int]:

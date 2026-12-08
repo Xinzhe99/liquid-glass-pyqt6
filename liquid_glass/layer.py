@@ -111,6 +111,12 @@ class GlassControl(QObject):
         self._pull_held = False
         self._pull_id = -1
         self._dirty = True
+        # lens() and light() are pure functions of state that bumps version: cache them so a
+        # settled control costs one int compare per frame instead of a full optics rebuild.
+        self._lens_cache: LensState | None = None
+        self._lens_key: tuple = ()
+        self._light_cache: tuple | None = None
+        self._light_key: tuple = ()
         self._last_ctx: Ctx | None = None
         # Set by the scene: asks for another frame (caret blink, async work).
         self.wake = lambda: None
@@ -407,11 +413,26 @@ class GlassControl(QObject):
     def dismiss(self) -> None:
         """Close a transient surface (a popup) when a press lands elsewhere."""
 
+    def _lens_cached(self, ctx: Ctx) -> LensState:
+        key = (self.version, self.rect.width(), self.rect.height())
+        if self._lens_cache is None or key != self._lens_key:
+            self._lens_cache = self.lens(ctx)
+            self._lens_key = key
+        return self._lens_cache
+
+    def _light_cached(self, ctx: Ctx) -> tuple[tuple[float, float], float, tuple[float, float, float, float]]:
+        p = ctx.pointer
+        key = (self.version, p.x(), p.y())
+        if self._light_cache is None or key != self._light_key:
+            self._light_cache = self.light(ctx)
+            self._light_key = key
+        return self._light_cache
+
     def build_view(self, ctx: Ctx) -> LensView:
         self._last_ctx = ctx
         c = self.canvas_rect()
-        lens = self.lens(ctx)
-        light_dir, light_mix, light = self.light(ctx)
+        lens = self._lens_cached(ctx)
+        light_dir, light_mix, light = self._light_cached(ctx)
         box = self.box()
         return LensView(
             key=id(self),

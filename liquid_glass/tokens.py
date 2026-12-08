@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ WHITE_FROST_CENTER = "#ffffff"
 WHITE_FROST_EDGE = "#e9ebef"
 
 
+@cache
 def rgb(hex_color: str) -> tuple[float, float, float]:
     h = hex_color.lstrip("#")
     if len(h) == 3:
