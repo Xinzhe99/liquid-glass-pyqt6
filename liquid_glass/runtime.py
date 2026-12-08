@@ -151,7 +151,28 @@ class GlassRuntime:
             FLAT_FRAG,
             [(0, "aPos"), (1, "aUv")],
         )
-        self.loc = {n: gl.glGetUniformLocation(self.program, n.encode()) for n in (*UNIFORMS, "uBack", "uFront")}
+        self.loc = {n: gl.glGetUniformLocation(self.program, n.encode()) for n in ("uBack", "uFront")}
+        # The lens parameters live in one std140 block: one buffer update per lens draw.
+        block = gl.glGetUniformBlockIndex(self.program, b"Lens")
+        gl.glUniformBlockBinding(self.program, block, 0)
+        ubo = ctypes.c_uint(0)
+        gl.glGenBuffers(1, ctypes.byref(ubo))
+        self.ubo = ubo.value
+        gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self.ubo)
+        size = ctypes.c_int(0)
+        gl.glGetActiveUniformBlockiv(self.program, block, G.GL_UNIFORM_BLOCK_DATA_SIZE, ctypes.byref(size))
+        self._ubo_size = size.value
+        gl.glBufferData(G.GL_UNIFORM_BUFFER, self._ubo_size, None, G.GL_DYNAMIC_DRAW)
+        gl.glBindBufferBase(G.GL_UNIFORM_BUFFER, 0, self.ubo)
+        self._ubo_f = (ctypes.c_float * (self._ubo_size // 4))()
+        n = len(UNIFORMS)
+        names = (ctypes.c_char_p * n)(*[name.encode() for name in UNIFORMS])
+        indices = (ctypes.c_uint * n)()
+        gl.glGetUniformIndices(self.program, n, names, indices)
+        offsets = (ctypes.c_int * n)()
+        gl.glGetActiveUniformsiv(self.program, n, indices, G.GL_UNIFORM_OFFSET, offsets)
+        # Float index of each member, as the driver laid the block out.
+        self._ubo_off = {name: off // 4 for name, off in zip(UNIFORMS, offsets)}
         self.copy_loc = {n: gl.glGetUniformLocation(self.copy_program, n.encode()) for n in ("uTex",)}
         self.flat_loc = gl.glGetUniformLocation(self.flat_program, b"uColor")
         self.vao = ctypes.c_uint(0)
@@ -167,10 +188,6 @@ class GlassRuntime:
         gl.glVertexAttribPointer(1, 2, G.GL_FLOAT, False, 16, ctypes.c_void_p(8))
         self.uploads = 0
         # Bound once: the property getters on _GLFunctions and ctypes conversion are per-call costs.
-        self._u1f = gl.glUniform1f
-        self._u2f = gl.glUniform2f
-        self._u3f = gl.glUniform3f
-        self._u4f = gl.glUniform4f
         self._tex_image = gl.glTexImage2D
         self._tex_sub = gl.glTexSubImage2D
         self._tex_size: dict[int, tuple[int, int]] = {}
@@ -490,15 +507,16 @@ class GlassRuntime:
         gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
 
     def _set_uniforms(self, view: LensView, cw: int, ch: int, dpr: float, page: Page) -> None:
-        L = self.loc
-        u1f, u2f, u3f, u4f = self._u1f, self._u2f, self._u3f, self._u4f
         lens = view.lens
         unit = view.unit * dpr
-
-        u2f(L["uSize"], cw, ch)
-        u1f(L["uUnit"], unit)
-        u1f(L["uDevicePx"], 1.0 / unit if unit else 1.0)
-        u1f(L["uBlurShift"], math.log2(max(unit / SHADER_DPR_REF, 1e-3)))
+        buf = self._ubo_f
+        o = self._ubo_off
+        i = o["uSize"]
+        buf[i] = cw
+        buf[i + 1] = ch
+        buf[o["uUnit"]] = unit
+        buf[o["uDevicePx"]] = 1.0 / unit if unit else 1.0
+        buf[o["uBlurShift"]] = math.log2(max(unit / SHADER_DPR_REF, 1e-3))
         v = lens.uvals
         if v is None:
             v = lens.uvals = (
@@ -511,42 +529,48 @@ class GlassRuntime:
                 lens.shadow_softness, lens.shadow_offset, lens.shadow_opacity,
                 lens.frost_center, lens.frost_edge,
             )
-        (
-            cx, cy, ssx, ssy, hx, hy, radius, bevel, refract, shiftx, mag, disp,
-            blurc, blure, toprefl, frost, inner, rim, caustic, lenson, shsoft, shoff, shop,
-            fci, fei,
-        ) = v
-        u2f(L["uCenter"], cx, cy)
-        u2f(L["uStretch"], ssx, ssy)
-        u2f(L["uHalf"], hx, hy)
-        u1f(L["uRadius"], radius)
-        u1f(L["uBevel"], bevel)
-        u1f(L["uRefract"], refract)
-        u2f(L["uShift"], shiftx, 0.0)
-        u1f(L["uMag"], mag)
-        u1f(L["uDisp"], disp)
-        u1f(L["uBlurC"], blurc)
-        u1f(L["uBlurE"], blure)
+        i = o["uCenter"]
+        buf[i] = v[0]
+        buf[i + 1] = v[1]
+        i = o["uStretch"]
+        buf[i] = v[2]
+        buf[i + 1] = v[3]
+        i = o["uHalf"]
+        buf[i] = v[4]
+        buf[i + 1] = v[5]
+        i = o["uShift"]
+        buf[i] = v[9]
+        buf[i + 1] = 0.0
+        for name, k in _LENS_SCALARS:
+            buf[o[name]] = v[k]
+        fci, fei = v[23], v[24]
+        i = o["uSurface"]
         surf = view.surface if view.surface is not None else _rgb(page.surface)
-        u3f(L["uSurface"], surf[0], surf[1], surf[2])
-        u1f(L["uTopRefl"], toprefl)
+        buf[i] = surf[0]
+        buf[i + 1] = surf[1]
+        buf[i + 2] = surf[2]
         fc = _rgb_int(fci) if fci is not None else rgb(page.tokens().frost_center)
-        u3f(L["uFrostCenter"], fc[0], fc[1], fc[2])
+        i = o["uFrostCenter"]
+        buf[i] = fc[0]
+        buf[i + 1] = fc[1]
+        buf[i + 2] = fc[2]
         fe = _rgb_int(fei) if fei is not None else rgb(page.tokens().frost_edge)
-        u3f(L["uFrostEdge"], fe[0], fe[1], fe[2])
-        u1f(L["uFrost"], frost)
-        u1f(L["uInner"], inner)
-        u2f(L["uLightDir"], view.light_dir[0], view.light_dir[1])
-        u1f(L["uLightMix"], view.light_mix)
-        u1f(L["uRim"], rim)
-        u1f(L["uCaustic"], caustic)
+        i = o["uFrostEdge"]
+        buf[i] = fe[0]
+        buf[i + 1] = fe[1]
+        buf[i + 2] = fe[2]
+        i = o["uLightDir"]
+        buf[i] = view.light_dir[0]
+        buf[i + 1] = view.light_dir[1]
+        buf[o["uLightMix"]] = view.light_mix
         li = view.light
-        u4f(L["uLight"], li[0], li[1], li[2], li[3])
-        u1f(L["uLensOn"], lenson)
-        u1f(L["uFgHide"], view.fg_hide)
-        u1f(L["uShSoft"], shsoft)
-        u1f(L["uShOff"], shoff)
-        u1f(L["uShOp"], shop)
+        i = o["uLight"]
+        buf[i] = li[0]
+        buf[i + 1] = li[1]
+        buf[i + 2] = li[2]
+        buf[i + 3] = li[3]
+        buf[o["uFgHide"]] = view.fg_hide
+        self.gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, self._ubo_size, ctypes.byref(buf))
 
 
 UNIFORMS = (
@@ -554,6 +578,13 @@ UNIFORMS = (
     "uMag", "uDisp", "uBlurC", "uBlurE", "uBlurShift", "uSurface", "uTopRefl", "uFrostCenter",
     "uFrostEdge", "uFrost", "uInner", "uLightDir", "uLightMix", "uDevicePx", "uRim", "uCaustic",
     "uLight", "uLensOn", "uFgHide", "uShSoft", "uShOff", "uShOp",
+)
+
+# Scalar block members, with their index in the tuple LensState.uvals.
+_LENS_SCALARS = (
+    ("uRadius", 6), ("uBevel", 7), ("uRefract", 8), ("uMag", 10), ("uDisp", 11),
+    ("uBlurC", 12), ("uBlurE", 13), ("uTopRefl", 14), ("uFrost", 15), ("uInner", 16),
+    ("uRim", 17), ("uCaustic", 18), ("uLensOn", 19), ("uShSoft", 20), ("uShOff", 21), ("uShOp", 22),
 )
 
 

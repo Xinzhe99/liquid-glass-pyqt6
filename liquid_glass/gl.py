@@ -115,6 +115,7 @@ _ARGS = {
     "glGenBuffers": (_I, _PU),
     "glBindBuffer": (_U, _U),
     "glBufferData": (_U, ctypes.c_ssize_t, _V, _U),
+    "glBufferSubData": (_U, ctypes.c_ssize_t, ctypes.c_ssize_t, _V),
     "glDeleteBuffers": (_I, _PU),
     "glBindBufferBase": (_U, _U, _U),
     "glGetUniformBlockIndex": (_U, ctypes.c_char_p),
@@ -189,6 +190,7 @@ _FUNCS = [
     ("glGenBuffers", None),
     ("glBindBuffer", None),
     ("glBufferData", None),
+    ("glBufferSubData", None),
     ("glDeleteBuffers", None),
     ("glBindBufferBase", None),
     ("glGetUniformBlockIndex", ctypes.c_uint),
@@ -242,7 +244,7 @@ GL_FRAGMENT_SHADER = 0x8B30
 GL_COMPILE_STATUS = 0x8B81
 GL_LINK_STATUS = 0x8B82
 GL_ARRAY_BUFFER = 0x8892
-GL_UNIFORM_BUFFER = 0x8C8E
+GL_UNIFORM_BUFFER = 0x8A11
 GL_STATIC_DRAW = 0x88E4
 GL_DYNAMIC_DRAW = 0x88E8
 GL_UNPACK_ROW_LENGTH = 0x0CF2

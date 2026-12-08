@@ -17,9 +17,10 @@ All notable changes to this project are documented here. The format follows
 - Faster frames: `build_views()` reuses its views while nothing that shapes them changed,
   `lens()` and `light()` are cached per control version, `unit()` is cached per height,
   token colours are parsed once, frost colours are unpacked with integer math instead of a
-  `QColor` round-trip, and the lens-derived uniforms are packed once per `LensState`.
-  Building views for 16 controls went from 1.33 to 0.12 ms per frame and a lens's uniform
-  submission from 69 to 13 µs, with identical pixels.
+  `QColor` round-trip, and the lens parameters travel in one std140 uniform block
+  (one buffer update per lens instead of 31 uniform calls). Building views for 16 controls
+  went from 1.33 to 0.12 ms per frame and a lens's uniform submission from 69 to 5 µs,
+  with identical pixels.
 - Less memory: lens layers are painted into one shared scratch image per runtime instead
   of a staging image kept per cached lens (about 11 MB less at 1800x1500 with 15 lenses).
 
