@@ -499,37 +499,54 @@ class GlassRuntime:
         u1f(L["uUnit"], unit)
         u1f(L["uDevicePx"], 1.0 / unit if unit else 1.0)
         u1f(L["uBlurShift"], math.log2(max(unit / SHADER_DPR_REF, 1e-3)))
-        u2f(L["uCenter"], lens.x, lens.y)
-        u2f(L["uStretch"], lens.stretch_x, lens.stretch_y)
-        u2f(L["uHalf"], max(lens.hx, 0.5), max(lens.hy, 0.5))
-        u1f(L["uRadius"], max(0.0, min(lens.radius, min(lens.hx, lens.hy) - 0.5)))
-        u1f(L["uBevel"], max(lens.bevel, 1.0))
-        u1f(L["uRefract"], lens.refract)
-        u2f(L["uShift"], lens.shift_x, 0.0)
-        u1f(L["uMag"], lens.mag)
-        u1f(L["uDisp"], lens.disp)
-        u1f(L["uBlurC"], lens.blur_center)
-        u1f(L["uBlurE"], lens.blur_edge)
+        v = lens.uvals
+        if v is None:
+            v = lens.uvals = (
+                lens.x, lens.y, lens.stretch_x, lens.stretch_y,
+                max(lens.hx, 0.5), max(lens.hy, 0.5),
+                max(0.0, min(lens.radius, min(lens.hx, lens.hy) - 0.5)),
+                max(lens.bevel, 1.0), lens.refract, lens.shift_x, lens.mag, lens.disp,
+                lens.blur_center, lens.blur_edge, lens.top_refl, lens.frost, lens.inner,
+                lens.rim, lens.caustic, 1.0 if lens.visible else 0.0,
+                lens.shadow_softness, lens.shadow_offset, lens.shadow_opacity,
+                lens.frost_center, lens.frost_edge,
+            )
+        (
+            cx, cy, ssx, ssy, hx, hy, radius, bevel, refract, shiftx, mag, disp,
+            blurc, blure, toprefl, frost, inner, rim, caustic, lenson, shsoft, shoff, shop,
+            fci, fei,
+        ) = v
+        u2f(L["uCenter"], cx, cy)
+        u2f(L["uStretch"], ssx, ssy)
+        u2f(L["uHalf"], hx, hy)
+        u1f(L["uRadius"], radius)
+        u1f(L["uBevel"], bevel)
+        u1f(L["uRefract"], refract)
+        u2f(L["uShift"], shiftx, 0.0)
+        u1f(L["uMag"], mag)
+        u1f(L["uDisp"], disp)
+        u1f(L["uBlurC"], blurc)
+        u1f(L["uBlurE"], blure)
         surf = view.surface if view.surface is not None else _rgb(page.surface)
         u3f(L["uSurface"], surf[0], surf[1], surf[2])
-        u1f(L["uTopRefl"], lens.top_refl)
-        fc = _rgb_int(lens.frost_center) if lens.frost_center is not None else rgb(page.tokens().frost_center)
+        u1f(L["uTopRefl"], toprefl)
+        fc = _rgb_int(fci) if fci is not None else rgb(page.tokens().frost_center)
         u3f(L["uFrostCenter"], fc[0], fc[1], fc[2])
-        fe = _rgb_int(lens.frost_edge) if lens.frost_edge is not None else rgb(page.tokens().frost_edge)
+        fe = _rgb_int(fei) if fei is not None else rgb(page.tokens().frost_edge)
         u3f(L["uFrostEdge"], fe[0], fe[1], fe[2])
-        u1f(L["uFrost"], lens.frost)
-        u1f(L["uInner"], lens.inner)
+        u1f(L["uFrost"], frost)
+        u1f(L["uInner"], inner)
         u2f(L["uLightDir"], view.light_dir[0], view.light_dir[1])
         u1f(L["uLightMix"], view.light_mix)
-        u1f(L["uRim"], lens.rim)
-        u1f(L["uCaustic"], lens.caustic)
+        u1f(L["uRim"], rim)
+        u1f(L["uCaustic"], caustic)
         li = view.light
         u4f(L["uLight"], li[0], li[1], li[2], li[3])
-        u1f(L["uLensOn"], 1.0 if lens.visible else 0.0)
+        u1f(L["uLensOn"], lenson)
         u1f(L["uFgHide"], view.fg_hide)
-        u1f(L["uShSoft"], lens.shadow_softness)
-        u1f(L["uShOff"], lens.shadow_offset)
-        u1f(L["uShOp"], lens.shadow_opacity)
+        u1f(L["uShSoft"], shsoft)
+        u1f(L["uShOff"], shoff)
+        u1f(L["uShOp"], shop)
 
 
 UNIFORMS = (

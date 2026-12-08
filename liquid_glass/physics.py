@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 try:
     from typing import Protocol
@@ -105,6 +105,8 @@ class LensState:
     frost_center: int | None = None
     frost_edge: int | None = None
     visible: bool = True
+    # Filled by the runtime: the lens-derived uniform values, packed once per state.
+    uvals: tuple | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
