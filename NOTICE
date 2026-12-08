@@ -1,0 +1,19 @@
+Port attribution
+================
+
+Liquid Glass for PyQt6 is a port of bilalgursen/liquid-glass (MIT,
+https://github.com/bilalgursen/liquid-glass), Copyright (c) 2026 Bilal Abdullah Gürşen.
+
+Ported from that project:
+- the lens fragment shader (controls/glass/runtime.ts), with the std140 uniform block
+  rewritten as plain uniforms and the GLSL version raised from ES 3.00 to desktop 3.30;
+- the spring integrator, optics and pressed-lens morph (controls/glass/physics.ts);
+- the theme tokens (controls/glass/tokens.ts);
+- the control proportions and interactions of GlassButton, GlassSwitch, GlassCheckbox,
+  GlassSlider, GlassSlideToConfirm, GlassTabs, GlassCard and GlassBadge;
+- the pointer light, glow and pull constants (engine.ts).
+
+Written for this port:
+- the ctypes OpenGL layer (PyQt6 does not expose the GL function table to Python);
+- the shared-runtime drawing, page snapshot, QPainter layer painting and QOpenGLWidget scene;
+- the PyQt6 control classes, event routing and offscreen renderer.
