@@ -18,9 +18,11 @@ apply_glass(app, theme="dark")          # or "light", and accent="#3291FF"
 That covers `QPushButton`, `QToolButton`, `QLineEdit`, `QTextEdit`, `QPlainTextEdit`,
 `QComboBox`, `QSpinBox`, `QDoubleSpinBox`, `QCheckBox`, `QRadioButton`, `QSlider`,
 `QProgressBar`, `QScrollBar`, `QTabWidget`, `QGroupBox`, `QMenuBar`, `QMenu`, `QToolBar`,
-`QStatusBar`, `QSplitter`, `QListWidget`, `QTreeWidget`, `QTableView`, `QHeaderView`,
-`QToolTip`, `QDialogButtonBox`, `QMessageBox`, `QFileDialog`, `QScrollArea` - with hover,
-pressed, checked, focus and disabled states.
+`QStatusBar`, `QSplitter`, `QListWidget`, `QTreeWidget`, `QTableView`, `QColumnView`,
+`QHeaderView`, `QToolTip`, `QDialogButtonBox`, `QMessageBox`, `QFileDialog`,
+`QScrollArea`, `QDockWidget`, `QToolBox`, `QWizard`, `QCalendarWidget`, `QGraphicsView`,
+`QKeySequenceEdit`, `QCommandLinkButton`, `QMdiArea`, `QLCDNumber`, `QDial` - with
+hover, pressed, checked, focus and disabled states.
 
 `apply_glass` also takes a single widget instead of the app, for a one-dialog migration:
 

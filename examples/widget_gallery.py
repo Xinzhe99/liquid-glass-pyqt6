@@ -14,14 +14,17 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import (
     QApplication,
+    QCalendarWidget,
     QCheckBox,
     QComboBox,
+    QCommandLinkButton,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QKeySequenceEdit,
     QLineEdit,
     QListWidget,
     QMainWindow,
@@ -36,6 +39,7 @@ from PyQt6.QtWidgets import (
     QTableWidgetItem,
     QTabWidget,
     QToolBar,
+    QToolBox,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -137,11 +141,21 @@ def demo_window() -> QMainWindow:
 
     tabs = QTabWidget()
     tabs.addTab(QPlainTextEdit("A text area inside a tab.\n" * 6), "Text")
-    tabs.addTab(QWidget(), "Empty")
+    tabs.addTab(QCalendarWidget(), "Date")
     grid.addWidget(tabs, 4, 0, 1, 2)
 
+    misc = QGroupBox("More widgets")
+    ml = QHBoxLayout(misc)
+    ml.addWidget(QKeySequenceEdit("Ctrl+K"))
+    ml.addWidget(QCommandLinkButton("Command link"))
+    toolbox = QToolBox()
+    toolbox.addItem(QWidget(), "Section one")
+    toolbox.addItem(QWidget(), "Section two")
+    ml.addWidget(toolbox)
+    grid.addWidget(misc, 5, 0, 1, 2)
+
     buttons_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-    grid.addWidget(buttons_box, 5, 0, 1, 2)
+    grid.addWidget(buttons_box, 6, 0, 1, 2)
 
     win.setStatusBar(QStatusBar())
     win.statusBar().showMessage("Skinned with apply_glass()")

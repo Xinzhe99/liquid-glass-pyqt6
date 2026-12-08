@@ -725,6 +725,121 @@ QFileDialog {
 QFileDialog QToolButton {
     padding: 4px 6px;
 }
+
+/* ---- more widgets ----------------------------------------------------- */
+QDial {
+    background: transparent;
+}
+QLCDNumber {
+    color: %(text)s;
+    background-color: %(well)s;
+    border: 1px solid %(rim)s;
+    border-radius: 8px;
+    padding: 4px;
+}
+QCalendarWidget QWidget {
+    background-color: %(surface)s;
+}
+QCalendarWidget QToolButton {
+    color: %(text)s;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 8px;
+}
+QCalendarWidget QToolButton:hover {
+    background-color: %(well_hover)s;
+}
+QCalendarWidget QAbstractItemView {
+    background-color: %(well)s;
+    color: %(text)s;
+    border: none;
+    selection-background-color: %(accent)s;
+    selection-color: %(on_accent)s;
+}
+QCalendarWidget QMenu {
+    background-color: %(menu_bg)s;
+    color: %(text)s;
+}
+QCalendarWidget QSpinBox {
+    background-color: %(well)s;
+    color: %(text)s;
+}
+QDockWidget {
+    color: %(muted)s;
+}
+QDockWidget::title {
+    background-color: %(well)s;
+    border: 1px solid %(rim_soft)s;
+    border-radius: 8px;
+    padding: 5px 8px;
+}
+QDockWidget::close-button, QDockWidget::float-button {
+    background: transparent;
+    border: none;
+    padding: 0px;
+}
+QDockWidget::close-button:hover, QDockWidget::float-button:hover {
+    background-color: %(well_hover)s;
+    border-radius: 4px;
+}
+QToolBox::tab {
+    background-color: %(well)s;
+    color: %(text)s;
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+QToolBox::tab:selected {
+    background-color: %(accent_soft)s;
+}
+QWizard, QWizardPage {
+    background-color: %(surface)s;
+}
+QGraphicsView {
+    background-color: %(well)s;
+    border: 1px solid %(rim)s;
+    border-radius: 10px;
+}
+QKeySequenceEdit {
+    background-color: %(well)s;
+    color: %(text)s;
+    border: 1px solid %(rim)s;
+    border-radius: 8px;
+    padding: 4px 8px;
+}
+QCommandLinkButton {
+    background-color: %(well)s;
+    color: %(text)s;
+    border: 1px solid %(rim)s;
+    border-radius: 10px;
+    padding: 8px 12px;
+}
+QCommandLinkButton:hover {
+    background-color: %(well_hover)s;
+}
+QMdiArea {
+    background-color: %(well)s;
+    border: 1px solid %(rim)s;
+}
+QMdiSubWindow {
+    background-color: %(surface)s;
+    border: 1px solid %(rim)s;
+    border-radius: 8px;
+}
+QSizeGrip {
+    background: transparent;
+    width: 12px;
+    height: 12px;
+}
+QRubberBand {
+    background-color: %(accent_soft)s;
+    border: 1px solid %(accent)s;
+    border-radius: 4px;
+}
+QFocusFrame {
+    border: 2px solid %(accent)s;
+    border-radius: 8px;
+}
 """
 
 
@@ -745,7 +860,8 @@ def glass_qss(
     verbatim after the glass rules so the app's own rules win. The result covers stock
     Qt widgets: buttons, text fields, combo/spin boxes, check/radio indicators,
     sliders, progress bars, scroll bars, tabs, group boxes, menus and tool bars, item
-    views and headers, tooltips and common dialogs.
+    views and headers, tooltips, docks, tool boxes, wizards, calendars, MDI areas and
+    common dialogs.
     """
     resolved, accent_color = _resolve(theme, accent, tokens)
     surface = _parse_color(resolved.surface)
