@@ -214,7 +214,7 @@ class GlassScene(QOpenGLWidget):
             if modal.pointer_press(p, 0):
                 self._pressed = modal
         else:
-            target = next((c for c in reversed(self.controls) if c.contains(p)), None)
+            target = next((c for c in reversed(self.controls) if c.visible and c.contains(p)), None)
             for c in self.controls:
                 if c is not target:
                     c.dismiss()

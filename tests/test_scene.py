@@ -7,7 +7,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication
 
-from liquid_glass.controls import GlassButtonGroup, GlassDialog, GlassInput
+from liquid_glass.controls import GlassButton, GlassButtonGroup, GlassDialog, GlassInput
 from liquid_glass.scene import GlassScene
 
 
@@ -61,6 +61,16 @@ class SceneTest(unittest.TestCase):
         got = []
         g.itemClicked.connect(got.append)
         click(scene, 100 + 360 / 2, 123)
+        self.assertEqual(got, [1])
+
+    def test_closed_dialog_does_not_swallow_clicks(self) -> None:
+        # A closed dialog covers the whole page but must stay out of hit-testing.
+        d = GlassDialog(QRectF(0, 0, 800, 600))
+        b = GlassButton(QRectF(100, 100, 190, 60), "Go")
+        scene = self.make([b, d])
+        got = []
+        b.clicked.connect(lambda: got.append(1))
+        click(scene, 195, 130)
         self.assertEqual(got, [1])
 
 

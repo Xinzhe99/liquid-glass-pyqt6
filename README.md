@@ -3,7 +3,7 @@
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Tests](https://img.shields.io/badge/tests-11%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-12%20passing-brightgreen)
 
 Glass controls for PyQt6: every surface is a refracting lens with a bevel, chromatic
 dispersion, a rim light, a caustic and a drop shadow, drawn by **one shared OpenGL 3.3 context**
