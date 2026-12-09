@@ -206,12 +206,8 @@ def _bench_overlay_hud(frames: int) -> dict:
     if runtime is None or not overlay.is_gl_ok():
         return {"case": "overlay_hud", "skipped": "no GL overlay"}
 
-    tracemalloc.start()
-    gc.collect()
-    _, before_kb = tracemalloc.get_traced_memory()
     submit_total = 0.0
     total_total = 0.0
-    transient_peak_kb = 0.0
     runtime.uploads = 0
     runtime.draw_calls = 0
     ring = _GpuTimerRing(runtime.gl)
@@ -219,20 +215,34 @@ def _bench_overlay_hud(frames: int) -> dict:
         slider.setValue(20 + (i * 7) % 70)
         prog.setValue(20 + (i * 7) % 70)
         overlay.makeCurrent()  # PyQt6 returns None here; never branch on it
-        tracemalloc.clear_traces()
         ring.begin()
         t0 = time.perf_counter()
         overlay.paintGL()
         t1 = time.perf_counter()
         ring.end()
-        _cur, peak = tracemalloc.get_traced_memory()
-        transient_peak_kb = max(transient_peak_kb, peak / 1024)
         overlay._runtime.gl.glFinish()
         t2 = time.perf_counter()
         overlay.doneCurrent()
         submit_total += t1 - t0
         total_total += t2 - t0
+    overlay.makeCurrent()
     ring.finish()
+    ring.close()
+    overlay.doneCurrent()
+    # Allocation measurement in a separate short loop (tracemalloc distorts timing).
+    tracemalloc.start()
+    gc.collect()
+    _, before_kb = tracemalloc.get_traced_memory()
+    transient_peak_kb = 0.0
+    for i in range(min(frames, 30)):
+        slider.setValue(20 + (i * 7) % 70)
+        prog.setValue(20 + (i * 7) % 70)
+        overlay.makeCurrent()
+        tracemalloc.clear_traces()
+        overlay.paintGL()
+        _cur, peak = tracemalloc.get_traced_memory()
+        transient_peak_kb = max(transient_peak_kb, peak / 1024)
+        overlay.doneCurrent()
     _, after_kb = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     result = {
@@ -243,17 +253,14 @@ def _bench_overlay_hud(frames: int) -> dict:
         "ms_per_frame": total_total * 1000 / frames,
         "cpu_submit_us": submit_total * 1e6 / frames,
         "uploads_per_frame": runtime.uploads / frames,
-        "tracemalloc_growth_kb_per_frame": (after_kb - before_kb) / 1024 / frames,
+        "tracemalloc_growth_kb_per_frame": (after_kb - before_kb) / 1024 / min(frames, 30),
         "transient_peak_kb_per_frame": transient_peak_kb,
         "vram_mb": runtime.vram_bytes() / 1e6,
     }
-    ring.close()
     host.dispose()
     win.close()
     QApplication.processEvents()
     return result
-
-
 
 
 def _bench_stress_100(frames: int) -> dict:
@@ -302,9 +309,6 @@ def _bench_stress_100(frames: int) -> dict:
     runtime = overlay._runtime
     if runtime is None or not overlay.is_gl_ok():
         return {"case": "stress_100_overlay", "skipped": "no GL overlay"}
-    tracemalloc.start()
-    gc.collect()
-    _, before_kb = tracemalloc.get_traced_memory()
     submit_total = 0.0
     runtime.uploads = 0
     runtime.draw_calls = 0
@@ -324,7 +328,22 @@ def _bench_stress_100(frames: int) -> dict:
         ring.end()
         overlay.doneCurrent()
         submit_total += t1 - t0
+    overlay.makeCurrent()
     ring.finish()
+    ring.close()
+    overlay.doneCurrent()
+    # Allocation sub-loop (tracemalloc off during timing above).
+    tracemalloc.start()
+    gc.collect()
+    _, before_kb = tracemalloc.get_traced_memory()
+    for i in range(min(frames, 15)):
+        for j, s in enumerate(sliders):
+            s.setValue((i * 3 + j * 7) % 100)
+        for j, pr in enumerate(progs):
+            pr.setValue((i * 5 + j * 11) % 100)
+        overlay.makeCurrent()
+        overlay.paintGL()
+        overlay.doneCurrent()
     _, after_kb = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     result = {
@@ -333,11 +352,10 @@ def _bench_stress_100(frames: int) -> dict:
         "gpu_render_ms": ring.ms_per_frame(frames),
         "uploads_per_frame": runtime.uploads / frames,
         "draw_calls_per_frame": runtime.draw_calls / frames,
-        "tracemalloc_growth_kb_per_frame": (after_kb - before_kb) / 1024 / frames,
+        "tracemalloc_growth_kb_per_frame": (after_kb - before_kb) / 1024 / min(frames, 15),
         "vram_mb": runtime.vram_bytes() / 1e6,
         "widgets": len(widgets),
     }
-    ring.close()
     host.dispose()
     win.close()
     QApplication.processEvents()
@@ -368,22 +386,26 @@ def _bench_qpainter_grid(frames: int) -> dict:
     QApplication.processEvents()
 
     img = QImage(central.width(), central.height(), QImage.Format.Format_RGBA8888_Premultiplied)
-    tracemalloc.start()
-    gc.collect()
-    _, before_kb = tracemalloc.get_traced_memory()
     t0 = time.perf_counter()
     for _ in range(frames):
         for w in widgets:
             w.update()
         central.render(img)
     elapsed = time.perf_counter() - t0
+    tracemalloc.start()
+    gc.collect()
+    _, before_kb = tracemalloc.get_traced_memory()
+    for _ in range(min(frames, 15)):
+        for w in widgets:
+            w.update()
+        central.render(img)
     _, after_kb = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     result = {
         "case": "qpainter_grid",
         "ms_per_frame": elapsed * 1000 / frames,
         "per_widget_us": elapsed * 1e6 / frames / len(widgets),
-        "tracemalloc_growth_kb_per_frame": (after_kb - before_kb) / 1024 / frames,
+        "tracemalloc_growth_kb_per_frame": (after_kb - before_kb) / 1024 / min(frames, 15),
         "widgets": len(widgets),
     }
     win.close()

@@ -122,6 +122,7 @@ from PyQt6.QtWidgets import (
 )
 
 from . import gl as _glmod
+from .digit_atlas import can_use_digit_atlas, pack_digits
 from .physics import LensState
 from .runtime import GlassRuntime, LensView, Page
 from .style import _parse_color
@@ -292,12 +293,21 @@ class LiquidGlassMixin:
     def _init_liquid(self) -> None:
         self._glass_host = None
         self._gl_assisted = False
-        # Lightweight content version for GlassHost's LensView cache: bumped by
+        # Lightweight content versions for GlassHost's LensView cache: bumped by
         # move/resize/focus events and common value signals, instead of the host
         # reflecting over the widget every frame to build a signature tuple.
+        # _liquid_ver tracks geometry/values (uniform-only updates); the separate
+        # _liquid_front_ver tracks front-texture content (text/icon/state), so a
+        # slider value change does not repaint+re-upload its static label layer.
         self._liquid_ver = 0
+        self._liquid_front_ver = 0
         self.setMouseTracking(True)
-        for _sig_name in ("textChanged", "valueChanged", "toggled", "currentIndexChanged", "currentTextChanged"):
+        for _sig_name in ("textChanged", "currentTextChanged", "toggled"):
+            _sig = getattr(self, _sig_name, None)
+            if _sig is not None:
+                with contextlib.suppress(TypeError, RuntimeError):
+                    _sig.connect(self._bump_both_ver)
+        for _sig_name in ("valueChanged", "currentIndexChanged"):
             _sig = getattr(self, _sig_name, None)
             if _sig is not None:
                 with contextlib.suppress(TypeError, RuntimeError):
@@ -308,6 +318,13 @@ class LiquidGlassMixin:
         host = getattr(self, "_glass_host", None)
         if host is not None:
             host.schedule_update()
+
+    def _bump_front_ver(self, *_args) -> None:
+        self._liquid_front_ver = getattr(self, "_liquid_front_ver", 0) + 1
+
+    def _bump_both_ver(self, *_args) -> None:
+        self._bump_front_ver()
+        self._bump_liquid_ver()
 
     # -- theme -----------------------------------------------------------------
     def set_liquid_theme(self, theme: str, accent: str | QColor | None = None) -> None:
@@ -362,12 +379,12 @@ class LiquidGlassMixin:
 
     def focusInEvent(self, e) -> None:
         super().focusInEvent(e)  # type: ignore[misc]
-        self._notify_host()
+        self._bump_both_ver()
         self.update()
 
     def focusOutEvent(self, e) -> None:
         super().focusOutEvent(e)  # type: ignore[misc]
-        self._notify_host()
+        self._bump_both_ver()
         self.update()
 
     # -- painting helpers --------------------------------------------------------
@@ -1061,6 +1078,9 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
         self._busy_timer = QTimer(self)
         self._busy_timer.setInterval(50)
         self._busy_timer.timeout.connect(self.update)
+        # The percentage text is front content in GL-assisted mode: value changes
+        # must repaint the front layer (sliders/labels keep static fronts instead).
+        self.valueChanged.connect(self._bump_front_ver)
         if self.maximum() == 0:
             self._busy_timer.start()
 
@@ -1152,7 +1172,8 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
         self._paint_focus_rim(p, rect, radius)
 
     def _gl_draw_content(self, p: QPainter) -> None:
-        if self.isTextVisible() and self.orientation() == Qt.Orientation.Horizontal:
+        # Digit-capable percentages are drawn by the overlay's digit sprites.
+        if self.isTextVisible() and self.orientation() == Qt.Orientation.Horizontal and not can_use_digit_atlas(self.text()):
             p.setFont(self.font())
             p.setPen(self._text_color())
             p.drawText(QRectF(self.rect()), int(Qt.AlignmentFlag.AlignCenter), self.text())
@@ -1644,7 +1665,8 @@ class GlassOverlay(QOpenGLWidget):
         window = self._host.window
         pos = widget.mapTo(window, QPoint(0, 0))
         ver = getattr(widget, "_liquid_ver", 0)
-        cache_key = (ver, pos.x(), pos.y(), widget.width(), widget.height(), self._host.theme)
+        front_ver = getattr(widget, "_liquid_front_ver", 0)
+        cache_key = (ver, front_ver, pos.x(), pos.y(), widget.width(), widget.height(), self._host.theme)
         cached = self._view_cache.get(id(widget))
         if cached is not None and cached[0] == cache_key:
             return cached[1]
@@ -1684,9 +1706,28 @@ class GlassOverlay(QOpenGLWidget):
             unit=unit, lens=lens,
             paint_back=None, paint_front=front,
             paints_back=False, paints_front=True, overlay=False,
-            back_version=0, front_version=ver,
+            back_version=0, front_version=front_ver,
             surface=(0.0, 0.0, 0.0),
         )
+        # Progress percentages ride digit sprites: the front texture stays empty
+        # and static, only the digit uniforms change per value.
+        if isinstance(widget, LiquidProgressBar) and widget.isTextVisible():
+            text = widget.text()
+            if can_use_digit_atlas(text):
+                fm = QFontMetricsF(widget.font())
+                tw = fm.horizontalAdvance(text)
+                frac = 0.0
+                if widget.maximum() > widget.minimum():
+                    frac = (widget.value() - widget.minimum()) / (widget.maximum() - widget.minimum())
+                color = QColor("#ffffff") if frac >= 0.5 else widget._text_color()
+                view.digit_rect = (
+                    margin + (widget.width() - tw) / 2,
+                    margin + (widget.height() - 16) / 2,
+                    tw, 16.0,
+                )
+                view.digit_color = (color.redF(), color.greenF(), color.blueF(), color.alphaF())
+                view.digit_idx = pack_digits(text)
+                view.front_version = 0
         self._view_cache[id(widget)] = (cache_key, view)
         return view
 

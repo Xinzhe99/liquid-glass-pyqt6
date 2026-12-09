@@ -71,7 +71,18 @@ _OPTIONAL_FUNCS = {
 }
 
 
+_FN_CACHE: dict[str, object] = {}
+
+
 def _fn(self, name, typ):
+    # Resolved driver function pointers are valid across contexts of the same
+    # driver, so cache process-wide: re-resolving via wglGetProcAddress for
+    # every new context is both slow and occasionally flaky when a previous
+    # context was just destroyed.
+    if name in _FN_CACHE:
+        fn = _FN_CACHE[name]
+        self.__dict__[name] = fn
+        return fn
     if name in self.__dict__:
         return self.__dict__[name]
     try:
@@ -81,9 +92,11 @@ def _fn(self, name, typ):
         if name not in _OPTIONAL_FUNCS:
             raise
         self.__dict__[name] = None
+        _FN_CACHE[name] = None
         return None
     fn.argtypes = _ARGS.get(name)
     self.__dict__[name] = fn
+    _FN_CACHE[name] = fn
     return fn
 
 

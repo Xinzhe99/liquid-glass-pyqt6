@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import struct
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,7 @@ from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter
 
 from . import gl as G
+from .atlas import TextureAtlas, is_monochrome_image, tight_rgba_bytes
 from .digit_atlas import DigitAtlas
 from .physics import LensState
 from .tokens import GLASS_TOKENS, rgb
@@ -25,6 +27,8 @@ LENS_CACHE_GRACE = 60  # frames a hidden view keeps its layers
 LENS_CACHE_MAX = 64  # hard cap on cached layers
 LENS_CACHE_MAX_BYTES = 32 * 1024 * 1024  # hard cap on cached-layer VRAM (RGBA8 + mips)
 SHADER_DIR = Path(__file__).parent
+_LENS_PACK = struct.Struct("<108f")  # 27 vec4 per LensData
+BATCH_SIZE = 32
 
 # The quad three's PlaneGeometry drew: two triangles that meet on the same diagonal, each corner
 # with its place in the layers (v = 1 at the top).
@@ -144,7 +148,7 @@ class Page:
 
 class _LensCache:
     __slots__ = (
-        "back_tex", "back_version", "fp", "front_tex", "front_version",
+        "back_tex", "back_version", "fp", "front_mode", "front_slot", "front_tex", "front_tint", "front_version",
         "h", "last_frame", "page_version", "rect", "w",
     )
 
@@ -159,6 +163,9 @@ class _LensCache:
         self.last_frame = 0
         self.fp = None
         self.rect = None
+        self.front_slot = None
+        self.front_mode = 0  # 0 none, 1 mono atlas, 2 color atlas, 3 standalone
+        self.front_tint = (0.0, 0.0, 0.0)
 
 
 class GlassRuntime:
@@ -257,6 +264,20 @@ class GlassRuntime:
         # Shared 1x1 transparent texture bound for layers a control does not paint.
         self._dummy_tex = self._make_texture(_transparent_1x1(), False)
         self._digit_atlas = DigitAtlas()
+        # Phase-2 M3: dual-format front atlases + instanced batching state.
+        self._mono_atlas = TextureAtlas("mono")
+        self._color_atlas = TextureAtlas("color")
+        self._mono_tex = 0
+        self._color_tex = 0
+        self._pbos: list[int] = []
+        self._pbo_next = 0
+        self.use_atlas = True
+        self._inst_program: int | None = None
+        self._inst_tried = False
+        self._inst_vao = 0
+        self._batch_ubo = 0
+        self._batch_buf = bytearray(32 * 432)
+        self._batch_view = (ctypes.c_float * (32 * 108)).from_buffer(self._batch_buf)
         self.lens_cache: dict[object, _LensCache] = {}
         self._frame = 0
         self._delete_textures = gl.glDeleteTextures
@@ -320,6 +341,27 @@ class GlassRuntime:
             gl.glDeleteBuffers(1, (ctypes.c_uint * 1)(self.vbo.value))
         if self.vao.value:
             gl.glDeleteVertexArrays(1, (ctypes.c_uint * 1)(self.vao.value))
+        for _tex in (self._mono_tex, self._color_tex):
+            if _tex:
+                gl.glDeleteTextures(1, (ctypes.c_uint * 1)(_tex))
+                self._tex_size.pop(_tex, None)
+                self._tex_mip.discard(_tex)
+        self._mono_tex = 0
+        self._color_tex = 0
+        self._mono_atlas.clear()
+        self._color_atlas.clear()
+        if self._pbos:
+            gl.glDeleteBuffers(len(self._pbos), (ctypes.c_uint * len(self._pbos))(*self._pbos))
+            self._pbos = []
+        if self._batch_ubo:
+            gl.glDeleteBuffers(1, (ctypes.c_uint * 1)(self._batch_ubo))
+            self._batch_ubo = 0
+        if self._inst_vao:
+            gl.glDeleteVertexArrays(1, (ctypes.c_uint * 1)(self._inst_vao))
+            self._inst_vao = 0
+        if self._inst_program:
+            gl.glDeleteProgram(self._inst_program)
+            self._inst_program = None
         self.page_tex = 0
         self._last_page = None
         self.page_key = None
@@ -370,11 +412,17 @@ class GlassRuntime:
 
     def _cache_bytes(self, cache: _LensCache) -> int:
         total = 0
-        for tex in (cache.back_tex, cache.front_tex):
-            size = self._tex_size.get(tex)
+        size = self._tex_size.get(cache.back_tex)
+        if size:
+            n = size[0] * size[1] * 4
+            total += n + n // 3 if cache.back_tex in self._tex_mip else n
+        if cache.front_mode == 3:
+            size = self._tex_size.get(cache.front_tex)
             if size:
-                n = size[0] * size[1] * 4
-                total += n + n // 3 if tex in self._tex_mip else n
+                total += size[0] * size[1] * 4
+        elif cache.front_slot is not None:
+            bpp = 1 if cache.front_mode == 1 else 4
+            total += cache.front_slot.w * cache.front_slot.h * bpp
         return total
 
     def _evict_lenses(self) -> None:
@@ -399,7 +447,8 @@ class GlassRuntime:
                 alive.pop(k)
         for k in dead:
             cache = self.lens_cache.pop(k)
-            ids = [t for t in (cache.back_tex, cache.front_tex) if t]
+            self._release_front(cache)
+            ids = [t for t in (cache.back_tex,) if t]
             if ids:
                 self._delete_textures(len(ids), (ctypes.c_uint * len(ids))(*ids))
                 for t in ids:
@@ -677,51 +726,70 @@ class GlassRuntime:
             self.draw_calls += 1
 
     def _draw_sequence(self, page: Page, views: list[LensView]) -> None:
-        """Draw lenses in order, capturing the backdrop once per overlay group.
+        """Draw lenses in order.
 
-        Consecutive capture-needing lenses whose glass bodies don't overlap each
-        other share a single local capture (union rect): none of them refracts
-        another group member, so one snapshot taken before the group is valid
-        for all of them -- 1 blit + 1 mipmap for the whole floating group.
+        Capture-needing lenses (overlay or overlapping an already-drawn glass
+        body) go through grouped local captures; consecutive batchable lenses
+        (no standalone back texture, front in atlas or absent) are drawn with
+        one instanced draw per 32. Paint order is preserved in both paths:
+        batches are flushed before any capture/single draw that follows them.
         """
         self._drawn_rects = []
         views = list(views)
+        batch: list[tuple] = []
+
+        def flush() -> None:
+            if batch:
+                self._flush_batch(page, batch)
+                batch.clear()
+
         i = 0
         while i < len(views):
             view = views[i]
             grect = self._glass_rect(view, page)
             needs = view.overlay or any(_overlaps(grect, r) for r in self._drawn_rects)
-            if not needs:
-                self._draw_lens(page, view, None)
-                self._drawn_rects.append(grect)
-                i += 1
+            if needs:
+                flush()
+                group = [(view, grect)]
+                j = i + 1
+                while j < len(views):
+                    v2 = views[j]
+                    g2 = self._glass_rect(v2, page)
+                    if not (v2.overlay or any(_overlaps(g2, r) for r in self._drawn_rects)):
+                        break
+                    if any(_overlaps(g2, g) for _gv, g in group):
+                        break
+                    group.append((v2, g2))
+                    j += 1
+                cap: tuple[int, int, int, int] | None = None
+                infos: list[tuple[LensView, int, int]] = []
+                for gv, _gg in group:
+                    cw = max(2, round(gv.width * page.dpr))
+                    ch = max(2, round(gv.height * page.dpr))
+                    cr = self._cap_rect_for(page, gv, cw, ch)
+                    infos.append((gv, cw, ch))
+                    cap = cr if cap is None else (min(cap[0], cr[0]), min(cap[1], cr[1]), max(cap[2], cr[2]), max(cap[3], cr[3]))
+                tex = self._capture_region(page, cap) if cap is not None else 0
+                for gv, cw, ch in infos:
+                    capture = (tex, self._uv_rect_for(page, gv, cw, ch, cap)) if tex and cap is not None else None
+                    prep = self._prepare_lens(page, gv, capture)
+                    self._draw_prepared_single(page, prep)
+                for _gv, gg in group:
+                    self._drawn_rects.append(gg)
+                i = j
                 continue
-            group = [(view, grect)]
-            j = i + 1
-            while j < len(views):
-                v2 = views[j]
-                g2 = self._glass_rect(v2, page)
-                if not (v2.overlay or any(_overlaps(g2, r) for r in self._drawn_rects)):
-                    break
-                if any(_overlaps(g2, g) for _gv, g in group):
-                    break
-                group.append((v2, g2))
-                j += 1
-            cap: tuple[int, int, int, int] | None = None
-            infos: list[tuple[LensView, int, int]] = []
-            for gv, _gg in group:
-                cw = max(2, round(gv.width * page.dpr))
-                ch = max(2, round(gv.height * page.dpr))
-                cr = self._cap_rect_for(page, gv, cw, ch)
-                infos.append((gv, cw, ch))
-                cap = cr if cap is None else (min(cap[0], cr[0]), min(cap[1], cr[1]), max(cap[2], cr[2]), max(cap[3], cr[3]))
-            tex = self._capture_region(page, cap) if cap is not None else 0
-            for gv, cw, ch in infos:
-                capture = (tex, self._uv_rect_for(page, gv, cw, ch, cap)) if tex and cap is not None else None
-                self._draw_lens(page, gv, capture)
-            for _gv, gg in group:
-                self._drawn_rects.append(gg)
-            i = j
+            prep = self._prepare_lens(page, view, None)
+            if self._batchable(prep):
+                batch.append(prep)
+                self._drawn_rects.append(grect)
+                if len(batch) >= BATCH_SIZE:
+                    flush()
+            else:
+                flush()
+                self._draw_prepared_single(page, prep)
+                self._drawn_rects.append(grect)
+            i += 1
+        flush()
         self._drawn_rects = []
 
     def _ensure_backdrop(self, w: int, h: int) -> bool:
@@ -742,6 +810,8 @@ class GlassRuntime:
         gl = self.gl
         if self._backdrop_tex:
             gl.glDeleteTextures(1, (ctypes.c_uint * 1)(self._backdrop_tex))
+            self._tex_size.pop(self._backdrop_tex, None)
+            self._tex_mip.discard(self._backdrop_tex)
             self._backdrop_tex = 0
         if self._backdrop_fbo:
             gl.glDeleteFramebuffers(1, (ctypes.c_uint * 1)(self._backdrop_fbo))
@@ -857,7 +927,39 @@ class GlassRuntime:
     def _draw_lens(
         self, page: Page, view: LensView, capture: tuple[int, tuple[float, float, float, float]] | None = None
     ) -> None:
-        gl = self.gl
+        """Compatibility wrapper: prepare + single draw (used by direct callers)."""
+        prep = self._prepare_lens(page, view, capture)
+        self._draw_prepared_single(page, prep)
+        self._drawn_rects.append(self._glass_rect(view, page))
+
+    def _front_slot_stale(self, cache: _LensCache) -> bool:
+        slot = cache.front_slot
+        if slot is None:
+            return False
+        atlas = self._mono_atlas if cache.front_mode == 1 else self._color_atlas
+        return slot.generation != atlas.generation
+
+    def _release_front_slot(self, cache: _LensCache) -> None:
+        slot = cache.front_slot
+        if slot is not None:
+            (self._mono_atlas if cache.front_mode == 1 else self._color_atlas).free(slot)
+            cache.front_slot = None
+
+    def _release_front(self, cache: _LensCache) -> None:
+        self._release_front_slot(cache)
+        if cache.front_tex and cache.front_mode == 3:
+            self._delete_textures(1, (ctypes.c_uint * 1)(cache.front_tex))
+            self._tex_size.pop(cache.front_tex, None)
+            self._tex_mip.discard(cache.front_tex)
+        cache.front_tex = 0
+        cache.front_mode = 0
+        cache.front_tint = (0.0, 0.0, 0.0)
+
+    def _prepare_lens(
+        self, page: Page, view: LensView, capture: tuple[int, tuple[float, float, float, float]] | None = None
+    ) -> tuple:
+        """CPU-side lens preparation: layer textures (atlas or standalone) refreshed
+        only when their versions changed. Returns a prep tuple for drawing."""
         dpr = page.dpr
         cw = max(2, round(view.width * dpr))
         ch = max(2, round(view.height * dpr))
@@ -866,13 +968,14 @@ class GlassRuntime:
             cache = self.lens_cache[view.key] = _LensCache()
         cache.last_frame = self._frame
         self._frame_max_area = max(self._frame_max_area, cw * ch)
-        rect = self._glass_rect(view, page)
         size_changed = cache.w != cw or cache.h != ch
         # The page is sampled live from the shared page texture, so a page change never
         # rebakes a per-control back texture. Layers a control does not paint allocate
         # nothing: the shader binds the 1x1 dummy and skips sampling (uHasBack/uHasFront).
         back_changed = view.paints_back and (size_changed or cache.back_version != view.back_version)
-        front_changed = view.paints_front and (size_changed or cache.front_version != view.front_version)
+        front_changed = view.paints_front and (
+            size_changed or cache.front_version != view.front_version or self._front_slot_stale(cache)
+        )
         if back_changed or front_changed or size_changed:
             cache.back_version = view.back_version
             cache.front_version = view.front_version
@@ -921,23 +1024,93 @@ class GlassRuntime:
                     fp.translate(-view.front_rect[0], -view.front_rect[1])
                 view.paint_front(fp)
                 fp.end()
-            cache.front_tex = self._upload(cache.front_tex, front, False)
-        elif not view.paints_front and cache.front_tex:
-            self._delete_textures(1, (ctypes.c_uint * 1)(cache.front_tex))
-            self._tex_size.pop(cache.front_tex, None)
-            self._tex_mip.discard(cache.front_tex)
-            cache.front_tex = 0
+            self._upload_front(cache, front, fw, fh)
+        elif not view.paints_front and (cache.front_tex or cache.front_slot is not None):
+            self._release_front(cache)
+        return (view, cache, cw, ch, capture)
 
-        gl.glViewport(
-            round(view.left * dpr),
-            round((page.height - view.top - view.height) * dpr),
-            cw,
-            ch,
-        )
-        gl.glActiveTexture(G.GL_TEXTURE0)
-        gl.glBindTexture(G.GL_TEXTURE_2D, cache.back_tex or self._dummy_tex)
-        gl.glActiveTexture(G.GL_TEXTURE1)
-        gl.glBindTexture(G.GL_TEXTURE_2D, cache.front_tex or self._dummy_tex)
+    def _upload_front(self, cache: _LensCache, img: QImage, fw: int, fh: int) -> None:
+        """Front layer upload: atlas (mono/color) when eligible, else standalone."""
+        self._release_front_slot(cache)
+        if self.use_atlas and fw <= 512 and fh <= 256 and self._instanced_program() is not None:
+            mono, tint = is_monochrome_image(img)
+            atlas = self._mono_atlas if mono else self._color_atlas
+            slot = atlas.alloc(fw, fh)
+            if slot is not None and self._atlas_upload(atlas, slot, img, mono):
+                cache.front_slot = slot
+                cache.front_mode = 1 if mono else 2
+                cache.front_tint = tint if mono else (0.0, 0.0, 0.0)
+                cache.front_tex = self._mono_tex if mono else self._color_tex
+                return
+        old = cache.front_tex if cache.front_mode == 3 else 0
+        cache.front_tex = self._upload(old, img, False)
+        cache.front_mode = 3
+        cache.front_tint = (0.0, 0.0, 0.0)
+        cache.front_slot = None
+
+    def _atlas_texture(self, kind: str) -> int:
+        atlas = self._mono_atlas if kind == "mono" else self._color_atlas
+        tex = self._mono_tex if kind == "mono" else self._color_tex
+        if tex and self._tex_size.get(tex) == (atlas.width, atlas.height):
+            return tex
+        gl = self.gl
+        if tex:
+            gl.glDeleteTextures(1, (ctypes.c_uint * 1)(tex))
+            self._tex_size.pop(tex, None)
+            self._tex_mip.discard(tex)
+        obj = ctypes.c_uint(0)
+        gl.glGenTextures(1, ctypes.byref(obj))
+        gl.glBindTexture(G.GL_TEXTURE_2D, obj.value)
+        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_S, G.GL_CLAMP_TO_EDGE)
+        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
+        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
+        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR)
+        if kind == "mono":
+            self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_R8, atlas.width, atlas.height, 0, G.GL_RED, G.GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
+        else:
+            self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, atlas.width, atlas.height, 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
+        self._tex_size[obj.value] = (atlas.width, atlas.height)
+        if kind == "mono":
+            self._mono_tex = obj.value
+        else:
+            self._color_tex = obj.value
+        return obj.value
+
+    def _pbo_upload(self, tex: int, x: int, y: int, w: int, h: int, src, nbytes: int, fmt: int, typ: int) -> None:
+        """Sub-image upload through a double-buffered PBO (no pipeline stall on the
+        CPU-side copy; the driver streams from the PBO). src is a ctypes buffer/ptr."""
+        gl = self.gl
+        if not self._pbos:
+            arr = (ctypes.c_uint * 2)()
+            gl.glGenBuffers(2, arr)
+            self._pbos = list(arr)
+        pbo = self._pbos[self._pbo_next % 2]
+        self._pbo_next += 1
+        gl.glBindBuffer(G.GL_PIXEL_UNPACK_BUFFER, pbo)
+        gl.glBufferData(G.GL_PIXEL_UNPACK_BUFFER, nbytes, None, G.GL_STREAM_DRAW)
+        gl.glBufferSubData(G.GL_PIXEL_UNPACK_BUFFER, 0, nbytes, src)
+        gl.glBindTexture(G.GL_TEXTURE_2D, tex)
+        self._tex_sub(G.GL_TEXTURE_2D, 0, x, y, w, h, fmt, typ, ctypes.c_void_p(0))
+        gl.glBindBuffer(G.GL_PIXEL_UNPACK_BUFFER, 0)
+
+    def _atlas_upload(self, atlas: TextureAtlas, slot, img: QImage, mono: bool) -> bool:
+        tex = self._atlas_texture(atlas.kind)
+        if mono:
+            data = tight_rgba_bytes(img)[3::4]
+            buf = ctypes.create_string_buffer(data, len(data))
+            self._pbo_upload(tex, slot.x, slot.y, slot.w, slot.h,
+                             ctypes.c_void_p(ctypes.addressof(buf)), len(data), G.GL_RED, G.GL_UNSIGNED_BYTE)
+        else:
+            src = ctypes.c_void_p(int(img.constBits()))
+            self._pbo_upload(tex, slot.x, slot.y, slot.w, slot.h, src, slot.w * slot.h * 4, G.GL_RGBA, G.GL_UNSIGNED_BYTE)
+        self.uploads += 1
+        return True
+
+    def _draw_prepared_single(self, page: Page, prep: tuple) -> None:
+        view, cache, cw, ch, capture = prep
+        gl = self.gl
+        dpr = page.dpr
+        rect = self._glass_rect(view, page)
         # Overlay surfaces (and any lens overlapping one already drawn) refract what is
         # actually underneath them. _draw_sequence normally supplies a grouped local
         # capture; the fallback here captures just this lens.
@@ -952,6 +1125,22 @@ class GlassRuntime:
             captured = self._capture_backdrop(page, view, cw, ch)
             if captured:
                 page_tex = captured
+        if cache.front_mode in (1, 2):
+            # Atlas fronts are sampled only by the instanced program: route this
+            # lens through a 1-instance batch (with its capture texture if any).
+            self._flush_batch(page, [prep], page_tex_override=page_tex)
+            view.backdrop_rect = None
+            return
+        gl.glViewport(
+            round(view.left * dpr),
+            round((page.height - view.top - view.height) * dpr),
+            cw,
+            ch,
+        )
+        gl.glActiveTexture(G.GL_TEXTURE0)
+        gl.glBindTexture(G.GL_TEXTURE_2D, cache.back_tex or self._dummy_tex)
+        gl.glActiveTexture(G.GL_TEXTURE1)
+        gl.glBindTexture(G.GL_TEXTURE_2D, cache.front_tex if cache.front_mode == 3 else self._dummy_tex)
         gl.glActiveTexture(G.GL_TEXTURE0 + 2)
         gl.glBindTexture(G.GL_TEXTURE_2D, page_tex)
         gl.glActiveTexture(G.GL_TEXTURE0 + 3)
@@ -961,6 +1150,183 @@ class GlassRuntime:
         gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
         self.draw_calls += 1
         view.backdrop_rect = None
+
+    # -- instanced batching -----------------------------------------------------
+    def _instanced_program(self) -> int | None:
+        if self._inst_tried:
+            return self._inst_program
+        self._inst_tried = True
+        gl = self.gl
+        if gl.glDrawArraysInstanced is None:
+            return None
+        try:
+            vert = (SHADER_DIR / "lens_inst.vert").read_text(encoding="utf-8")
+            frag_src = (SHADER_DIR / "lens.frag").read_text(encoding="utf-8")
+            frag = frag_src.replace("#version 330 core\n", "#version 330 core\n#define INSTANCED\n", 1)
+            prog = G.compile_program(gl, vert, frag, [])
+        except (RuntimeError, AttributeError, OSError):
+            return None
+        self._inst_program = prog
+        block = gl.glGetUniformBlockIndex(prog, b"LensBatch")
+        if block != 0xFFFFFFFF:
+            gl.glUniformBlockBinding(prog, block, 0)
+        gl.glUseProgram(prog)
+        for name, unit in (("uPage", 0), ("uMonoAtlas", 1), ("uColorAtlas", 2), ("uDigitAtlas", 3), ("uBack", 4), ("uFront", 5)):
+            loc = gl.glGetUniformLocation(prog, name.encode())
+            if loc >= 0:
+                gl.glUniform1i(loc, unit)
+        gl.glUseProgram(0)
+        ubo = ctypes.c_uint(0)
+        gl.glGenBuffers(1, ctypes.byref(ubo))
+        self._batch_ubo = ubo.value
+        gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self._batch_ubo)
+        gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * 432, None, G.GL_DYNAMIC_DRAW)
+        gl.glBindBufferBase(G.GL_UNIFORM_BUFFER, 0, self._batch_ubo)
+        gl.glBindBuffer(G.GL_UNIFORM_BUFFER, 0)
+        vao = ctypes.c_uint(0)
+        gl.glGenVertexArrays(1, ctypes.byref(vao))
+        self._inst_vao = vao.value
+        return prog
+
+    def _batchable(self, prep: tuple) -> bool:
+        view, cache, _cw, _ch, capture = prep
+        if capture is not None or view.paints_back:
+            return False
+        if cache.front_mode == 3:
+            return False
+        return self._instanced_program() is not None
+
+    def _instance_values(self, page: Page, view: LensView, cache: _LensCache, cw: int, ch: int) -> tuple[float, ...]:
+        """108 floats in LensData (27 vec4) order for one instance."""
+        dpr = page.dpr
+        lens = view.lens
+        unit = view.unit * dpr
+        v = self._uvals_of(lens)
+        dev_w = max(round(page.width * dpr), 1)
+        dev_h = max(round(page.height * dpr), 1)
+        qx0 = round(view.left * dpr)
+        qy0 = round((page.height - view.top - view.height) * dpr)
+        p0 = (qx0 / dev_w * 2 - 1, qy0 / dev_h * 2 - 1, (qx0 + cw) / dev_w * 2 - 1, (qy0 + ch) / dev_h * 2 - 1)
+        surf = view.surface if view.surface is not None else _rgb(page.surface)
+        fc = _rgb_int(v[23]) if v[23] is not None else rgb(page.tokens().frost_center)
+        fe = _rgb_int(v[24]) if v[24] is not None else rgb(page.tokens().frost_edge)
+        slot = cache.front_slot
+        atlas_uv = (slot.u0, slot.v0, slot.u1, slot.v1) if slot is not None else (0.0, 0.0, 0.0, 0.0)
+        tint = cache.front_tint if cache.front_mode == 1 else (0.0, 0.0, 0.0)
+        front_rect = view.front_rect
+        fr = (front_rect[0] * dpr, front_rect[1] * dpr, max(front_rect[2] * dpr, 1.0), max(front_rect[3] * dpr, 1.0)) if front_rect else (0.0, 0.0, float(cw), float(ch))
+        pp = view.proc_params
+        pr = view.proc_rect
+        dr = view.digit_rect
+        dc = view.digit_color
+        di = view.digit_idx
+        tc = view.proc_track_col
+        ac = view.proc_accent_col
+        return (
+            *p0,
+            float(cw), float(ch), unit, 1.0 / unit if unit else 1.0,
+            v[0], v[1], v[2], v[3],
+            v[4], v[5], v[6], v[7],
+            v[8], v[9], v[10], v[11],
+            v[12], v[13], math.log2(max(unit / SHADER_DPR_REF, 1e-3)), v[14],
+            surf[0], surf[1], surf[2], v[15],
+            fc[0], fc[1], fc[2], v[16],
+            fe[0], fe[1], fe[2], v[17],
+            view.light_dir[0], view.light_dir[1], view.light_mix, v[18],
+            view.light[0], view.light[1], view.light[2], view.light[3],
+            v[19], view.fg_hide, v[20], v[21],
+            v[22], 1.0 if view.paints_back else 0.0, 1.0 if view.paints_front else 0.0, float(cache.front_mode),
+            *(view.backdrop_rect if view.backdrop_rect is not None else (
+                view.left / page.width if page.width else 0.0, view.top / page.height if page.height else 0.0,
+                (view.left + view.width) / page.width if page.width else 0.0, (view.top + view.height) / page.height if page.height else 0.0,
+            )),
+            fr[0], fr[1], fr[2], fr[3],
+            atlas_uv[0], atlas_uv[1], atlas_uv[2], atlas_uv[3],
+            tint[0], tint[1], tint[2], 1.0 if cache.front_mode == 1 else 0.0,
+            0.0, 0.0, float(cw), float(ch),
+            0.0, 0.0, 0.0, 0.0,
+            pp[0], pp[1], pp[2], pp[3] * dpr,
+            pr[0] * dpr, pr[1] * dpr, pr[2] * dpr, pr[3] * dpr,
+            tc[0] * tc[3], tc[1] * tc[3], tc[2] * tc[3], tc[3],
+            ac[0] * ac[3], ac[1] * ac[3], ac[2] * ac[3], ac[3],
+            dr[0] * dpr, dr[1] * dpr, dr[2] * dpr, dr[3] * dpr,
+            dc[0], dc[1], dc[2], dc[3],
+            di[0], di[1], di[2], di[3],
+            di[4], di[5], di[6], di[7],
+        )
+
+    def _flush_batch(self, page: Page, items: list[tuple], page_tex_override: int | None = None) -> None:
+        gl = self.gl
+        prog = self._instanced_program()
+        if prog is None:
+            for prep in items:
+                self._draw_prepared_single(page, prep)
+            return
+        try:
+            self._draw_batch_instanced(page, items, prog, page_tex_override)
+        except (RuntimeError, AttributeError, TypeError, struct.error):
+            # Any instancing failure permanently falls back to per-lens draws
+            # (already-prepared textures stay valid for the single path only
+            # when fronts are standalone -- atlas fronts degrade to dummy in
+            # singles, so also drop new atlas allocations going forward).
+            self._inst_program = None
+            self.use_atlas = False
+            gl.glUseProgram(0)
+            gl.glBindVertexArray(0)
+            for prep in items:
+                self._draw_prepared_single(page, prep)
+
+    def _draw_batch_instanced(
+        self, page: Page, items: list[tuple], prog: int, page_tex_override: int | None = None
+    ) -> None:
+        gl = self.gl
+        for idx, prep in enumerate(items):
+            view, cache, cw, ch, _capture = prep
+            values = self._instance_values(page, view, cache, cw, ch)
+            _LENS_PACK.pack_into(self._batch_buf, idx * 432, *values)
+        # Orphaning: fresh storage each batch avoids driver sync stalls.
+        gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self._batch_ubo)
+        gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * 432, None, G.GL_STREAM_DRAW)
+        gl.glBufferSubData(
+            G.GL_UNIFORM_BUFFER, 0, len(items) * 432,
+            ctypes.c_void_p(ctypes.addressof(self._batch_view)),
+        )
+        dev_w, dev_h = round(page.width * page.dpr), round(page.height * page.dpr)
+        gl.glViewport(0, 0, dev_w, dev_h)
+        gl.glActiveTexture(G.GL_TEXTURE0)
+        gl.glBindTexture(G.GL_TEXTURE_2D, page_tex_override or self.page_tex)
+        gl.glActiveTexture(G.GL_TEXTURE1)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._mono_tex or self._dummy_tex)
+        gl.glActiveTexture(G.GL_TEXTURE0 + 2)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._color_tex or self._dummy_tex)
+        gl.glActiveTexture(G.GL_TEXTURE0 + 3)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._digit_atlas.texture(gl, page.dpr))
+        gl.glActiveTexture(G.GL_TEXTURE0 + 4)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._dummy_tex)
+        gl.glActiveTexture(G.GL_TEXTURE0 + 5)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._dummy_tex)
+        gl.glUseProgram(prog)
+        gl.glBindVertexArray(self._inst_vao)
+        gl.glDrawArraysInstanced(G.GL_TRIANGLES, 0, 6, len(items))
+        self.draw_calls += 1
+        gl.glBindVertexArray(0)
+        gl.glUseProgram(0)
+
+    @staticmethod
+    def _uvals_of(lens: LensState) -> tuple:
+        v = lens.uvals
+        if v is None:
+            v = lens.uvals = (
+                lens.x, lens.y, lens.stretch_x, lens.stretch_y,
+                max(lens.hx, 0.5), max(lens.hy, 0.5),
+                max(0.0, min(lens.radius, min(lens.hx, lens.hy) - 0.5)),
+                max(lens.bevel, 1.0), lens.refract, lens.shift_x, lens.mag, lens.disp,
+                lens.blur_center, lens.blur_edge, lens.top_refl, lens.frost, lens.inner,
+                lens.rim, lens.caustic, 1.0 if lens.visible else 0.0,
+                lens.shadow_softness, lens.shadow_offset, lens.shadow_opacity,
+                lens.frost_center, lens.frost_edge,
+            )
+        return v
 
     def _set_uniforms(self, view: LensView, cw: int, ch: int, dpr: float, page: Page) -> None:
         lens = view.lens

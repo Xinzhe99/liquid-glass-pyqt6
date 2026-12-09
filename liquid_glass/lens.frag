@@ -1,5 +1,66 @@
 #version 330 core
 
+#ifdef INSTANCED
+struct LensData {
+  vec4 p0;  vec4 p1;  vec4 p2;  vec4 p3;  vec4 p4;  vec4 p5;
+  vec4 p6;  vec4 p7;  vec4 p8;  vec4 p9;  vec4 p10; vec4 p11;
+  vec4 p12; vec4 p13; vec4 p14; vec4 p15; vec4 p16; vec4 p17;
+  vec4 p18; vec4 p19; vec4 p20; vec4 p21; vec4 p22; vec4 p23;
+  vec4 p24; vec4 p25; vec4 p26;
+};
+layout(std140) uniform LensBatch {
+  LensData uLenses[32];
+};
+flat in int vIdx;
+// Mutable globals populated from uLenses[vIdx] at main() entry (helpers read them).
+vec2 uSize;
+float uUnit;
+vec2 uCenter;
+vec2 uStretch;
+vec2 uHalf;
+float uRadius;
+float uBevel;
+float uRefract;
+vec2 uShift;
+float uMag;
+float uDisp;
+float uBlurC;
+float uBlurE;
+float uBlurShift;
+vec3 uSurface;
+float uTopRefl;
+vec3 uFrostCenter;
+vec3 uFrostEdge;
+float uFrost;
+float uInner;
+vec2 uLightDir;
+float uLightMix;
+float uDevicePx;
+float uRim;
+float uCaustic;
+vec4 uLight;
+float uLensOn;
+float uFgHide;
+float uShSoft;
+float uShOff;
+float uShOp;
+vec4 uPageRect;
+float uHasBack;
+float uHasFront;
+vec4 uBackRect;
+vec4 uFrontRect;
+vec4 uProcParams;
+vec4 uProcRect;
+vec4 uProcTrackCol;
+vec4 uProcAccentCol;
+vec4 uDigitRect;
+vec4 uDigitColor;
+vec4 uDigitIdx0;
+vec4 uDigitIdx1;
+float uFrontAtlasMode;
+vec4 uFrontAtlasUv;
+vec4 uFrontTint;
+#else
 layout(std140) uniform Lens {
 vec2 uSize;
 float uUnit;
@@ -46,9 +107,12 @@ vec4 uDigitColor;
 vec4 uDigitIdx0;
 vec4 uDigitIdx1;
 };
+#endif
 uniform sampler2D uBack;
 uniform sampler2D uFront;
 uniform sampler2D uPage;
+uniform sampler2D uMonoAtlas;
+uniform sampler2D uColorAtlas;
 uniform sampler2D uDigitAtlas;
 
 in vec2 vUv;
@@ -182,6 +246,26 @@ vec4 evalDigitOverlay(vec2 px) {
   return vec4(uDigitColor.rgb * a, a);
 }
 
+vec4 sampleFront(vec2 px) {
+#ifdef INSTANCED
+  if (uFrontAtlasMode < 0.5) {
+    return vec4(0.0);
+  }
+  vec2 fuv = (px - uFrontRect.xy) / uFrontRect.zw;
+  if (fuv.x < 0.0 || fuv.x > 1.0 || fuv.y < 0.0 || fuv.y > 1.0) {
+    return vec4(0.0);
+  }
+  vec2 auv = uFrontAtlasUv.xy + fuv * uFrontAtlasUv.zw;
+  if (uFrontAtlasMode < 1.5) {
+    float cov = textureLod(uMonoAtlas, auv, 0.0).r;
+    return vec4(uFrontTint.rgb * cov, cov);
+  }
+  return textureLod(uColorAtlas, auv, 0.0);
+#else
+  return sampleLayer(uFront, px / uSize, uFrontRect, 0.0, uSize);
+#endif
+}
+
 float shadowAlpha(vec2 local, float dist, vec2 px) {
   // Cheap bound: beyond the far shadow's reach both smoothsteps saturate to 0.
   if (dist > uShSoft * 1.5 + uShOff * 1.6) {
@@ -197,6 +281,28 @@ float shadowAlpha(vec2 local, float dist, vec2 px) {
 }
 
 void main() {
+#ifdef INSTANCED
+  LensData L = uLenses[vIdx];
+  uSize = L.p1.xy; uUnit = L.p1.z; uDevicePx = L.p1.w;
+  uCenter = L.p2.xy; uStretch = L.p2.zw;
+  uHalf = L.p3.xy; uRadius = L.p3.z; uBevel = L.p3.w;
+  uRefract = L.p4.x; uShift = vec2(L.p4.y, 0.0); uMag = L.p4.z; uDisp = L.p4.w;
+  uBlurC = L.p5.x; uBlurE = L.p5.y; uBlurShift = L.p5.z; uTopRefl = L.p5.w;
+  uSurface = L.p6.xyz; uFrost = L.p6.w;
+  uFrostCenter = L.p7.xyz; uInner = L.p7.w;
+  uFrostEdge = L.p8.xyz; uRim = L.p8.w;
+  uLightDir = L.p9.xy; uLightMix = L.p9.z; uCaustic = L.p9.w;
+  uLight = L.p10;
+  uLensOn = L.p11.x; uFgHide = L.p11.y; uShSoft = L.p11.z; uShOff = L.p11.w;
+  uShOp = L.p12.x; uHasBack = L.p12.y; uHasFront = L.p12.z; uFrontAtlasMode = L.p12.w;
+  uPageRect = L.p13;
+  uFrontRect = L.p14;
+  uFrontAtlasUv = L.p15;
+  uFrontTint = L.p16;
+  uBackRect = L.p17;
+  uProcParams = L.p19; uProcRect = L.p20; uProcTrackCol = L.p21; uProcAccentCol = L.p22;
+  uDigitRect = L.p23; uDigitColor = L.p24; uDigitIdx0 = L.p25; uDigitIdx1 = L.p26;
+#endif
   vec2 px = vec2(vUv.x, 1.0 - vUv.y) * uSize;
   vec2 p = px / uUnit;
   vec2 cuv = px / uSize;
@@ -219,7 +325,7 @@ void main() {
   }
 
   // Foreground (premultiplied, transparent where empty), optionally hidden in clear glass.
-  vec4 fgTexel = (uHasFront > 0.5) ? sampleLayer(uFront, cuv, uFrontRect, 0.0, uSize) : vec4(0.0);
+  vec4 fgTexel = (uHasFront > 0.5) ? sampleFront(px) : vec4(0.0);
   vec4 fg = fgTexel * (1.0 - mask * (1.0 - uFrost) * uFgHide);
 
   // The control's own back content at this pixel (transparent where it drew nothing).
