@@ -3,10 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtWidgets import QApplication
-
+from liquid_glass._qt import QApplication, QKeyEvent, QPointF, QRectF, Qt
 from liquid_glass.fields import GlassScrollBar, GlassSpinBox
 from liquid_glass.more import GlassProgressBar, GlassRadioButton
 from liquid_glass.text import GlassTextEdit
@@ -75,8 +72,7 @@ class MoreControlsTest(unittest.TestCase):
         self.assertGreater(b3.front_version, seen3)
 
     def test_scroll_bar_thumb_is_bright_glass(self) -> None:
-        from PyQt6.QtGui import QColor
-
+        from liquid_glass._qt import QColor
         from liquid_glass.layer import Ctx
         from liquid_glass.tokens import GLASS_TOKENS
 

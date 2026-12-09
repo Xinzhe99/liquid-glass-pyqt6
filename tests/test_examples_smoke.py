@@ -6,8 +6,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from PyQt6.QtGui import QImage, QPainter
-from PyQt6.QtWidgets import QApplication
+from liquid_glass._qt import QApplication, QImage, QPainter
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 

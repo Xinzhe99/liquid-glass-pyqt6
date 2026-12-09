@@ -85,8 +85,7 @@ def resolve_theme_name(theme: str) -> str:
     if theme not in RESERVED_THEME_NAMES:
         return theme
     try:
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtWidgets import QApplication
+        from ._qt import QApplication, Qt
 
         app = QApplication.instance()
         hints = app.styleHints() if app is not None else None
@@ -129,7 +128,7 @@ def watch_system_theme(owner: object, callback: Callable[[], None]) -> bool:
     """
     global _AUTO_SIGNAL_CONNECTED
     try:
-        from PyQt6.QtWidgets import QApplication
+        from ._qt import QApplication
 
         app = QApplication.instance()
         hints = app.styleHints() if app is not None else None

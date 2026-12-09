@@ -35,38 +35,15 @@ import time
 import weakref
 from typing import TYPE_CHECKING, ClassVar
 
-from PyQt6.QtCore import (
-    QEasingCurve,
-    QEvent,
-    QObject,
-    QPoint,
-    QPointF,
-    QRectF,
-    Qt,
-    QTimer,
-    QVariantAnimation,
-)
-from PyQt6.QtGui import (
-    QColor,
-    QCursor,
-    QFont,
-    QFontMetricsF,
-    QImage,
-    QLinearGradient,
-    QPainter,
-    QPainterPath,
-    QPalette,
-    QPen,
-    QPixmap,
-    QRadialGradient,
-)
-from PyQt6.QtOpenGLWidgets import QOpenGLWidget
-from PyQt6.QtWidgets import (
+from . import gl as _glmod
+from ._qt import (
     QCalendarWidget,
     QCheckBox,
+    QColor,
     QColorDialog,
     QComboBox,
     QCommandLinkButton,
+    QCursor,
     QDateEdit,
     QDateTimeEdit,
     QDial,
@@ -74,15 +51,21 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QDockWidget,
     QDoubleSpinBox,
+    QEasingCurve,
+    QEvent,
     QFileDialog,
+    QFont,
     QFontComboBox,
     QFontDialog,
+    QFontMetricsF,
     QFrame,
     QGroupBox,
+    QImage,
     QInputDialog,
     QKeySequenceEdit,
     QLabel,
     QLCDNumber,
+    QLinearGradient,
     QLineEdit,
     QListWidget,
     QMainWindow,
@@ -91,11 +74,22 @@ from PyQt6.QtWidgets import (
     QMenu,
     QMenuBar,
     QMessageBox,
+    QObject,
+    QOpenGLWidget,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPen,
+    QPixmap,
     QPlainTextEdit,
+    QPoint,
+    QPointF,
     QProgressBar,
     QProgressDialog,
     QPushButton,
+    QRadialGradient,
     QRadioButton,
+    QRectF,
     QRubberBand,
     QScrollArea,
     QScrollBar,
@@ -108,23 +102,24 @@ from PyQt6.QtWidgets import (
     QStyle,
     QStyleOptionButton,
     QStyleOptionSlider,
+    Qt,
     QTabBar,
     QTableView,
     QTableWidget,
     QTabWidget,
     QTextEdit,
     QTimeEdit,
+    QTimer,
     QToolBar,
     QToolBox,
     QToolButton,
     QTreeView,
     QTreeWidget,
+    QVariantAnimation,
     QVBoxLayout,
     QWidget,
     QWizard,
 )
-
-from . import gl as _glmod
 from .digit_atlas import can_use_digit_atlas, pack_digits
 from .physics import LensState, get_default_corner_style, is_reduced_motion
 from .runtime import (
@@ -310,7 +305,7 @@ else:
     _MixinBase = object
 
 
-class LiquidGlassMixin(_MixinBase):
+class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
     """Shared liquid-glass behaviour: theme/accent properties, host hooks, painting."""
 
     _gl_content_painter: bool = False
@@ -686,7 +681,7 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
             p.drawPixmap(int(x), int(cy - icon_w / 2), pix)
         text_rect = QRectF(x + (icon_w + 6 if icon_w and text else icon_w), rect.y(), max(1.0, rect.width() - (x + (icon_w + 6 if icon_w and text else 0) - rect.x())), rect.height())
         shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, int(text_rect.width())) if text else ""
-        p.drawText(text_rect, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), shown)
+        p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, shown)
         p.restore()
 
     # GL-assist front painter: content in widget-local coords (host translates).
@@ -737,7 +732,7 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
     # QPushButton getter is unaffected). Record flat state in the setter.
     def setFlat(self, flat: bool) -> None:
         self._liquid_flat = bool(flat)
-        QToolButton.setFlat(self, flat)  # type: ignore[attr-defined]
+        QToolButton.setFlat(self, flat)
 
     def isFlat(self) -> bool:
         return bool(getattr(self, "_liquid_flat", False))
@@ -779,7 +774,7 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
                 p.drawPixmap(int(rect.center().x() - icon_w / 2), int(y), pix)
                 y += icon_w + 4
             if text:
-                p.drawText(QRectF(rect.x(), y, rect.width(), fm.height()), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), fm.elidedText(text, Qt.TextElideMode.ElideRight, int(rect.width())))
+                p.drawText(QRectF(rect.x(), y, rect.width(), fm.height()), Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(text, Qt.TextElideMode.ElideRight, int(rect.width())))
         else:
             total = (fm.horizontalAdvance(text) if text else 0) + (icon_w + 6 if icon_w and text else icon_w)
             x = rect.center().x() - total / 2
@@ -787,7 +782,7 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
                 p.drawPixmap(int(x), int(rect.center().y() - icon_w / 2), pix)
                 x += icon_w + 6 if text else icon_w
             if text:
-                p.drawText(QRectF(x, rect.y(), max(1.0, rect.right() - x), rect.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), fm.elidedText(text, Qt.TextElideMode.ElideRight, int(rect.right() - x)))
+                p.drawText(QRectF(x, rect.y(), max(1.0, rect.right() - x), rect.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(text, Qt.TextElideMode.ElideRight, int(rect.right() - x)))
         # Member identity only: NoPopup access / int(enum) segfault in some builds.
         _mode = getattr(self, "_liquid_popup_mode", None)
         _has_popup = _mode is None or _mode is QToolButton.ToolButtonPopupMode.MenuButtonPopup or _mode is QToolButton.ToolButtonPopupMode.DelayedPopup
@@ -849,12 +844,12 @@ class LiquidCommandLinkButton(LiquidGlassMixin, QCommandLinkButton):
             desc_h = QFontMetricsF(self.font()).height()
             top = rect.center().y() - (title_h + desc_h) / 2
             p.setFont(title_font)
-            p.drawText(QRectF(x, top, rect.right() - x - 8, title_h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
+            p.drawText(QRectF(x, top, rect.right() - x - 8, title_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
             p.setFont(self.font())
             p.setPen(QColor(_tokens_of(self).text_muted) if self.isEnabled() else self._text_color())
-            p.drawText(QRectF(x, top + title_h, rect.right() - x - 8, desc_h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), desc)
+            p.drawText(QRectF(x, top + title_h, rect.right() - x - 8, desc_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, desc)
         else:
-            p.drawText(QRectF(x, rect.y(), rect.right() - x - 8, rect.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
+            p.drawText(QRectF(x, rect.y(), rect.right() - x - 8, rect.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
         p.restore()
         self._paint_focus_rim(p, rect, 10.0)
 
@@ -1018,7 +1013,7 @@ class LiquidCheckBox(LiquidGlassMixin, QCheckBox):
             p.setFont(self.font())
             p.setPen(self._text_color())
             fm = QFontMetricsF(p.font())
-            p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, int(contents.width())))
+            p.drawText(contents, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, int(contents.width())))
         self._paint_focus_rim(p, box, side * 0.28)
 
     def _gl_draw_content(self, p: QPainter) -> None:
@@ -1028,7 +1023,7 @@ class LiquidCheckBox(LiquidGlassMixin, QCheckBox):
         contents = QRectF(self._qt_style().subElementRect(QStyle.SubElement.SE_CheckBoxContents, opt, self))
         if self.text():
             p.setPen(self._text_color())
-            p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
+            p.drawText(contents, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
 
 
 class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
@@ -1063,7 +1058,7 @@ class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
         if self.text():
             p.setFont(self.font())
             p.setPen(self._text_color())
-            p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
+            p.drawText(contents, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
         self._paint_focus_rim(p, box, side / 2)
 
     def _gl_draw_content(self, p: QPainter) -> None:
@@ -1073,7 +1068,7 @@ class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
         if self.text():
             p.setFont(self.font())
             p.setPen(self._text_color())
-            p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
+            p.drawText(contents, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
 
 
 class LiquidSwitch(LiquidGlassMixin, QCheckBox):
@@ -1147,14 +1142,14 @@ class LiquidSwitch(LiquidGlassMixin, QCheckBox):
             p.setFont(self.font())
             p.setPen(self._text_color())
             fm = QFontMetricsF(p.font())
-            p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, int(contents.width())))
+            p.drawText(contents, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, int(contents.width())))
         self._paint_focus_rim(p, track, track_h / 2)
 
     def _gl_draw_content(self, p: QPainter) -> None:
         if self.text():
             p.setFont(self.font())
             p.setPen(self._text_color())
-            p.drawText(QRectF(58, 0, max(1.0, self.width() - 58), self.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
+            p.drawText(QRectF(58, 0, max(1.0, self.width() - 58), self.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
 
 
 class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
@@ -1243,7 +1238,7 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
         if self.isTextVisible() and rect.height() >= 16 and horiz:
             p.setFont(self.font())
             p.setPen(self._text_color())
-            p.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), self.text())
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
         self._paint_focus_rim(p, rect, radius)
 
     def _paint_progress_full(self, p: QPainter) -> None:
@@ -1269,7 +1264,7 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
             p.setFont(self.font())
             center_in_fill = frac >= 0.5
             p.setPen(QColor("#ffffff") if center_in_fill and self.maximum() != 0 else self._text_color())
-            p.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), self.text())
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
         self._paint_focus_rim(p, rect, radius)
 
     def _gl_draw_content(self, p: QPainter) -> None:
@@ -1277,7 +1272,7 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
         if self.isTextVisible() and self.orientation() == Qt.Orientation.Horizontal and not can_use_digit_atlas(self.text()):
             p.setFont(self.font())
             p.setPen(self._text_color())
-            p.drawText(QRectF(self.rect()), int(Qt.AlignmentFlag.AlignCenter), self.text())
+            p.drawText(QRectF(self.rect()), Qt.AlignmentFlag.AlignCenter, self.text())
 
 
 class LiquidDial(LiquidGlassMixin, QDial):
@@ -1383,9 +1378,9 @@ class LiquidLabel(LiquidGlassMixin, QLabel):
         else:
             color = self._text_color()
         p.setPen(color)
-        flags = int(self.alignment())
+        flags = self.alignment()
         if self.wordWrap():
-            flags |= int(Qt.TextFlag.TextWordWrap)
+            flags |= Qt.TextFlag.TextWordWrap
         if self.pixmap() is not None and not self.pixmap().isNull():
             pm = self.pixmap()
             x: float = 0.0
@@ -1473,7 +1468,7 @@ class LiquidFloatingBar(LiquidGlassMixin, QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         if not self.accessibleName():
             self.setAccessibleName(self.objectName() or "Floating bar")
-        from PyQt6.QtWidgets import QHBoxLayout
+        from ._qt import QHBoxLayout
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 6, 10, 6)
@@ -1763,7 +1758,7 @@ class LiquidToolTip(LiquidGlassMixin, QWidget):
         self._init_liquid()
         self.setAutoFillBackground(False)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        from PyQt6.QtWidgets import QHBoxLayout
+        from ._qt import QHBoxLayout
 
         self._label = QLabel("", self)
         layout = QHBoxLayout(self)
@@ -1853,7 +1848,7 @@ class GlassOverlay(QOpenGLWidget):
                     pass
             else:
                 try:
-                    w._gl_assisted = False  # type: ignore[attr-defined]
+                    w._gl_assisted = False
                 except (RuntimeError, AttributeError):
                     pass
         self.hide()
@@ -2139,7 +2134,7 @@ class GlassHost(QObject):
     def register(self, widget: QWidget) -> None:
         if widget not in self._widgets:
             self._widgets.append(widget)
-        widget._glass_host = self  # type: ignore[attr-defined]
+        widget._glass_host = self
         self.schedule_update()
 
     def unregister(self, widget: QWidget) -> None:
@@ -2150,17 +2145,17 @@ class GlassHost(QObject):
 
     def attach(self, widget: QWidget, *, gl_assisted: bool = False) -> QWidget:
         """Attach a widget (optionally GL-assisted) and return it for chaining."""
-        widget._glass_host = self  # type: ignore[attr-defined]
+        widget._glass_host = self
         self.register(widget)
         if gl_assisted:
-            widget.set_gl_assisted(True)  # type: ignore[attr-defined]
+            widget.set_gl_assisted(True)
             self.overlay.show()
             self.overlay.raise_()
         return widget
 
     def set_assisted(self, widget: QWidget, assisted: bool = True) -> None:
         self.attach(widget)
-        widget.set_gl_assisted(assisted)  # type: ignore[attr-defined]
+        widget.set_gl_assisted(assisted)
         if assisted:
             self.overlay.show()
             self.overlay.raise_()
@@ -2260,7 +2255,7 @@ class GlassHost(QObject):
         self.overlay.hide()
         self.overlay.deleteLater()
         for w in list(self._widgets):
-            w._glass_host = None  # type: ignore[attr-defined]
+            w._glass_host = None
         self._widgets.clear()
 
 

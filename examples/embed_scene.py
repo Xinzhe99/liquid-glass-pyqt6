@@ -9,11 +9,19 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt6.QtCore import QRectF
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QRadialGradient
-from PyQt6.QtWidgets import QApplication, QLabel, QMainWindow, QVBoxLayout, QWidget
-
 from liquid_glass import GlassButton, GlassScene, request_glass_surface_format
+from liquid_glass._qt import (
+    QApplication,
+    QColor,
+    QLabel,
+    QLinearGradient,
+    QMainWindow,
+    QPainter,
+    QRadialGradient,
+    QRectF,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 def paint_page(p: QPainter) -> None:

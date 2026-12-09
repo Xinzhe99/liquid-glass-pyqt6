@@ -10,7 +10,9 @@ from __future__ import annotations
 import inspect
 import unittest
 
-from PyQt6.QtWidgets import (
+import liquid_glass
+from liquid_glass import qt_widgets
+from liquid_glass._qt import (
     QApplication,
     QCheckBox,
     QComboBox,
@@ -28,9 +30,6 @@ from PyQt6.QtWidgets import (
     QToolButton,
     QTreeWidget,
 )
-
-import liquid_glass
-from liquid_glass import qt_widgets
 
 
 class ExportContractTest(unittest.TestCase):
@@ -112,7 +111,7 @@ class ControlContractTest(unittest.TestCase):
         self.assertIsNone(params[1].default, "wake's control parameter must default to None (wake all)")
 
     def test_glass_control_geometry_contract(self) -> None:
-        from PyQt6.QtCore import QRectF
+        from liquid_glass._qt import QRectF
 
         c = liquid_glass.GlassButton(QRectF(10, 10, 100, 40), "x")
         self.assertEqual(c.hit_rect(), c.rect, "hit area must equal the host rect")

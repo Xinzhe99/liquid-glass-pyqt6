@@ -5,10 +5,8 @@ camelCase Qt signals, and ``on_<signal>`` callbacks.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFontMetricsF, QKeyEvent, QPainter
-
 from . import painter as P
+from ._qt import QColor, QFontMetricsF, QKeyEvent, QPainter, QPointF, QRectF, Qt, Signal
 from .controls import ACCENT
 from .digit_atlas import can_use_digit_atlas, pack_digits
 from .fields import GlassSpinBox
@@ -41,7 +39,7 @@ class GlassDoubleSpinBox(GlassSpinBox):
     becoming part of the text.
     """
 
-    valueChanged = pyqtSignal(float)
+    valueChanged = Signal(float)
 
     def __init__(
         self,
@@ -125,7 +123,7 @@ class GlassRangeSlider(GlassControl):
     ``step_value`` (or a hundredth of the range when ``step`` is 0).
     """
 
-    rangeChanged = pyqtSignal(float, float)
+    rangeChanged = Signal(float, float)
 
     def __init__(
         self,

@@ -5,18 +5,15 @@ from __future__ import annotations
 import sys
 import unittest
 
-from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtGui import QMouseEvent
-from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
-
 from liquid_glass import LiquidFramelessWindow, LiquidTitleBar, enable_native_backdrop
+from liquid_glass._qt import QApplication, QLabel, QMouseEvent, QPoint, QPushButton, Qt, QWidget
 
 
 def mouse_event(kind, pos: QPoint, buttons=Qt.MouseButton.NoButton):
     return QMouseEvent(kind, QPointF(pos), QPointF(pos), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier)
 
 
-from PyQt6.QtCore import QPointF
+from liquid_glass._qt import QPointF
 
 
 class FramelessTest(unittest.TestCase):

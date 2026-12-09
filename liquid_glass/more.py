@@ -9,10 +9,8 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter
-
 from . import painter as P
+from ._qt import QColor, QFont, QFontMetricsF, QPainter, QPointF, QRectF, Qt, Signal
 from .digit_atlas import can_use_digit_atlas
 from .layer import Ctx, GlassControl, rgba_tuple
 from .physics import (
@@ -43,7 +41,7 @@ class GlassRadioButton(GlassControl):
     clear the other buttons yourself.
     """
 
-    toggled = pyqtSignal(bool)
+    toggled = Signal(bool)
 
     BOX = 100.0
     MARGIN = (40.0, 40.0, 40.0, 120.0)
@@ -150,7 +148,7 @@ class GlassRadioButton(GlassControl):
 class GlassProgressBar(GlassControl):
     """A thin pill track with an accent fill and a glass cap riding the fill's leading edge."""
 
-    valueChanged = pyqtSignal(float)
+    valueChanged = Signal(float)
 
     TRACK = 32.0
     REST = (60.0, 44.0)

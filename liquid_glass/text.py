@@ -6,9 +6,7 @@ the whole field; the text and the caret are drawn in the front layer.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFontMetricsF, QKeyEvent, QPainter
-
+from ._qt import QColor, QFontMetricsF, QKeyEvent, QPainter, QPointF, QRectF, Qt
 from .controls import GlassInput
 from .layer import Ctx, GlassControl
 from .physics import clamp
@@ -210,7 +208,7 @@ class GlassTextEdit(GlassInput):
 
     # -- input ---------------------------------------------------------------------------
     def _control_key(self, key: int) -> bool:
-        from PyQt6.QtWidgets import QApplication
+        from ._qt import QApplication
 
         if key == Qt.Key.Key_A:
             return True
@@ -322,7 +320,7 @@ class GlassTextEdit(GlassInput):
             p.setPen(QColor(t.text_muted))
             p.drawText(
                 area,
-                int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
                 self.placeholder,
             )
         else:

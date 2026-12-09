@@ -3,9 +3,8 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
-
 import liquid_glass as lg
+from liquid_glass._qt import QApplication, QMainWindow, QVBoxLayout, QWidget
 from liquid_glass.qt_widgets import _COMPOSED_WIDGET_CACHE
 
 

@@ -28,27 +28,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import (
+import liquid_glass as lg
+from liquid_glass import gallery
+from liquid_glass._qt import (
     QAction,
+    QApplication,
     QColor,
     QFont,
+    QHBoxLayout,
     QImage,
     QLinearGradient,
+    QMainWindow,
     QPainter,
     QPixmap,
+    QPointF,
     QRadialGradient,
-)
-from PyQt6.QtWidgets import (
-    QApplication,
-    QHBoxLayout,
-    QMainWindow,
+    QRectF,
+    Qt,
     QVBoxLayout,
     QWidget,
 )
-
-import liquid_glass as lg
-from liquid_glass import gallery
 from liquid_glass.controls import GlassButton, GlassDialog
 from liquid_glass.layer import Ctx
 from liquid_glass.runtime import Page

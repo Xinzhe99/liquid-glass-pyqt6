@@ -3,9 +3,8 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtWidgets import QApplication
-
 from liquid_glass._accel import accel_loaded, step_springs_batch, union_dirty_rects
+from liquid_glass._qt import QApplication
 from liquid_glass.physics import S, step_spring
 
 

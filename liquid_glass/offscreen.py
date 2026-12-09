@@ -6,17 +6,17 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QSize
-from PyQt6.QtGui import (
+from . import gl as G
+from ._qt import (
     QGuiApplication,
     QImage,
     QOffscreenSurface,
     QOpenGLContext,
+    QOpenGLFramebufferObject,
+    QOpenGLFramebufferObjectFormat,
+    QSize,
     QSurfaceFormat,
 )
-from PyQt6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat
-
-from . import gl as G
 from .runtime import GlassRuntime, Page
 
 _logger = logging.getLogger(__name__)

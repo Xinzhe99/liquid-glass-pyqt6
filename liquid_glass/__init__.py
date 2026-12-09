@@ -4,7 +4,7 @@ Ported from bilalgursen/liquid-glass (MIT) by Xinzhe.
 
 Typical use::
 
-    from PyQt6.QtWidgets import QApplication
+    from ._qt import QApplication
     from liquid_glass import GlassScene, GlassButton, request_glass_surface_format
 
     app = QApplication([])

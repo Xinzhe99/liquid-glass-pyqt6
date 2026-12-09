@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtGui import QPalette
-from PyQt6.QtWidgets import QApplication, QWidget
-
+from liquid_glass._qt import QApplication, QPalette, QWidget
 from liquid_glass.style import GlassStyle, apply_glass, glass_palette, glass_qss
 from liquid_glass.tokens import GLASS_TOKENS
 

@@ -5,11 +5,20 @@ import weakref
 from collections.abc import Callable
 from functools import partial
 
-from PyQt6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
-from PyQt6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QSurfaceFormat
-from PyQt6.QtOpenGLWidgets import QOpenGLWidget
-
 from . import gl as G
+from ._qt import (
+    QColor,
+    QElapsedTimer,
+    QKeyEvent,
+    QMouseEvent,
+    QOpenGLWidget,
+    QPainter,
+    QPointF,
+    QRectF,
+    QSurfaceFormat,
+    Qt,
+    QTimer,
+)
 from .layer import Ctx, GlassControl
 from .physics import is_reduced_motion
 from .runtime import GlassRuntime, Page, check_gl_capability, get_active_backend

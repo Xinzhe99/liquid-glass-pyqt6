@@ -402,7 +402,7 @@ def _shader_cache_dir() -> str | None:
         except OSError:
             return None
     try:
-        from PyQt6.QtCore import QStandardPaths
+        from ._qt import QStandardPaths
 
         base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
     except (ImportError, RuntimeError, AttributeError):

@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import sys
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QAction
-from PyQt6.QtWidgets import (
+from liquid_glass import LiquidListWidget, LiquidMenu, LiquidTableWidget, LiquidTreeWidget
+from liquid_glass._qt import (
+    QAction,
     QApplication,
     QCalendarWidget,
     QCheckBox,
@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QSlider,
     QSpinBox,
     QStatusBar,
+    Qt,
     QTableWidgetItem,
     QTabWidget,
     QToolBar,
@@ -42,8 +43,6 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
-from liquid_glass import LiquidListWidget, LiquidMenu, LiquidTableWidget, LiquidTreeWidget
 from liquid_glass.style import apply_glass
 
 

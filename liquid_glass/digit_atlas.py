@@ -13,9 +13,8 @@ from __future__ import annotations
 
 import ctypes
 
-from PyQt6.QtGui import QColor, QFont, QImage, QPainter
-
 from . import gl as G
+from ._qt import QColor, QFont, QImage, QPainter
 from .painter import font as _painter_font
 
 GLYPHS = "0123456789.%-+:/"

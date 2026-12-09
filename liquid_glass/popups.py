@@ -8,10 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
-
 from . import painter as P
+from ._qt import QColor, QKeyEvent, QPainter, QPen, QPointF, QRectF, Qt, Signal
 from .layer import Ctx, GlassControl
 from .physics import LensState, S, clamp, lerp, saturate, smooth, step_spring
 from .tokens import GlassTokens
@@ -24,8 +22,8 @@ def _tokens(ctx: Ctx) -> GlassTokens:
 class GlassPopup(GlassControl):
     """A trigger of glass that grows into a panel."""
 
-    opened = pyqtSignal()
-    closed = pyqtSignal()
+    opened = Signal()
+    closed = Signal()
 
     def __init__(
         self,
@@ -204,7 +202,7 @@ class GlassPopup(GlassControl):
         p.setFont(f)
         p.setPen(QColor(t.text))
         text = self.label or (self.items[self.index] if self.items else "")
-        p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), text)
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
         if k <= 0.02:
             super().paint_front(p, box, ctx)
             return
@@ -310,7 +308,7 @@ class GlassPopup(GlassControl):
 class GlassSelect(GlassPopup):
     """A select: the list and its button are one body of glass."""
 
-    currentIndexChanged = pyqtSignal(int)
+    currentIndexChanged = Signal(int)
 
     def __init__(self, rect: QRectF, items: list[str], *, index: int = 0, on_current_index_changed=None) -> None:
         super().__init__(rect, items=items, index=index, panel_width=max(rect.width(), 190))
@@ -330,7 +328,7 @@ class GlassSelect(GlassPopup):
 class GlassDropdownMenu(GlassPopup):
     """A button's glass swelling out into a menu of actions."""
 
-    triggered = pyqtSignal(str)
+    triggered = Signal(str)
 
     def __init__(self, rect: QRectF, items: list[str], *, label: str = "Actions", on_triggered=None) -> None:
         super().__init__(rect, items=items, index=-1, label=label, panel_width=max(rect.width(), 180))
@@ -352,7 +350,7 @@ class MenuEntry:
 class GlassMenu(GlassPopup):
     """A menu the button grows into, on any side, with shortcuts."""
 
-    triggered = pyqtSignal(str)
+    triggered = Signal(str)
 
     def __init__(self, rect: QRectF, entries: list[MenuEntry], *, label: str = "Menu", side: str = "down", on_triggered=None) -> None:
         super().__init__(rect, items=[e.label for e in entries], label=label, panel_width=max(rect.width(), 200), side=side)
@@ -379,7 +377,7 @@ class GlassMenu(GlassPopup):
 class GlassMenuBar(GlassControl):
     """A window's menu bar as one body of glass: titles open glass panels of entries."""
 
-    triggered = pyqtSignal(int, str)
+    triggered = Signal(int, str)
 
     def __init__(self, rect: QRectF, menus: list[tuple[str, list[MenuEntry]]], *, on_triggered=None, item_height: float = 30.0) -> None:
         super().__init__(rect, radius=None, pull=False)

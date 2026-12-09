@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QFrame, QHeaderView, QTableWidgetItem, QWidget
-
 from liquid_glass import (
     LiquidDialog,
     LiquidHeaderView,
@@ -22,6 +19,7 @@ from liquid_glass import (
     install_liquid_glass,
     set_reduced_motion,
 )
+from liquid_glass._qt import QApplication, QFrame, QHeaderView, Qt, QTableWidgetItem, QWidget
 from liquid_glass.data_views import install_overlay_scrollbars
 
 
@@ -60,7 +58,7 @@ class DataViewsTest(unittest.TestCase):
         self._check_polished(tree)
         self.assertIsInstance(tree.header(), LiquidHeaderView)
 
-        from PyQt6.QtGui import QStandardItemModel
+        from liquid_glass._qt import QStandardItemModel
 
         table_view = LiquidTableView()
         table_view.setModel(QStandardItemModel(2, 2))
@@ -94,7 +92,7 @@ class DataViewsTest(unittest.TestCase):
         lst.show()
         delegate = lst.itemDelegate()
         self.assertIsInstance(delegate, LiquidItemDelegate)
-        from PyQt6.QtWidgets import QStyleOptionViewItem
+        from liquid_glass._qt import QStyleOptionViewItem
 
         opt = QStyleOptionViewItem()
 

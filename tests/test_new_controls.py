@@ -3,10 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtWidgets import QApplication
-
+from liquid_glass._qt import QApplication, QKeyEvent, QRectF, Qt
 from liquid_glass.prompts import GlassMessageBox, GlassProgressDialog
 from liquid_glass.ranges import GlassDoubleSpinBox, GlassRangeSlider
 from liquid_glass.tables import GlassTable

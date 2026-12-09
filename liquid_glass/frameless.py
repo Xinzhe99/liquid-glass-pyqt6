@@ -14,10 +14,7 @@ import ctypes
 import sys
 import weakref
 
-from PyQt6.QtCore import QPoint, QRect, Qt
-from PyQt6.QtGui import QMouseEvent
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
-
+from ._qt import QHBoxLayout, QLabel, QMouseEvent, QPoint, QPushButton, QRect, Qt, QWidget
 from .qt_widgets import LiquidMainWindow
 from .tokens import resolve_theme_name, unwatch_system_theme, watch_system_theme
 
@@ -117,7 +114,7 @@ def enable_native_backdrop(window: QWidget, effect: str = "mica", dark: bool = T
         if sys.platform == "darwin":
             return _enable_mac_backdrop(window)
         if sys.platform.startswith("linux"):
-            from PyQt6.QtGui import QGuiApplication
+            from ._qt import QGuiApplication
 
             qpa = ""
             gui_app = QGuiApplication.instance()
@@ -316,7 +313,7 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
 
         self._central = QWidget(self)
-        from PyQt6.QtWidgets import QVBoxLayout
+        from ._qt import QVBoxLayout
 
         central_layout = QVBoxLayout(self._central)
         central_layout.setContentsMargins(0, 0, 0, 0)

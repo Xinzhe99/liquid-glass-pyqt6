@@ -20,7 +20,8 @@ Two upgrade levels:
 """
 from __future__ import annotations
 
-from PyQt6.QtWidgets import (
+from . import qt_widgets as _qw
+from ._qt import (
     QApplication,
     QCheckBox,
     QComboBox,
@@ -55,8 +56,6 @@ from PyQt6.QtWidgets import (
     QTreeWidget,
     QWidget,
 )
-
-from . import qt_widgets as _qw
 from .painter import FONT_FALLBACKS
 from .painter import font_fallbacks as _platform_font_fallbacks
 from .qt_widgets import GlassHost, LiquidFloatingBar, LiquidGlassMixin, LiquidPanel

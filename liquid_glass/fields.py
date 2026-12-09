@@ -5,10 +5,8 @@ camelCase Qt signals, and ``on_<signal>`` callbacks.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFontMetricsF, QKeyEvent, QPainter, QPen
-
 from . import painter as P
+from ._qt import QColor, QFontMetricsF, QKeyEvent, QPainter, QPen, QPointF, QRectF, Qt, Signal
 from .controls import GlassInput
 from .layer import Ctx, GlassControl, rgba_tuple
 from .physics import LensState, saturate
@@ -27,7 +25,7 @@ class GlassSpinBox(GlassInput):
     ``prefix``/``suffix`` decorate the number without becoming part of the text.
     """
 
-    valueChanged = pyqtSignal(int)
+    valueChanged = Signal(int)
 
     # Stored as ints at runtime, but declared float so GlassDoubleSpinBox (the
     # float subclass) can legitimately hold float values in the same slots.
@@ -170,18 +168,18 @@ class GlassSpinBox(GlassInput):
         x = area.x()
         if self.prefix:
             p.setPen(QColor(t.text_muted))
-            p.drawText(QRectF(x, area.y(), fm.horizontalAdvance(self.prefix), area.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.prefix)
+            p.drawText(QRectF(x, area.y(), fm.horizontalAdvance(self.prefix), area.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.prefix)
             x += fm.horizontalAdvance(self.prefix)
         if self.text:
             p.setPen(QColor(t.text))
-            p.drawText(QRectF(x, area.y(), max(0.0, area.right() - x), area.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text)
+            p.drawText(QRectF(x, area.y(), max(0.0, area.right() - x), area.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text)
         elif self.placeholder:
             p.setPen(QColor(t.text_muted))
-            p.drawText(area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.placeholder)
+            p.drawText(area, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.placeholder)
         if self.suffix:
             sx = x + fm.horizontalAdvance(self.text)
             p.setPen(QColor(t.text_muted))
-            p.drawText(QRectF(sx, area.y(), max(0.0, area.right() - sx), area.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.suffix)
+            p.drawText(QRectF(sx, area.y(), max(0.0, area.right() - sx), area.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.suffix)
         if self.focused and self.caret_on:
             cx = area.x() + fm.horizontalAdvance(self.prefix + self.text[: self.caret])
             p.setPen(QColor(t.accent))
@@ -204,7 +202,7 @@ class GlassScrollBar(GlassControl):
     horizontal bar. Drag the thumb, click the track, wheel, or use the arrow keys.
     """
 
-    valueChanged = pyqtSignal(int)
+    valueChanged = Signal(int)
 
     def __init__(
         self,

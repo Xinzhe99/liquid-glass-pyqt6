@@ -14,9 +14,8 @@ into slots. Rules (per SPEC_PHASE2 M3):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
-from PyQt6.QtGui import QImage
+from ._qt import QImage, qimage_ptr
 
 MAX_ATLAS_SIZE = 2048
 PAD = 1
@@ -127,7 +126,7 @@ class TextureAtlas:
 def tight_rgba_bytes(img: QImage) -> bytes:
     """Tightly-packed RGBA bytes (rows without padding) for an RGBA8888 image.
 
-    Uses a single C-level copy from the QImage buffer (via constBits pointer) --
+    Uses a single C-level copy from the QImage buffer (via its raw pixel pointer) --
     per-pixel QColor loops are orders of magnitude slower, especially under
     tracemalloc.
     """
@@ -137,8 +136,8 @@ def tight_rgba_bytes(img: QImage) -> bytes:
         img = img.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
     w, h = img.width(), img.height()
     bpl = img.bytesPerLine()
-    _bits: Any = img.constBits()
-    raw = ctypes.string_at(int(_bits) if _bits is not None else 0, img.sizeInBytes())
+    ptr, _keep = qimage_ptr(img)
+    raw = ctypes.string_at(ptr.value or 0, img.sizeInBytes())
     if bpl == w * 4:
         return raw
     out = bytearray(w * h * 4)

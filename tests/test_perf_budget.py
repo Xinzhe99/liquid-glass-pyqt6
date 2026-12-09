@@ -8,10 +8,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import QApplication
-
+from liquid_glass._qt import QApplication, QColor, QPainter, QPointF, QRectF
 from liquid_glass.layer import Ctx
 from liquid_glass.runtime import Page
 from liquid_glass.tokens import GLASS_TOKENS
@@ -141,8 +138,7 @@ class RuntimeBudgetTest(unittest.TestCase):
     def test_scene_dispose_releases_gl_objects(self) -> None:
         # Regression: PyQt6 makeCurrent() returns None, so _dispose_runtime used
         # to return early without ever disposing.
-        from PyQt6.QtCore import QRectF
-
+        from liquid_glass._qt import QRectF
         from liquid_glass.controls import GlassButton
         from liquid_glass.scene import GlassScene
 
@@ -167,8 +163,7 @@ class RuntimeBudgetTest(unittest.TestCase):
             p.fillRect(p.viewport(), QColor("#202030"))
 
         ctx = Ctx(tokens=GLASS_TOKENS["dark"], theme="dark", surface=QColor("#202030"), pointer=QPointF(-1, -1), pointer_active=False)
-        from PyQt6.QtCore import QRectF
-
+        from liquid_glass._qt import QRectF
         from liquid_glass.controls import GlassButton
 
         page = Page(width=360, height=240, dpr=1.0, theme="dark", surface=QColor("#202030"), paint=paint)

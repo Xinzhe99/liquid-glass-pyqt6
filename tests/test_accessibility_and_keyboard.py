@@ -5,10 +5,6 @@ from __future__ import annotations
 import os
 import unittest
 
-from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QKeyEvent
-from PyQt6.QtWidgets import QApplication
-
 from liquid_glass import (
     GlassButton,
     GlassScene,
@@ -21,6 +17,7 @@ from liquid_glass import (
     is_reduced_motion,
     set_reduced_motion,
 )
+from liquid_glass._qt import QApplication, QColor, QKeyEvent, QRectF, Qt
 from liquid_glass.physics import S, step_spring
 from liquid_glass.popups import GlassSelect
 

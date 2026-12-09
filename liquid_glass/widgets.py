@@ -6,10 +6,8 @@ alongside ``GlassCard``.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter
-
 from . import painter as P
+from ._qt import QColor, QPainter, QRectF, Qt
 from .layer import Ctx, GlassControl, SurfaceSpec
 from .physics import GlassOptics
 from .qt_widgets import *

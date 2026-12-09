@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtGui import QColor, QImage
-from PyQt6.QtWidgets import QApplication
-
+from liquid_glass._qt import QApplication, QColor, QImage
 from liquid_glass.atlas import TextureAtlas, is_monochrome_image
 
 
@@ -63,7 +61,7 @@ class AtlasPackerTest(unittest.TestCase):
         self.assertAlmostEqual(rgb[0], 200 / 255, places=2)
         color = QImage(8, 8, QImage.Format.Format_RGBA8888_Premultiplied)
         color.fill(QColor(10, 20, 30, 255))
-        from PyQt6.QtGui import QPainter
+        from liquid_glass._qt import QPainter
 
         p = QPainter(color)
         p.fillRect(0, 0, 4, 8, QColor(200, 100, 50, 255))

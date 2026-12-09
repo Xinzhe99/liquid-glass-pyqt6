@@ -9,9 +9,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QColor, QGuiApplication, QPainter
-
+from liquid_glass._qt import QColor, QGuiApplication, QPainter, QPointF, QRectF
 from liquid_glass.controls import GlassButton
 from liquid_glass.layer import Ctx
 from liquid_glass.offscreen import render_offscreen

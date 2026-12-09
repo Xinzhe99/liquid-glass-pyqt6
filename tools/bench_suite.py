@@ -29,12 +29,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QImage, QPainter
-from PyQt6.QtWidgets import QApplication, QGridLayout, QMainWindow, QWidget
-
 import liquid_glass as lg
 from liquid_glass import gallery
+from liquid_glass._qt import (
+    QApplication,
+    QColor,
+    QGridLayout,
+    QImage,
+    QMainWindow,
+    QPainter,
+    QPointF,
+    QRectF,
+    Qt,
+    QWidget,
+)
 from liquid_glass.controls import GlassDialog
 from liquid_glass.extras import GlassToaster
 from liquid_glass.popups import GlassSelect
@@ -145,7 +153,7 @@ def _gradient_image(w: int, h: int) -> QImage:
     img = QImage(w, h, QImage.Format.Format_RGBA8888_Premultiplied)
     img.fill(QColor("#1d2c3a"))
     p = QPainter(img)
-    from PyQt6.QtGui import QLinearGradient, QRadialGradient
+    from liquid_glass._qt import QLinearGradient, QRadialGradient
 
     g = QLinearGradient(0, 0, w, h)
     g.setColorAt(0.0, QColor("#2a4a63"))

@@ -9,10 +9,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter
-
 from . import painter as P
+from ._qt import QColor, QKeyEvent, QPainter, QPointF, QRectF, Qt, Signal
 from .controls import GlassDialog
 from .layer import Ctx
 from .physics import clamp, smooth
@@ -116,7 +114,7 @@ class GlassProgressDialog(GlassDialog):
     Options: ``title``, ``message``, ``value``, ``cancel_label`` and ``on_canceled``.
     """
 
-    canceled = pyqtSignal()
+    canceled = Signal()
 
     def __init__(
         self,

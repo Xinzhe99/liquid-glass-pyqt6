@@ -5,10 +5,8 @@ layer (so the glass bends it) and the labels are drawn crisply in the front laye
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter
-
 from . import painter as P
+from ._qt import QColor, QKeyEvent, QPainter, QPointF, QRectF, Qt, Signal
 from .layer import Ctx, GlassControl
 from .tokens import GlassTokens
 
@@ -28,8 +26,8 @@ class GlassListWidget(GlassControl):
     selection. Wheel and keys move through the rows, clipped to the pane.
     """
 
-    currentChanged = pyqtSignal(int)
-    itemClicked = pyqtSignal(int)
+    currentChanged = Signal(int)
+    itemClicked = Signal(int)
 
     def __init__(
         self,

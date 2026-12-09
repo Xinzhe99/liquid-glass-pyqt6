@@ -6,16 +6,13 @@ from __future__ import annotations
 
 import sys
 
-from PyQt6.QtCore import QRectF
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import QApplication
-
 from liquid_glass import (
     GlassButton,
     GlassScene,
     GlassSwitch,
     request_glass_surface_format,
 )
+from liquid_glass._qt import QApplication, QColor, QPainter, QRectF
 
 
 def paint_page(p: QPainter) -> None:

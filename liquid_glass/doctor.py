@@ -26,7 +26,7 @@ def _probe_opengl() -> dict[str, object]:
         "gl_error": None,
     }
     try:
-        from PyQt6.QtGui import (
+        from ._qt import (
             QGuiApplication,
             QOffscreenSurface,
             QOpenGLContext,
@@ -98,11 +98,18 @@ def diagnostics() -> dict[str, object]:
 
     qt_version: str | None = None
     pyqt_version: str | None = None
+    qt_api = "unknown"
     try:
-        from PyQt6.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
+        from ._qt import QT_API, QtCore
 
-        qt_version = QT_VERSION_STR
-        pyqt_version = PYQT_VERSION_STR
+        qt_api = QT_API
+        qt_version = getattr(QtCore, "QT_VERSION_STR", None) or getattr(QtCore, "__version__", None)
+        if QT_API == "pyside6":
+            import PySide6
+
+            pyqt_version = PySide6.__version__
+        else:
+            pyqt_version = getattr(QtCore, "PYQT_VERSION_STR", None)
     except (ImportError, AttributeError):
         pass
 
@@ -142,6 +149,7 @@ def diagnostics() -> dict[str, object]:
         "qt_version": qt_version,
         "pyqt6_version": pyqt_version,
         "qt_qpa_platform": os.environ.get("QT_QPA_PLATFORM") or "native",
+        "qt_api": qt_api,
         "backend_mode": mode,
         "active_backend": active,
         "render_quality": RenderQuality.BALANCED.value,
@@ -166,6 +174,7 @@ def format_diagnostics(info: dict[str, object] | None = None) -> str:
         "qt_version",
         "pyqt6_version",
         "qt_qpa_platform",
+        "qt_api",
         "backend_mode",
         "active_backend",
         "gl_ok",
@@ -193,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     """Console entry point (``liquid-glass-doctor`` / ``python -m liquid_glass.doctor``)."""
     _ = argv
     try:
-        from PyQt6.QtWidgets import QApplication
+        from ._qt import QApplication
 
         if QApplication.instance() is None:
             _app = QApplication([])

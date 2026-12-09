@@ -11,17 +11,18 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import (
+from ._qt import (
+    QApplication,
     QColor,
     QFont,
     QGuiApplication,
     QLinearGradient,
     QPainter,
+    QPointF,
     QRadialGradient,
+    QRectF,
+    Qt,
 )
-from PyQt6.QtWidgets import QApplication
-
 from .controls import (
     GlassBadge,
     GlassButton,
@@ -422,7 +423,7 @@ def main(argv: list[str]) -> int:
         demo.goto(argv[argv.index("--page") + 1])
     demo.show()
     if "--grab" in argv:
-        from PyQt6.QtCore import QTimer
+        from ._qt import QTimer
 
         i = argv.index("--grab")
         path = argv[i + 1] if i + 1 < len(argv) else "window.png"

@@ -6,10 +6,8 @@ body, clipped to the pane.
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
-
 from . import painter as P
+from ._qt import QColor, QKeyEvent, QPainter, QPen, QPointF, QRectF, Qt, Signal
 from .layer import Ctx, GlassControl
 from .tokens import GlassTokens
 
@@ -35,8 +33,8 @@ class GlassTable(GlassControl):
     ``currentChanged(int)`` and ``cellClicked(int, int)`` signals.
     """
 
-    currentChanged = pyqtSignal(int)
-    cellClicked = pyqtSignal(int, int)
+    currentChanged = Signal(int)
+    cellClicked = Signal(int, int)
 
     def __init__(
         self,
@@ -251,7 +249,7 @@ class GlassTable(GlassControl):
         columns = self._columns(box.width())
         header = QRectF(box.x(), box.y(), box.width(), self._header_height())
         body = self._body_local(box)
-        align = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         p.save()
         p.setClipRect(box)
         p.setFont(P.font(self.font_size, P.QFont.Weight.DemiBold))

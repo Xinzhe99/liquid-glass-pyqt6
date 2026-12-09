@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QWidget
-
 from liquid_glass import (
     GLASS_TOKENS,
     GlassScene,
@@ -17,6 +14,7 @@ from liquid_glass import (
     resolve_theme_name,
     set_font_families,
 )
+from liquid_glass._qt import QApplication, Qt, QWidget
 from liquid_glass.painter import font as painter_font
 from liquid_glass.tokens import theme_version, unwatch_system_theme, watch_system_theme
 

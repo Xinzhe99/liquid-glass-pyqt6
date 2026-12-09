@@ -4,10 +4,8 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFontMetricsF, QKeyEvent, QPainter
-
 from . import painter as P
+from ._qt import QColor, QFontMetricsF, QKeyEvent, QPainter, QPointF, QRectF, Qt, Signal
 from .digit_atlas import can_use_digit_atlas
 from .layer import Ctx, GlassControl, SurfaceSpec, rgba_tuple
 from .physics import (
@@ -36,7 +34,7 @@ def _tokens(ctx: Ctx) -> GlassTokens:
 class GlassButton(GlassControl):
     """A pill of glass that swells under the pointer and presses in with a spring."""
 
-    clicked = pyqtSignal()
+    clicked = Signal()
 
     def __init__(
         self,
@@ -92,7 +90,7 @@ class GlassButton(GlassControl):
 class GlassSwitch(GlassControl):
     """A track with a frosted knob that swells into a clear lens as it crosses (kit proportions)."""
 
-    toggled = pyqtSignal(bool)
+    toggled = Signal(bool)
 
     TRACK = (137.0, 60.0)
     KNOB = (81.0, 51.0)
@@ -243,7 +241,7 @@ class GlassSwitch(GlassControl):
 class GlassCheckbox(GlassControl):
     """A recessed box under a cap of clear glass; the check draws itself in as the fill arrives."""
 
-    toggled = pyqtSignal(bool)
+    toggled = Signal(bool)
 
     BOX = 100.0
     MARGIN = (40.0, 40.0, 40.0, 120.0)
@@ -316,7 +314,7 @@ class GlassCheckbox(GlassControl):
 class GlassSlider(GlassControl):
     """The hero slider: a white pill that opens into a wide clear lens while held."""
 
-    valueChanged = pyqtSignal(float)
+    valueChanged = Signal(float)
 
     TRACK = 32.0
     LENS = (245.0, 120.0)
@@ -504,7 +502,7 @@ class GlassSlider(GlassControl):
 class GlassTabs(GlassControl):
     """A segmented control whose selection travels as a lens that magnifies what it passes."""
 
-    currentChanged = pyqtSignal(int)
+    currentChanged = Signal(int)
 
     def __init__(self, rect: QRectF, options: list[str], *, index: int = 0, on_current_changed=None, radius: float | None = None) -> None:
         super().__init__(rect, radius=radius, cursor_light=True, pull=False)
@@ -677,7 +675,7 @@ class GlassBadge(GlassControl):
 class GlassSlideToConfirm(GlassControl):
     """A track: drag the glass thumb to the end to run one deliberate action."""
 
-    confirmedChanged = pyqtSignal(bool)
+    confirmedChanged = Signal(bool)
 
     PAD = 6.0
     THUMB = 94.0
@@ -808,8 +806,8 @@ class GlassButtonGroup(GlassControl):
     pill, clicks and drags move it, and ``currentChanged`` reports it.
     """
 
-    itemClicked = pyqtSignal(int)
-    currentChanged = pyqtSignal(int)
+    itemClicked = Signal(int)
+    currentChanged = Signal(int)
 
     def __init__(self, rect: QRectF, labels: list[str], *, on_item_clicked=None, on_current_changed=None, font_size: float = 13.0, index: int = -1) -> None:
         super().__init__(rect, radius=None, pull=False)
@@ -930,8 +928,8 @@ class GlassButtonGroup(GlassControl):
 class GlassInput(GlassControl):
     """A text field of glass: caret, selection-free editing, clear button, placeholder."""
 
-    textChanged = pyqtSignal(str)
-    returnPressed = pyqtSignal(str)
+    textChanged = Signal(str)
+    returnPressed = Signal(str)
 
     def __init__(
         self,
@@ -955,7 +953,7 @@ class GlassInput(GlassControl):
         self.on_return_pressed = on_return_pressed
         self.caret = len(text)
         self.caret_on = True
-        from PyQt6.QtCore import QTimer
+        from ._qt import QTimer
 
         self._blink = QTimer(self)
         self._blink.setInterval(530)
@@ -1029,7 +1027,7 @@ class GlassInput(GlassControl):
             return True
         if mod & Qt.KeyboardModifier.ControlModifier:
             if key == Qt.Key.Key_V:
-                from PyQt6.QtWidgets import QApplication
+                from ._qt import QApplication
 
                 _board = QApplication.clipboard()
                 clip = _board.text() if _board is not None else ""
@@ -1049,7 +1047,7 @@ class GlassInput(GlassControl):
             self.set_text("", 0)
             return True
         # Caret from the click: the nearest letter boundary of the text before it.
-        from PyQt6.QtGui import QFontMetricsF
+        from ._qt import QFontMetricsF
 
         fm = QFontMetricsF(self._font())
         x0 = self.rect.x() + self.rect.height() * 0.5
@@ -1074,12 +1072,12 @@ class GlassInput(GlassControl):
         shown = "•" * len(self.text) if self.password else self.text
         if not shown:
             p.setPen(QColor(t.text_muted))
-            p.drawText(area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.placeholder)
+            p.drawText(area, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.placeholder)
         else:
             p.setPen(QColor(t.text))
-            p.drawText(area, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), shown)
+            p.drawText(area, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, shown)
         if self.focused and self.caret_on:
-            from PyQt6.QtGui import QFontMetricsF
+            from ._qt import QFontMetricsF
 
             fm = QFontMetricsF(f)
             cx = area.x() + fm.horizontalAdvance(shown[: self.caret])
@@ -1099,8 +1097,8 @@ class GlassInput(GlassControl):
 class GlassDialog(GlassControl):
     """A pane of frosted glass that rises over the page, which dims and waits behind it."""
 
-    accepted = pyqtSignal()
-    rejected = pyqtSignal()
+    accepted = Signal()
+    rejected = Signal()
 
     def __init__(self, page_rect: QRectF, *, title: str = "Open a dialog", message: str = "The page behind it dims and waits.", confirm: str = "OK", cancel: str = "Cancel", dim: float = 0.0) -> None:
         super().__init__(page_rect, radius=0, swell=False, cursor_light=False, focusable=False, pull=False, overlay=True)
@@ -1302,7 +1300,7 @@ class GlassDialog(GlassControl):
 class GlassSearch(GlassInput):
     """A search field that grows down into its results: one body of glass, several layers."""
 
-    resultSelected = pyqtSignal(str)
+    resultSelected = Signal(str)
 
     def __init__(self, rect: QRectF, results: list[str], *, placeholder: str = "Search", max_rows: int = 4) -> None:
         super().__init__(rect, placeholder=placeholder)

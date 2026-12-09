@@ -10,8 +10,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt6.QtGui import QGuiApplication
-
+from liquid_glass._qt import QGuiApplication
 from liquid_glass.gallery import PAGES, THEME, H, W, ctx_of
 from liquid_glass.offscreen import offscreen_runtime
 from liquid_glass.runtime import Page

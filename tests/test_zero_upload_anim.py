@@ -8,10 +8,7 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import QApplication
-
+from liquid_glass._qt import QApplication, QColor, QPainter, QPointF, QRectF
 from liquid_glass.controls import GlassSlider, GlassSwitch
 from liquid_glass.layer import Ctx
 from liquid_glass.more import GlassProgressBar

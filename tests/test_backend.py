@@ -5,10 +5,6 @@ from __future__ import annotations
 import os
 import unittest
 
-from PyQt6.QtCore import QRectF
-from PyQt6.QtGui import QColor, QImage, QPainter
-from PyQt6.QtWidgets import QApplication, QWidget
-
 from liquid_glass import (
     GlassButton,
     GlassScene,
@@ -16,6 +12,7 @@ from liquid_glass import (
     get_active_backend,
     set_backend,
 )
+from liquid_glass._qt import QApplication, QColor, QImage, QPainter, QRectF, QWidget
 from liquid_glass.doctor import diagnostics, format_diagnostics
 from liquid_glass.runtime import check_gl_capability, get_backend_mode, parse_gl_version
 

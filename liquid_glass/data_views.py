@@ -10,34 +10,34 @@ native blocky header. ``polish_data_view`` applies all of it to a view, and
 
 from __future__ import annotations
 
-from PyQt6.QtCore import (
+from ._qt import (
+    QAbstractScrollArea,
+    QColor,
     QEasingCurve,
     QEvent,
-    QModelIndex,
-    QParallelAnimationGroup,
-    QPoint,
-    QPointF,
-    QPropertyAnimation,
-    QRect,
-    QRectF,
-    QSize,
-    Qt,
-    QTimer,
-    QVariantAnimation,
-)
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPolygonF
-from PyQt6.QtWidgets import (
-    QAbstractScrollArea,
     QFrame,
     QGraphicsOpacityEffect,
     QHeaderView,
+    QLinearGradient,
+    QModelIndex,
+    QPainter,
+    QParallelAnimationGroup,
+    QPoint,
+    QPointF,
+    QPolygonF,
+    QPropertyAnimation,
+    QRect,
+    QRectF,
     QScrollBar,
+    QSize,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    Qt,
+    QTimer,
+    QVariantAnimation,
     QWidget,
 )
-
 from .physics import is_reduced_motion
 from .tokens import resolve_theme_name, tokens_for
 
@@ -411,7 +411,7 @@ def install_overlay_scrollbars(scroll_area: QAbstractScrollArea) -> list[LiquidO
         LiquidOverlayScrollBar(scroll_area, Qt.Orientation.Vertical),
         LiquidOverlayScrollBar(scroll_area, Qt.Orientation.Horizontal),
     ]
-    scroll_area._liquid_overlay_bars = bars  # type: ignore[attr-defined]
+    scroll_area._liquid_overlay_bars = bars
     return bars
 
 
@@ -472,7 +472,7 @@ def animate_enter(widget: QWidget, *, slide: bool = False):
             widget.setWindowOpacity(1.0)
         except (RuntimeError, AttributeError):
             pass
-        widget._enter_anim = None  # type: ignore[attr-defined]
+        widget._enter_anim = None
         return None
     fade = QPropertyAnimation(widget, b"windowOpacity", widget)
     fade.setDuration(140)
@@ -496,7 +496,7 @@ def animate_enter(widget: QWidget, *, slide: bool = False):
         for anim_item in animations:
             group.addAnimation(anim_item)
         anim = group
-    widget._enter_anim = anim  # type: ignore[attr-defined]
+    widget._enter_anim = anim
     try:
         widget.setWindowOpacity(0.0)
     except (RuntimeError, AttributeError):

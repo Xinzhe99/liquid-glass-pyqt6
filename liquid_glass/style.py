@@ -7,7 +7,7 @@ gradients only, so no image assets are needed.
 
 Typical use::
 
-    from PyQt6.QtWidgets import QApplication
+    from ._qt import QApplication
     from liquid_glass.style import apply_glass
 
     app = QApplication([])
@@ -18,10 +18,22 @@ from __future__ import annotations
 import weakref
 from typing import ClassVar
 
-from PyQt6.QtCore import QPointF, QRect, QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter, QPalette, QPen, QPolygonF
-from PyQt6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOption, QWidget
-
+from ._qt import (
+    QApplication,
+    QColor,
+    QPainter,
+    QPalette,
+    QPen,
+    QPointF,
+    QPolygonF,
+    QProxyStyle,
+    QRect,
+    QRectF,
+    QStyle,
+    QStyleOption,
+    Qt,
+    QWidget,
+)
 from .painter import FONT_FAMILY, get_font_families, load_fonts
 from .painter import font_fallbacks as _platform_font_fallbacks
 from .tokens import (

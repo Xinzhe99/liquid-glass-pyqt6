@@ -10,9 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QObject, QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
-
+from ._qt import QColor, QKeyEvent, QObject, QPainter, QPen, QPointF, QRectF, Qt
 from .digit_atlas import can_use_digit_atlas, pack_digits
 from .physics import (
     HOVER_X,

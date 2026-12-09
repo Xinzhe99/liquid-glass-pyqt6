@@ -4,10 +4,6 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import QApplication
-
 from liquid_glass import (
     GlassButton,
     LiquidCard,
@@ -17,6 +13,7 @@ from liquid_glass import (
     render_offscreen,
     set_default_corner_style,
 )
+from liquid_glass._qt import QApplication, QColor, QPointF, QRectF
 from liquid_glass.layer import Ctx
 from liquid_glass.painter import squircle_path
 from liquid_glass.physics import GlassOptics, pressed_lens

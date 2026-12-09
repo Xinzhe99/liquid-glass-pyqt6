@@ -4,9 +4,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen
-
+from ._qt import QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen, QPointF, QRectF, Qt
 from .tokens import GlassTokens, bump_theme_version
 
 FONT_FAMILY = "Inter"
@@ -144,7 +142,7 @@ def text(
 ) -> None:
     p.setFont(font(size, weight, family))
     p.setPen(c)
-    p.drawText(rect, int(align), s)
+    p.drawText(rect, align, s)
 
 
 def icon_check(p: QPainter, cx: float, cy: float, box: float, progress: float, c: QColor) -> None:

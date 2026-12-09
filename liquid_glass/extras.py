@@ -3,10 +3,8 @@ from __future__ import annotations
 
 import math
 
-from PyQt6.QtCore import QDate, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
-
 from . import painter as P
+from ._qt import QColor, QDate, QKeyEvent, QPainter, QPen, QPointF, QRectF, Qt, QTimer, Signal
 from .controls import GlassButton
 from .layer import Ctx, GlassControl
 from .physics import S, saturate, step_spring
@@ -20,7 +18,7 @@ def _tokens(ctx: Ctx) -> GlassTokens:
 class GlassActionButton(GlassButton):
     """An async action: pressing melts the arrow into the body, then Deploying… → Deployed ✓."""
 
-    stateChanged = pyqtSignal(str)
+    stateChanged = Signal(str)
 
     def __init__(self, rect: QRectF, label: str = "Deploy", *, running_label: str = "Deploying…", done_label: str = "Deployed", on_state_changed=None) -> None:
         super().__init__(rect, label, tint=QColor("#3291FF"), tint_amount=0.82, text_color=QColor("#ffffff"))
@@ -104,7 +102,7 @@ class GlassActionButton(GlassButton):
 class GlassAccordion(GlassControl):
     """Glass tiles that part to let one open: the open tile carries the lens."""
 
-    itemToggled = pyqtSignal(int, bool)
+    itemToggled = Signal(int, bool)
 
     BASE = 58.0
     OPEN = 150.0
@@ -272,8 +270,8 @@ class GlassAccordion(GlassControl):
 class GlassToaster(GlassControl):
     """A toast of frosted glass: it slides in, waits, and slides out."""
 
-    shown = pyqtSignal(str)
-    dismissed = pyqtSignal(str)
+    shown = Signal(str)
+    dismissed = Signal(str)
 
     def __init__(self, rect: QRectF, *, width: float = 280.0, on_shown=None, on_dismissed=None) -> None:
         super().__init__(QRectF(rect.x(), rect.y(), width, 54), radius=None, cursor_light=True, pull=False, overlay=True)
@@ -378,7 +376,7 @@ class GlassToaster(GlassControl):
 class GlassDateReel(GlassControl):
     """Three wheels of dates turning like drums, under one pane of glass."""
 
-    dateChanged = pyqtSignal(object)
+    dateChanged = Signal(object)
 
     ROW = 34.0
     HEADER = 34.0

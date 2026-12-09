@@ -3,9 +3,8 @@ from __future__ import annotations
 
 import unittest
 
-from PyQt6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
-
 import liquid_glass as lg
+from liquid_glass._qt import QApplication, QMainWindow, QVBoxLayout, QWidget
 
 
 class LiquidWidgetsTest(unittest.TestCase):
@@ -88,8 +87,7 @@ class LiquidWidgetsTest(unittest.TestCase):
             self.assertIn(family, qss, f"font fallback {family!r} missing from glass QSS")
 
     def test_button_paints_transparent_corners(self) -> None:
-        from PyQt6.QtCore import QPoint
-        from PyQt6.QtGui import QColor, QPalette
+        from liquid_glass._qt import QColor, QPalette, QPoint
 
         w, layout = self._window()
         central = w.centralWidget()
@@ -120,7 +118,7 @@ class LiquidWidgetsTest(unittest.TestCase):
             w.close()
 
     def test_upgrade_widget_marks_without_class_swap_by_default(self) -> None:
-        from PyQt6.QtWidgets import QPushButton
+        from liquid_glass._qt import QPushButton
 
         plain = QPushButton("plain")
         plain.setProperty("controlId", "keep_me")

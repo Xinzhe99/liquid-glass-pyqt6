@@ -35,6 +35,7 @@ Repository = "https://github.com/Xinzhe99/liquid-glass-pyqt6"
 Issues = "https://github.com/Xinzhe99/liquid-glass-pyqt6/issues"
 
 [project.optional-dependencies]
+pyside6 = ["PySide6>=6.6"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.5",
