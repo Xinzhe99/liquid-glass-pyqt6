@@ -18,9 +18,11 @@ from ._qt import (
     QRect,
     QRectF,
     QStyle,
+    QStyleFactory,
     QStyleOption,
     Qt,
     QWidget,
+    qt_object_alive,
 )
 from .painter import FONT_FAMILY, get_font_families, load_fonts
 from .painter import font_fallbacks as _platform_font_fallbacks
@@ -481,6 +483,30 @@ def glass_palette(
 
 _STYLE_PROPERTY = "_liquid_glass_style"
 _ARGS_PROPERTY = "_liquid_glass_args"
+_PREV_STYLE_PROPERTY = "_liquid_glass_previous_style"
+_PREV_STYLES: dict[int, str | None] = {}
+
+
+def _style_key(style: QStyle | None) -> str | None:
+    """QStyleFactory key matching ``style``'s class, for restoring it later."""
+    if style is None:
+        return None
+    for key in QStyleFactory.keys():  # noqa: SIM118 (Qt factory, not a dict)
+        probe = QStyleFactory.create(key)
+        if probe is not None and type(probe) is type(style):
+            return str(key)
+    return style.objectName() or None
+
+
+def _live_glass_style(app: QApplication) -> GlassStyle | None:
+    style = app.style()
+    if isinstance(style, GlassStyle) and qt_object_alive(style):
+        return style
+    if isinstance(style, QProxyStyle):
+        base = style.baseStyle()
+        if isinstance(base, GlassStyle) and qt_object_alive(base):
+            return base
+    return None
 
 
 def apply_glass(
@@ -505,11 +531,18 @@ def apply_glass(
     app = QApplication.instance()
     if isinstance(app, QApplication):
         accent_color = _resolve(resolved_theme, accent, tokens)[1]
-        style = app.property(_STYLE_PROPERTY)
-        if isinstance(style, GlassStyle):
-            style.set_theme(resolved_theme, tokens, accent_color)
+        # Never read _STYLE_PROPERTY back: the host may have reset the style,
+        # deleting the stored QObject while its QVariant wrapper lives on.
+        current = _live_glass_style(app)
+        if current is not None:
+            current.set_theme(resolved_theme, tokens, accent_color)
         else:
-            style = GlassStyle(app.style(), resolved_theme, tokens, accent_color)
+            # A host setStyle() call may have deleted the previous GlassStyle;
+            # never dereference the stale wrapper, and remember what to restore.
+            base = current.baseStyle() if isinstance(current, QProxyStyle) else current
+            _PREV_STYLES[id(app)] = _style_key(base)
+            app.setProperty(_PREV_STYLE_PROPERTY, _PREV_STYLES[id(app)])
+            style = GlassStyle(current, resolved_theme, tokens, accent_color)
             app.setProperty(_STYLE_PROPERTY, style)
             app.setStyle(style)
     if target.palette() != palette:
@@ -542,3 +575,24 @@ def apply_glass(
         watch_system_theme(target, _on_system_theme)
     else:
         unwatch_system_theme(target)
+
+
+def remove_glass(target: QApplication | QWidget) -> None:
+    """Undo :func:`apply_glass`: put back the application style that was active
+    before it and clear the glass palette/stylesheet. Safe to call twice."""
+    app = QApplication.instance()
+    if isinstance(app, QApplication):
+        if id(app) in _PREV_STYLES:
+            key = _PREV_STYLES.pop(id(app))
+            previous = QStyleFactory.create(key) if isinstance(key, str) else None
+            app.setStyle(previous if previous is not None else QStyleFactory.create("Fusion"))
+        app.setProperty(_STYLE_PROPERTY, None)
+        app.setProperty(_PREV_STYLE_PROPERTY, None)
+    target.setProperty(_ARGS_PROPERTY, None)
+    target.setStyleSheet("")
+    if isinstance(target, QApplication):
+        target.setPalette(target.style().standardPalette())
+    elif isinstance(app, QApplication):
+        target.setPalette(app.palette())
+    unwatch_system_theme(target)
+    bump_theme_version()

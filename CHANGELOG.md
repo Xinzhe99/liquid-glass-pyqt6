@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-10
+
+- `apply_glass` no longer dereferences a stale cached `GlassStyle`: it checks the
+  live application style (and a deleted-object guard via
+  `qt_object_alive`) before reuse, so leaving and re-entering the theme after a
+  host `setStyle()` cannot crash. New public `remove_glass()` restores the
+  previous style safely.
+
 ## [0.3.1] - 2026-12-10
 
 - `LiquidPushButton`: `sizeHint()` now folds in the QSS contents size (padding /

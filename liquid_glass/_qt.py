@@ -100,6 +100,20 @@ def qimage_ptr(img) -> tuple[ctypes.c_void_p, object]:
     return ctypes.c_void_p(int(bits)), (bits, img)
 
 
+def qt_object_alive(obj: object) -> bool:
+    """True while ``obj``'s C++ object still exists (it may be deleted while the
+    Python wrapper survives, e.g. a QStyle replaced by ``setStyle``)."""
+    if obj is None:
+        return False
+    if QT_API == "pyside6":
+        import shiboken6
+
+        return shiboken6.isValid(obj)
+    sip = importlib.import_module(_QtBinding + ".sip")
+
+    return not sip.isdeleted(obj)
+
+
 __all__ = [
     "QT_API",
     "Property",
@@ -111,4 +125,5 @@ __all__ = [
     "Signal",
     "Slot",
     "qimage_ptr",
+    "qt_object_alive",
 ]

@@ -144,7 +144,7 @@ from .runtime import (
     set_backend,
 )
 from .scene import GlassScene, request_glass_surface_format
-from .style import GlassStyle, apply_glass, glass_palette, glass_qss
+from .style import GlassStyle, apply_glass, glass_palette, glass_qss, remove_glass
 from .tables import GlassTable
 from .text import GlassTextEdit
 from .tokens import (
@@ -157,7 +157,7 @@ from .tokens import (
 from .views import GlassListWidget
 from .widgets import GlassCard
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 __all__ = [
     "FONT_FALLBACKS",
@@ -298,6 +298,7 @@ __all__ = [
     "is_reduced_motion",
     "lerp",
     "register_theme",
+    "remove_glass",
     "render_offscreen",
     "request_glass_surface_format",
     "resolve_theme_name",

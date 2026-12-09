@@ -36,5 +36,16 @@ class StyleTest(unittest.TestCase):
         self.assertIs(self.app.style(), style)  # not wrapped a second time
 
 
+    def test_reapply_after_host_reset_style(self) -> None:
+        from liquid_glass._qt import QStyleFactory
+        from liquid_glass.style import remove_glass
+
+        apply_glass(self.app, theme="dark")
+        # The host restores its own style: Qt deletes the GlassStyle we installed.
+        self.app.setStyle(QStyleFactory.create("Fusion"))
+        apply_glass(self.app, theme="dark", accent="#ff0000")
+        remove_glass(self.app)
+        self.assertNotIsInstance(self.app.style(), GlassStyle)
+
 if __name__ == "__main__":
     unittest.main()
