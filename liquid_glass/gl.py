@@ -12,7 +12,12 @@ from typing import Any, ClassVar
 
 _SYSTEM = sys.platform == "win32"
 # Windows GL entry points are __stdcall; cdecl here corrupts the stack on the first 3.3 call.
-_PROTO = ctypes.WINFUNCTYPE if _SYSTEM else ctypes.CFUNCTYPE
+# The literal platform checks let type checkers use the platform-conditional ctypes stubs
+# (WINFUNCTYPE/WinDLL only exist on Windows) without non-portable type: ignore comments.
+if sys.platform == "win32":
+    _PROTO = ctypes.WINFUNCTYPE
+else:
+    _PROTO = ctypes.CFUNCTYPE
 
 _U, _I, _F, _V = ctypes.c_uint, ctypes.c_int, ctypes.c_float, ctypes.c_void_p
 _PU, _PI, _PCP = ctypes.POINTER(_U), ctypes.POINTER(_I), ctypes.POINTER(ctypes.c_char_p)
@@ -20,7 +25,7 @@ _CP = ctypes.c_char_p
 
 
 def _libraries() -> list[Any]:
-    if _SYSTEM:
+    if sys.platform == "win32":
         return [ctypes.WinDLL("opengl32.dll")]
     if sys.platform == "darwin":
         return [ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")]
