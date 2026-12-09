@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from PyQt6.QtCore import QObject, QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
 
+from .digit_atlas import can_use_digit_atlas, pack_digits
 from .physics import (
     HOVER_X,
     HOVER_Y,
@@ -75,6 +76,11 @@ class SurfaceSpec:
     tint: QColor | None = None
     tint_amount: float = 0.0
     press_frost: float = 0.0
+
+
+def rgba_tuple(c: QColor) -> tuple[float, float, float, float]:
+    """Straight-alpha float tuple for procedural/digit layer colors."""
+    return (c.redF(), c.greenF(), c.blueF(), c.alphaF())
 
 
 class GlassControl(QObject):
@@ -228,6 +234,29 @@ class GlassControl(QObject):
 
     def isEnabled(self) -> bool:
         return self.enabled
+
+    def _canvas_tuple(self, page_rect: QRectF) -> tuple[float, float, float, float]:
+        """A page-coordinate rect as a canvas-logical (x, y, w, h) tuple."""
+        c = self.canvas_rect()
+        return (page_rect.x() - c.x(), page_rect.y() - c.y(), page_rect.width(), page_rect.height())
+
+    def proc_layer(self, ctx: Ctx):
+        """Procedural GPU layer replacing paint_back, or None.
+
+        Returns ``(params, rect, track_rgba, accent_rgba)`` in canvas logical px
+        with straight-alpha color floats; see lens.frag evalProceduralLayer kinds.
+        When set, the painted back texture is not allocated at all.
+        """
+        return
+
+    def digit_overlay(self, ctx: Ctx):
+        """Animated numeric label as digit sprites, or None.
+
+        Returns ``(text, rect, rgba)`` (canvas logical px); only used when
+        :func:`can_use_digit_atlas` accepts the text -- paint_front must then
+        skip drawing that text itself.
+        """
+        return
 
     def layer_bounds(self) -> tuple[QRectF | None, QRectF | None]:
         """Tight (back, front) layer bounds in canvas logical px, or (None, None)
@@ -532,7 +561,18 @@ class GlassControl(QObject):
         r = self.rect
         box = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
         back_b, front_b = self.layer_bounds()
+        proc = self.proc_layer(ctx)
+        paints_back_eff = self.paints_back and proc is None
+        digit = self.digit_overlay(ctx)
+        use_digit = digit is not None and can_use_digit_atlas(digit[0])
         return LensView(
+            proc_params=proc[0] if proc else (0.0, 0.0, 0.0, 0.0),
+            proc_rect=proc[1] if proc else (0.0, 0.0, 0.0, 0.0),
+            proc_track_col=proc[2] if proc else (0.0, 0.0, 0.0, 0.0),
+            proc_accent_col=proc[3] if proc else (0.0, 0.0, 0.0, 0.0),
+            digit_rect=digit[1] if use_digit else (0.0, 0.0, 0.0, 0.0),
+            digit_color=digit[2] if use_digit else (0.0, 0.0, 0.0, 0.0),
+            digit_idx=pack_digits(digit[0]) if use_digit else (-1.0,) * 8,
             back_rect=(back_b.x(), back_b.y(), back_b.width(), back_b.height()) if back_b is not None else None,
             front_rect=(front_b.x(), front_b.y(), front_b.width(), front_b.height()) if front_b is not None else None,
             key=id(self),
@@ -542,15 +582,15 @@ class GlassControl(QObject):
             height=c.height(),
             unit=self.unit(),
             lens=lens,
-            paint_back=_LayerPainter(self, True, box, ctx) if self.paints_back else None,
+            paint_back=_LayerPainter(self, True, box, ctx) if paints_back_eff else None,
             paint_front=_LayerPainter(self, False, box, ctx) if self.paints_front() else None,
             surface=(ctx.surface.redF(), ctx.surface.greenF(), ctx.surface.blueF()),
             light_dir=light_dir,
             light_mix=light_mix,
             light=light,
-            back_version=self.version if self.paints_back else 0,
+            back_version=self.version if paints_back_eff else 0,
             front_version=self.front_version,
-            paints_back=self.paints_back,
+            paints_back=paints_back_eff,
             paints_front=self.paints_front(),
             overlay=self._overlay_active(),
         )

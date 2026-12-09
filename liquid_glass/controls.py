@@ -8,7 +8,8 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QKeyEvent, QPainter
 
 from . import painter as P
-from .layer import Ctx, GlassControl, SurfaceSpec
+from .digit_atlas import can_use_digit_atlas
+from .layer import Ctx, GlassControl, SurfaceSpec, rgba_tuple
 from .physics import (
     PRESS,
     SLIDER_OPTICS,
@@ -227,6 +228,17 @@ class GlassSwitch(GlassControl):
         local = QRectF(self.MARGIN[0] * u, self.MARGIN[1] * u, r.width(), r.height())
         P.draw_track(p, local.x(), local.center().y(), local.width(), local.height(), local.x() + local.width(), QColor(t.track), self.track_color, fill_opacity=saturate(self.pos.x))
 
+    def proc_layer(self, ctx: Ctx):
+        t = _tokens(ctx)
+        u = self._unit
+        rect = (self.MARGIN[0] * u, self.MARGIN[1] * u, self.track_w, self.track_h)
+        return (
+            (3.0, saturate(self.pos.x), 0.0, self.track_h / 2),
+            rect,
+            rgba_tuple(QColor(t.track)),
+            rgba_tuple(self.track_color),
+        )
+
 
 class GlassCheckbox(GlassControl):
     """A recessed box under a cap of clear glass; the check draws itself in as the fill arrives."""
@@ -397,7 +409,9 @@ class GlassSlider(GlassControl):
         self.raw_value = value
         self.fraction = saturate((value - self.minimum) / (self.maximum - self.minimum)) if self.maximum > self.minimum else 0.0
         self.version += 1
-        self.front_version += 1
+        if not can_use_digit_atlas(str(round(value))):
+            # Digit sprites redraw the value in-shader: no front texture churn.
+            self.front_version += 1
         self.valueChanged.emit(value)
         if self.on_value_changed:
             self.on_value_changed(value)
@@ -437,13 +451,30 @@ class GlassSlider(GlassControl):
         u = self._unit
         P.draw_track(p, self.MARGIN[0] * u, self.MARGIN[1] * u, self.host_width(), self.track_h, (self.MARGIN[0] + self.value_spring.x * self.length()) * u, QColor(t.track), self.color)
 
+    def proc_layer(self, ctx: Ctx):
+        t = _tokens(ctx)
+        return (
+            (1.0, saturate(self.value_spring.x), 0.0, self.track_h / 2),
+            self._canvas_tuple(self.track_rect()),
+            rgba_tuple(QColor(t.track)),
+            rgba_tuple(self.color),
+        )
+
+    def digit_overlay(self, ctx: Ctx):
+        t = _tokens(ctx)
+        u = self._unit
+        rect = (self.MARGIN[0] * u + self.host_width() - 56, self.MARGIN[1] * u - 26, 56.0, 18.0)
+        return (str(round(self.raw_value)), rect, rgba_tuple(QColor(t.text_muted)))
+
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
         u = self._unit
         y = self.MARGIN[1] * u
         if self.label:
             P.text(p, self.label, QRectF(self.MARGIN[0] * u, y - 26, self.host_width() - 60, 18), 12, QColor(t.text), align=Qt.AlignmentFlag.AlignLeft)
-        P.text(p, str(round(self.raw_value)), QRectF(self.MARGIN[0] * u + self.host_width() - 56, y - 26, 56, 18), 12, QColor(t.text_muted), align=Qt.AlignmentFlag.AlignRight)
+        if not can_use_digit_atlas(str(round(self.raw_value))):
+            # Value drawn by digit sprites otherwise (see digit_overlay).
+            P.text(p, str(round(self.raw_value)), QRectF(self.MARGIN[0] * u + self.host_width() - 56, y - 26, 56, 18), 12, QColor(t.text_muted), align=Qt.AlignmentFlag.AlignRight)
         super().paint_front(p, box, ctx)
 
 

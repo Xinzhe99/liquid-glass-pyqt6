@@ -10,7 +10,7 @@ from PyQt6.QtGui import QColor, QFontMetricsF, QKeyEvent, QPainter, QPen
 
 from . import painter as P
 from .controls import GlassInput
-from .layer import Ctx, GlassControl
+from .layer import Ctx, GlassControl, rgba_tuple
 from .physics import LensState, saturate
 from .tokens import WHITE_FROST_CENTER, WHITE_FROST_EDGE, GlassTokens
 
@@ -384,6 +384,24 @@ class GlassScrollBar(GlassControl):
         else:
             return False
         return True
+
+    def proc_layer(self, ctx: Ctx):
+        # Horizontal bars only: the procedural thumb is a horizontal pill in-shader.
+        # Vertical bars keep the painted track (their thumb lens still animates).
+        if self.orientation != Qt.Orientation.Horizontal:
+            return None
+        t = _tokens(ctx)
+        track = self.track_rect()
+        thumb = self.thumb_rect()
+        length = max(track.width(), 1.0)
+        track_col = QColor(t.track)
+        track_col.setAlpha(110)
+        return (
+            (5.0, saturate((thumb.x() - track.x()) / length), saturate(thumb.width() / length), self._thickness() / 2),
+            self._canvas_tuple(track),
+            rgba_tuple(track_col),
+            (1.0, 1.0, 1.0, 1.0),
+        )
 
     # -- painting ------------------------------------------------------------------------
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:

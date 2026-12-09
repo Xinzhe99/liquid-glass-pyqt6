@@ -37,10 +37,19 @@ float uHasBack;
 float uHasFront;
 vec4 uBackRect;
 vec4 uFrontRect;
+vec4 uProcParams;
+vec4 uProcRect;
+vec4 uProcTrackCol;
+vec4 uProcAccentCol;
+vec4 uDigitRect;
+vec4 uDigitColor;
+vec4 uDigitIdx0;
+vec4 uDigitIdx1;
 };
 uniform sampler2D uBack;
 uniform sampler2D uFront;
 uniform sampler2D uPage;
+uniform sampler2D uDigitAtlas;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -68,13 +77,109 @@ vec4 samplePage(vec2 c, float lodV) {
   return textureLod(uPage, puv, lodV);
 }
 
+vec4 evalProceduralLayer(vec2 px);
+
 vec4 sampleBackdrop(vec2 c, float lodV) {
   vec4 pg = samplePage(c, lodV);
-  if (uHasBack < 0.5) {
-    return pg;
+  vec4 bk = (uHasBack > 0.5) ? sampleLayer(uBack, c, uBackRect, lodV, uSize) : vec4(0.0);
+  if (uProcParams.x > 0.5) {
+    vec4 proc = evalProceduralLayer(c * uSize);
+    bk = vec4(bk.rgb + proc.rgb * (1.0 - bk.a), bk.a + proc.a * (1.0 - bk.a));
   }
-  vec4 bk = sampleLayer(uBack, c, uBackRect, lodV, uSize);
   return vec4(bk.rgb + pg.rgb * (1.0 - bk.a), bk.a + pg.a * (1.0 - bk.a));
+}
+
+float sdRoundBoxPx(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + vec2(r);
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Procedural track/fill layer (kind in uProcParams.x): sliders and progress bars
+// are kind 1, range sliders 2, switches 3, check/radio dots 4, scrollbar thumbs
+// and tab pills 5. Premultiplied output; zero when kind == 0.
+vec4 evalProceduralLayer(vec2 px) {
+  int kind = int(uProcParams.x + 0.5);
+  if (kind <= 0 || uProcRect.z <= 0.5 || uProcRect.w <= 0.5) {
+    return vec4(0.0);
+  }
+  vec2 halfSz = uProcRect.zw * 0.5;
+  vec2 center = uProcRect.xy + halfSz;
+  vec2 lp = px - center;
+  float r = min(uProcParams.w, min(halfSz.x, halfSz.y));
+
+  float dTrack = sdRoundBoxPx(lp, halfSz, r);
+  float aTrack = smoothstep(0.75, -0.75, dTrack);
+  vec4 outC = uProcTrackCol * aTrack;
+
+  float v0 = clamp(uProcParams.y, 0.0, 1.0);
+  float v1 = clamp(uProcParams.z, 0.0, 1.0);
+  float aFill = 0.0;
+  if (kind == 1) {
+    float fillW = max(uProcRect.z * v0, 0.0);
+    if (fillW > 0.5) {
+      vec2 fh = vec2(fillW * 0.5, halfSz.y);
+      vec2 fc = vec2(uProcRect.x + fh.x, center.y);
+      float df = sdRoundBoxPx(px - fc, fh, min(r, fh.x));
+      aFill = smoothstep(0.75, -0.75, df) * aTrack;
+    }
+  } else if (kind == 2) {
+    float x0 = uProcRect.x + uProcRect.z * min(v0, v1);
+    float x1 = uProcRect.x + uProcRect.z * max(v0, v1);
+    float fw = max(x1 - x0, 0.0);
+    if (fw > 0.5) {
+      vec2 fh = vec2(fw * 0.5, halfSz.y);
+      vec2 fc = vec2((x0 + x1) * 0.5, center.y);
+      aFill = smoothstep(0.75, -0.75, sdRoundBoxPx(px - fc, fh, min(r, fh.x))) * aTrack;
+    }
+  } else if (kind == 3) {
+    outC = mix(uProcTrackCol, uProcAccentCol, v0) * aTrack;
+  } else if (kind == 4) {
+    float dotR = min(halfSz.x, halfSz.y) * 0.55 * v0;
+    if (dotR > 0.5) {
+      float dd = length(lp) - dotR;
+      aFill = smoothstep(0.75, -0.75, dd);
+    }
+  } else if (kind == 5 || kind == 6) {
+    float x0 = uProcRect.x + uProcRect.z * v0;
+    float fw = max(uProcRect.z * v1, 2.0);
+    vec2 fh = vec2(fw * 0.5, halfSz.y);
+    vec2 fc = vec2(x0 + fh.x, center.y);
+    aFill = smoothstep(0.75, -0.75, sdRoundBoxPx(px - fc, fh, min(r, fh.x)));
+  }
+
+  if (aFill > 0.001) {
+    vec4 fc = uProcAccentCol * aFill;
+    outC = fc + outC * (1.0 - fc.a);
+  }
+  return outC;
+}
+
+// Digit sprites: equally-spaced glyphs from the atlas, premultiplied output.
+vec4 evalDigitOverlay(vec2 px) {
+  if (uDigitRect.z <= 0.5 || uDigitRect.w <= 0.5) {
+    return vec4(0.0);
+  }
+  vec2 rel = (px - uDigitRect.xy) / uDigitRect.zw;
+  if (rel.x < 0.0 || rel.x > 1.0 || rel.y < 0.0 || rel.y > 1.0) {
+    return vec4(0.0);
+  }
+  int count = 0;
+  float idxArr[8];
+  idxArr[0] = uDigitIdx0.x; idxArr[1] = uDigitIdx0.y; idxArr[2] = uDigitIdx0.z; idxArr[3] = uDigitIdx0.w;
+  idxArr[4] = uDigitIdx1.x; idxArr[5] = uDigitIdx1.y; idxArr[6] = uDigitIdx1.z; idxArr[7] = uDigitIdx1.w;
+  for (int i = 0; i < 8; ++i) {
+    if (idxArr[i] >= -0.5) count++;
+    else break;
+  }
+  if (count == 0) return vec4(0.0);
+  float slotF = rel.x * float(count);
+  int slot = clamp(int(floor(slotF)), 0, count - 1);
+  float localU = fract(slotF);
+  float glyph = idxArr[slot];
+  vec2 atlasUv = vec2((glyph + localU) / 16.0, rel.y);
+  float cov = textureLod(uDigitAtlas, atlasUv, 0.0).r;
+  float a = cov * uDigitColor.a;
+  return vec4(uDigitColor.rgb * a, a);
 }
 
 float shadowAlpha(vec2 local, float dist, vec2 px) {
@@ -109,7 +214,7 @@ void main() {
 
   // Fully transparent pixel (outside lens and shadow, nothing of our own here):
   // discard instead of paying for blending and framebuffer write bandwidth.
-  if (mask <= 0.001 && shadowA <= 0.001 && uHasBack < 0.5 && uHasFront < 0.5) {
+  if (mask <= 0.001 && shadowA <= 0.001 && uHasBack < 0.5 && uHasFront < 0.5 && uProcParams.x < 0.5 && uDigitRect.z <= 0.5) {
     discard;
   }
 
@@ -121,6 +226,10 @@ void main() {
   // This is the ONLY backdrop-derived term outside the lens: page pixels are never
   // re-emitted, so the quad is transparent elsewhere and cannot occlude siblings.
   vec4 backBase = (uHasBack > 0.5) ? sampleLayer(uBack, cuv, uBackRect, 0.0, uSize) : vec4(0.0);
+  if (uProcParams.x > 0.5) {
+    vec4 proc = evalProceduralLayer(px);
+    backBase = vec4(backBase.rgb + proc.rgb * (1.0 - backBase.a), backBase.a + proc.a * (1.0 - backBase.a));
+  }
 
   vec3 glass = vec3(0.0);
   if (mask > 0.001) {
@@ -159,11 +268,15 @@ void main() {
       vec4 texelG = samplePage(baseCuv + refrPx, lod);
       vec4 texelB = samplePage(baseCuv + refrPx * (1.0 - disp), lod);
       glass = vec3(texelR.x, texelG.y, texelB.z);
-      if (uHasBack > 0.5) {
+      if (uHasBack > 0.5 || uProcParams.x > 0.5) {
         // One back sample at the green (unshifted) coords composited over all three
         // channels: dispersion offsets are a fraction of the refraction itself, so
         // shifting the back layer per channel is invisible but costs two samples.
-        vec4 bk = sampleLayer(uBack, baseCuv + refrPx, uBackRect, lod, uSize);
+        vec4 bk = (uHasBack > 0.5) ? sampleLayer(uBack, baseCuv + refrPx, uBackRect, lod, uSize) : vec4(0.0);
+        if (uProcParams.x > 0.5) {
+          vec4 proc = evalProceduralLayer((baseCuv + refrPx) * uSize);
+          bk = vec4(bk.rgb + proc.rgb * (1.0 - bk.a), bk.a + proc.a * (1.0 - bk.a));
+        }
         glass = bk.rgb + glass * (1.0 - bk.a);
         glass += vec3(1.0 - (bk.a + texelG.w * (1.0 - bk.a))) * uSurface;
       } else {
@@ -209,5 +322,8 @@ void main() {
   vec4 outside = vec4(backBase.rgb, backBase.a + (1.0 - backBase.a) * shadowA);
   vec4 behind = mix(outside, vec4(clamp(glass, vec3(0.0), vec3(1.0)), 1.0), mask);
   vec4 col = fg + behind * (1.0 - fg.a);
+  // Digit sprites ride on top of the foreground (hidden like fg inside clear glass).
+  vec4 dig = evalDigitOverlay(px) * (1.0 - mask * (1.0 - uFrost) * uFgHide);
+  col = dig + col * (1.0 - dig.a);
   outColor = max(col, vec4(0.0));
 }

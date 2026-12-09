@@ -57,13 +57,22 @@ class MoreControlsTest(unittest.TestCase):
         b.setFormat("%v of %m (%p%%)")
         b.set_value(30)
         self.assertEqual(b._display_text(), ("30 of 70 (30%)", True))
-        # The front layer follows the springing cap, not just set_value calls.
+        # Digit-sprite path ("0%"): the cap position/number update via uniforms,
+        # so the front texture version stays put while the spring animates.
         b2 = GlassProgressBar(QRectF(0, 0, 300, 10), value=0, label="0%")
         b2.set_value(80)
         seen = b2.front_version
         for _ in range(12):
             b2.step(1 / 60, False)
-        self.assertGreater(b2.front_version, seen)
+        self.assertEqual(b2.front_version, seen)
+        self.assertTrue(b2._digit_active())
+        # Non-digit dynamic text ("30% done" has letters): front layer follows.
+        b3 = GlassProgressBar(QRectF(0, 0, 300, 10), value=0, format="%p%% done")
+        b3.set_value(80)
+        seen3 = b3.front_version
+        for _ in range(12):
+            b3.step(1 / 60, False)
+        self.assertGreater(b3.front_version, seen3)
 
     def test_scroll_bar_thumb_is_bright_glass(self) -> None:
         from PyQt6.QtGui import QColor

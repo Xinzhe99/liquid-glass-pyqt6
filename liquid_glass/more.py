@@ -13,7 +13,8 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter
 
 from . import painter as P
-from .layer import Ctx, GlassControl
+from .digit_atlas import can_use_digit_atlas
+from .layer import Ctx, GlassControl, rgba_tuple
 from .physics import (
     PRESS,
     SLIDER_OPTICS,
@@ -120,6 +121,16 @@ class GlassRadioButton(GlassControl):
     def box_center_local(self) -> QPointF:
         return QPointF(self.MARGIN[0] + self.BOX / 2, self.MARGIN[1] + self.BOX / 2)
 
+    def proc_layer(self, ctx: Ctx):
+        t = _tokens(ctx)
+        b = self.box()
+        return (
+            (4.0, saturate(self.fill.x), 0.0, b.height() / 2),
+            (b.x(), b.y(), b.width(), b.height()),
+            rgba_tuple(QColor(t.well)),
+            rgba_tuple(self.color),
+        )
+
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
         u = self._unit
@@ -203,7 +214,12 @@ class GlassProgressBar(GlassControl):
             return
         self.value = value
         self.fraction = (value - self.minimum) / (self.maximum - self.minimum)
-        self.refresh()
+        if self._digit_active():
+            # Proc track + digit sprites update via uniforms only (zero uploads).
+            self.version += 1
+            self.wake()
+        else:
+            self.refresh()
         self.valueChanged.emit(value)
         if self.on_value_changed:
             self.on_value_changed(value)
@@ -269,6 +285,35 @@ class GlassProgressBar(GlassControl):
             return f"{text}%", True
         return self.label, False
 
+    def _digit_active(self) -> bool:
+        text, dynamic = self._display_text()
+        return dynamic and not self.busy and can_use_digit_atlas(text)
+
+    def proc_layer(self, ctx: Ctx):
+        if self.busy:
+            return None  # busy shimmer stays on the painted back layer
+        t = _tokens(ctx)
+        return (
+            (1.0, saturate(self.value_spring.x), 0.0, self.track_h / 2),
+            self._canvas_tuple(self.track_rect()),
+            rgba_tuple(QColor(t.track)),
+            rgba_tuple(self.color),
+        )
+
+    def digit_overlay(self, ctx: Ctx):
+        if not self._digit_active():
+            return None
+        text, _dynamic = self._display_text()
+        t = _tokens(ctx)
+        u = self._unit
+        box = self.box()
+        fm = QFontMetricsF(P.font(12, QFont.Weight.DemiBold))
+        tw = fm.horizontalAdvance(text)
+        cap_x = box.x() + saturate(self.value_spring.x) * box.width()
+        cx = min(max(cap_x, box.x() + tw / 2), box.right() - tw / 2)
+        rect = (cx - tw / 2, self.MARGIN[1] * u - 20, tw, 16.0)
+        return (text, rect, rgba_tuple(QColor(t.text)))
+
     def set_busy(self, busy: bool) -> None:
         """Indeterminate shimmer instead of a determinate fill."""
         busy = bool(busy)
@@ -284,9 +329,10 @@ class GlassProgressBar(GlassControl):
             return False
         moving = step_spring(self.value_spring, self.fraction, 30.0, 1.0, dt)
         pressing = step_spring(self.press, 1.0 if self.pressed else 0.0, PRESS["omega"], PRESS["zeta"], dt)
-        if moving:
+        if moving and not self._digit_active():
             # The percentage text rides the (springing) cap: keep the front layer
-            # in sync while the fill animates, not just on set_value.
+            # in sync while the fill animates, not just on set_value. With digit
+            # sprites the uniform position updates instead (zero uploads).
             self.front_version += 1
         if self.busy:
             self._busy_phase = (self._busy_phase + dt / 1.4) % 1.0
@@ -338,6 +384,10 @@ class GlassProgressBar(GlassControl):
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         text, dynamic = self._display_text()
+        if dynamic and not self.busy and can_use_digit_atlas(text):
+            # Drawn by digit sprites in the shader (digit_overlay).
+            super().paint_front(p, box, ctx)
+            return
         if text:
             t = _tokens(ctx)
             u = self._unit

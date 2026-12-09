@@ -10,8 +10,9 @@ from PyQt6.QtGui import QColor, QKeyEvent, QPainter
 
 from . import painter as P
 from .controls import ACCENT
+from .digit_atlas import can_use_digit_atlas, pack_digits
 from .fields import GlassSpinBox
-from .layer import Ctx, GlassControl
+from .layer import Ctx, GlassControl, rgba_tuple
 from .physics import (
     PRESS,
     SLIDER_OPTICS,
@@ -213,8 +214,16 @@ class GlassRangeSlider(GlassControl):
         return round(clamp(v, self.minimum, self.maximum), 9)
 
     # -- value ---------------------------------------------------------------------------
+    def _digits_active(self) -> bool:
+        return self.show_values and can_use_digit_atlas(self._format_value(self.low)) and can_use_digit_atlas(self._format_value(self.high))
+
     def _changed(self) -> None:
-        self.refresh()
+        if self._digits_active():
+            # Proc track + digit sprites update via uniforms only (zero uploads).
+            self.version += 1
+            self.wake()
+        else:
+            self.refresh()
         self.rangeChanged.emit(self.low, self.high)
         if self.on_range_changed:
             self.on_range_changed(self.low, self.high)
@@ -340,6 +349,15 @@ class GlassRangeSlider(GlassControl):
             self.rect.width(),
             self.rect.height(),
         )
+        # Procedural track (both views carry it so each thumb lens refracts the
+        # fill beneath it) + per-thumb digit sprite for the value label.
+        t = _tokens(ctx)
+        tr = self.track_rect()
+        proc_rect = (tr.x() - canvas.x(), tr.y() - canvas.y(), tr.width(), tr.height())
+        value = self.low if which == "low" else self.high
+        text = self._format_value(value)
+        use_digit = self.show_values and can_use_digit_atlas(text)
+        digit_rect = (box.x() + self.thumb_x(which) - 24.0, box.bottom() - 14.0, 48.0, 14.0)
         return LensView(
             key=(id(self), which),
             left=canvas.x(),
@@ -348,14 +366,22 @@ class GlassRangeSlider(GlassControl):
             height=canvas.height(),
             unit=self.unit(),
             lens=self._thumb_lens(which, canvas),
-            paint_back=lambda p: self.paint_back(p, box, ctx),
+            paint_back=None,
             paint_front=lambda p: self.paint_front(p, box, ctx),
             surface=(ctx.surface.redF(), ctx.surface.greenF(), ctx.surface.blueF()),
             light_dir=(0.0, -1.0),
             light_mix=0.0,
             light=(0.0, 0.0, 1.0, 0.0),
-            back_version=self.version,
+            back_version=0,
             front_version=self.front_version,
+            paints_back=False,
+            proc_params=(2.0, self._fraction(self.low), self._fraction(self.high), self.track_height_px() / 2),
+            proc_rect=proc_rect,
+            proc_track_col=rgba_tuple(QColor(t.track)),
+            proc_accent_col=rgba_tuple(self.color),
+            digit_rect=digit_rect if use_digit else (0.0, 0.0, 0.0, 0.0),
+            digit_color=rgba_tuple(QColor(t.text_muted)) if use_digit else (0.0, 0.0, 0.0, 0.0),
+            digit_idx=pack_digits(text) if use_digit else (-1.0,) * 8,
         )
 
     def build_views(self, ctx: Ctx) -> list[LensView]:
@@ -386,7 +412,7 @@ class GlassRangeSlider(GlassControl):
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
-        if self.show_values:
+        if self.show_values and not self._digits_active():
             h = 14.0
             y = box.bottom() - h
             values = [(self.low, "low")]

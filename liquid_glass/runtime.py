@@ -16,6 +16,7 @@ from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter
 
 from . import gl as G
+from .digit_atlas import DigitAtlas
 from .physics import LensState
 from .tokens import GLASS_TOKENS, rgb
 
@@ -88,6 +89,16 @@ class LensView:
     # uBackRect/uFrontRect, so margins-heavy canvases don't waste VRAM.
     back_rect: tuple[float, float, float, float] | None = None
     front_rect: tuple[float, float, float, float] | None = None
+    # Procedural GPU layer (Phase 2 M1): track/fill drawn by the shader from these
+    # params instead of a painted back texture. Canvas-logical units; colors are
+    # straight RGBA floats (premultiplied when packed into the UBO).
+    proc_params: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    proc_rect: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    proc_track_col: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    proc_accent_col: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    digit_rect: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    digit_color: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    digit_idx: tuple[float, ...] = (-1.0,) * 8
 
 
 @dataclass(slots=True)
@@ -173,7 +184,7 @@ class GlassRuntime:
             FLAT_FRAG,
             [(0, "aPos"), (1, "aUv")],
         )
-        self.loc = {n: gl.glGetUniformLocation(self.program, n.encode()) for n in ("uBack", "uFront", "uPage")}
+        self.loc = {n: gl.glGetUniformLocation(self.program, n.encode()) for n in ("uBack", "uFront", "uPage", "uDigitAtlas")}
         # The lens parameters live in one std140 block: one buffer update per lens draw.
         block = gl.glGetUniformBlockIndex(self.program, b"Lens")
         gl.glUniformBlockBinding(self.program, block, 0)
@@ -245,6 +256,7 @@ class GlassRuntime:
         self.backdrop_scale = 0.5
         # Shared 1x1 transparent texture bound for layers a control does not paint.
         self._dummy_tex = self._make_texture(_transparent_1x1(), False)
+        self._digit_atlas = DigitAtlas()
         self.lens_cache: dict[object, _LensCache] = {}
         self._frame = 0
         self._delete_textures = gl.glDeleteTextures
@@ -258,6 +270,7 @@ class GlassRuntime:
         gl.glUniform1i(self.loc["uBack"], 0)
         gl.glUniform1i(self.loc["uFront"], 1)
         gl.glUniform1i(self.loc["uPage"], 2)
+        gl.glUniform1i(self.loc["uDigitAtlas"], 3)
         gl.glUseProgram(self.copy_program)
         gl.glUniform1i(self.copy_loc["uTex"], 0)
         gl.glUseProgram(0)
@@ -284,6 +297,7 @@ class GlassRuntime:
             return
         self._disposed = True
         gl = self.gl
+        self._digit_atlas.dispose(gl)
         tex_ids = [t for t in self._tex_size if t]
         if self._dummy_tex and self._dummy_tex not in tex_ids:
             tex_ids.append(self._dummy_tex)
@@ -580,6 +594,8 @@ class GlassRuntime:
             view.light_dir, view.light_mix, view.light, view.fg_hide, view.back_version,
             view.front_version, view.paints_back, view.paints_front, view.overlay,
             view.back_rect, view.front_rect,
+            view.proc_params, view.proc_rect, view.proc_track_col, view.proc_accent_col,
+            view.digit_rect, view.digit_color, view.digit_idx,
             page.version, page.dpr, page.theme, page.surface.rgba(),
         )
 
@@ -938,6 +954,8 @@ class GlassRuntime:
                 page_tex = captured
         gl.glActiveTexture(G.GL_TEXTURE0 + 2)
         gl.glBindTexture(G.GL_TEXTURE_2D, page_tex)
+        gl.glActiveTexture(G.GL_TEXTURE0 + 3)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._digit_atlas.texture(gl, dpr))
         gl.glBindVertexArray(self.vao.value)
         self._set_uniforms(view, cw, ch, dpr, page)
         gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
@@ -956,6 +974,8 @@ class GlassRuntime:
             o_frostc, o_froste, _o_frost, _o_inner, o_lightdir, o_lightmix, o_devicepx, _o_rim,
             _o_caustic, o_light, _o_lenson, o_fghide, _o_shsoft, _o_shoff, _o_shop,
             o_pagerect, o_hasback, o_hasfront, o_backrect, o_frontrect,
+            o_procparams, o_procrect, o_proctrack, o_procaccent,
+            o_digitrect, o_digitcolor, o_digitidx0, o_digitidx1,
         ) = self._ubo_tuple
         i = o_size
         buf[i] = cw
@@ -1039,6 +1059,41 @@ class GlassRuntime:
                 buf[off + 1] = rect[1] * dpr
                 buf[off + 2] = max(rect[2] * dpr, 1.0)
                 buf[off + 3] = max(rect[3] * dpr, 1.0)
+        # Procedural layer + digit sprites (canvas logical -> device px here).
+        pp = view.proc_params
+        buf[o_procparams] = pp[0]
+        buf[o_procparams + 1] = pp[1]
+        buf[o_procparams + 2] = pp[2]
+        buf[o_procparams + 3] = pp[3] * dpr
+        pr = view.proc_rect
+        buf[o_procrect] = pr[0] * dpr
+        buf[o_procrect + 1] = pr[1] * dpr
+        buf[o_procrect + 2] = pr[2] * dpr
+        buf[o_procrect + 3] = pr[3] * dpr
+        for off, col in ((o_proctrack, view.proc_track_col), (o_procaccent, view.proc_accent_col)):
+            buf[off] = col[0] * col[3]
+            buf[off + 1] = col[1] * col[3]
+            buf[off + 2] = col[2] * col[3]
+            buf[off + 3] = col[3]
+        dr = view.digit_rect
+        buf[o_digitrect] = dr[0] * dpr
+        buf[o_digitrect + 1] = dr[1] * dpr
+        buf[o_digitrect + 2] = dr[2] * dpr
+        buf[o_digitrect + 3] = dr[3] * dpr
+        dc = view.digit_color
+        buf[o_digitcolor] = dc[0]
+        buf[o_digitcolor + 1] = dc[1]
+        buf[o_digitcolor + 2] = dc[2]
+        buf[o_digitcolor + 3] = dc[3]
+        di = view.digit_idx
+        buf[o_digitidx0] = di[0]
+        buf[o_digitidx0 + 1] = di[1]
+        buf[o_digitidx0 + 2] = di[2]
+        buf[o_digitidx0 + 3] = di[3]
+        buf[o_digitidx1] = di[4]
+        buf[o_digitidx1 + 1] = di[5]
+        buf[o_digitidx1 + 2] = di[6]
+        buf[o_digitidx1 + 3] = di[7]
         self.gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, self._ubo_size, ctypes.byref(buf))
 
 
@@ -1048,6 +1103,8 @@ UNIFORMS = (
     "uFrostEdge", "uFrost", "uInner", "uLightDir", "uLightMix", "uDevicePx", "uRim", "uCaustic",
     "uLight", "uLensOn", "uFgHide", "uShSoft", "uShOff", "uShOp", "uPageRect", "uHasBack", "uHasFront",
     "uBackRect", "uFrontRect",
+    "uProcParams", "uProcRect", "uProcTrackCol", "uProcAccentCol",
+    "uDigitRect", "uDigitColor", "uDigitIdx0", "uDigitIdx1",
 )
 
 # Scalar block members, with their index in the tuple LensState.uvals.
