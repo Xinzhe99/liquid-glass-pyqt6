@@ -12,7 +12,7 @@ executed), and writes:
 Counts only names imported from ``PyQt6.QtWidgets`` (instantiations included),
 custom QWidget subclasses (including subclasses of custom widgets), and the
 ``setObjectName``/``setProperty`` conventions behind ``openfocus ctl``
-(``controlId`` in particular). Priorities P0/P1/P2 follow docs/SPEC.md Milestone 1.
+(``controlId`` in particular). Priorities P0/P1/P2 follow docs/internal/SPEC.md Milestone 1.
 """
 from __future__ import annotations
 

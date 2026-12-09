@@ -53,7 +53,7 @@
 
 | M | 内容 | 状态 | 证据 |
 | --- | --- | --- | --- |
-| 1 | OpenFocus 全量盘点 | ✅ | `tools/audit_openfocus.py`（只读 AST）对真实 OpenFocus 63k 行仓库生成 `docs/OPENFOCUS_AUDIT.md` + `docs/openfocus_widget_inventory.json`：692 文件、45 个控件类、175 个自定义 QWidget 子类、`controlId` 98 处设置/122 处引用、84 个 objectName、12 语言（catalog/base） |
+| 1 | OpenFocus 全量盘点 | ✅ | `tools/audit_openfocus.py`（只读 AST）对真实 OpenFocus 63k 行仓库生成 `docs/internal/OPENFOCUS_AUDIT.md` + `docs/internal/openfocus_widget_inventory.json`：692 文件、45 个控件类、175 个自定义 QWidget 子类、`controlId` 98 处设置/122 处引用、84 个 objectName、12 语言（catalog/base） |
 | 2 | 遮挡根治 + 叠层捕获 | ✅ | `tests/test_occlusion.py`（兄弟像素存活、弹窗画布角像素、hit 1px 外、set_geometry）；`tools/visual_qa.py --verify-occlusion` 双 PASS；`occlusion.png`/`gallery_c_dialog.png` 目视 |
 | 3 | 性能与显存 | ✅ | `tests/test_perf_budget.py`（着色器静态门禁、画廊 A 页 VRAM 10.0MB ≤16MB 预算、静止 0 上传、dispose 全释放）；`examples/bench.py` 输出 VRAM：1800×1500 动画 **0.36–0.58 ms/frame**（旧基线 0.8） |
 | 4 | OpenFocus 迁移层 | ✅ | `liquid_glass/compat.py`：`install_liquid_glass`（零改动级，含 Inter→CJK 字体链）、`upgrade_widget`、`WIDGET_UPGRADE_MAP`、`GlassPanel`；`GlassHost.set_backdrop_image/capture_backdrop` 供画布 HUD；`docs/OPENFOCUS_MIGRATION.md` |

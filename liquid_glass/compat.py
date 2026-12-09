@@ -1,11 +1,11 @@
-"""OpenFocus low-cost migration adapter.
+"""Drop-in migration adapter for existing PyQt6 applications.
 
 ``install_liquid_glass`` is the one-call entry point: it applies the glass
 palette/stylesheet (with the Inter + CJK font fallback chain), creates the
 window's :class:`~liquid_glass.qt_widgets.GlassHost`, and marks the existing
 widget tree for liquid-glass treatment -- without changing any widget's class,
-signals, ``objectName`` or ``controlId`` property, so ``openfocus ctl`` keeps
-working byte-for-byte.
+signals, ``objectName`` or ``controlId``/control-name properties, so existing
+automation, tests and user shortcuts keep working.
 
 Two upgrade levels:
 
@@ -15,7 +15,8 @@ Two upgrade levels:
   (identical Qt base/signature), or call ``upgrade_widget(w)`` /
   ``upgrade_widget(w, swap_class=True)`` on existing instances. Floating HUDs
   over an image canvas use ``LiquidFloatingBar`` + ``GlassHost`` with
-  ``set_backdrop_image(canvas_image)`` (see docs/OPENFOCUS_MIGRATION.md).
+  ``set_backdrop_image(canvas_image)`` (see docs/OPENFOCUS_MIGRATION.md for a
+  real-world migration case study).
 """
 from __future__ import annotations
 
@@ -74,7 +75,7 @@ __all__ = [
     "upgrade_widget",
 ]
 
-# A floating frosted pane: the name OpenFocus-facing docs use for LiquidCard.
+# Compatibility alias: a floating frosted pane (LiquidCard).
 GlassPanel = LiquidPanel
 
 WIDGET_UPGRADE_MAP: dict[type, type] = {

@@ -22,11 +22,11 @@ All notable changes to this project are documented here. The format follows
 - Regression suites: `tests/test_occlusion.py`, `tests/test_perf_budget.py`,
   `tests/test_api_contract.py`, `tests/test_widgets.py`; visual QA harness
   `tools/visual_qa.py` (gallery pages, widget states, occlusion page, OpenFocus mock
-  workbench, `--verify-occlusion` pixel gate); `SPEC.md` records the refactor.
+  workbench, `--verify-occlusion` pixel gate); `docs/internal/SPEC.md` records the refactor.
 
 ### Changed
 
-- Hot-path performance pass (see SPEC.md §6 for before/after numbers): persistent
+- Hot-path performance pass (see docs/internal/SPEC.md §6 for before/after numbers): persistent
   `GlassOverlay` page with versioned half-resolution backdrops and zero full-screen
   overdraw (`draw_page_quad=False`, PartialUpdate), local half-resolution backdrop
   captures merged per Z-layer (one blit+mipmap per overlapping group, 14.4 MB → 2.0 MB

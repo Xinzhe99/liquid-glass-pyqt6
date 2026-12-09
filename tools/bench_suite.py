@@ -1,4 +1,4 @@
-"""Performance baseline suite for the 100x hot-path SPEC (see SPEC.md).
+"""Performance baseline suite for the 100x hot-path SPEC (see docs/internal/SPEC.md).
 
 Cases (each prints one row: ms/frame, CPU-submit µs/frame where applicable,
 texture uploads/frame, tracemalloc growth, VRAM):

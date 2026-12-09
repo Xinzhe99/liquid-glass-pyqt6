@@ -1,9 +1,12 @@
 # OpenFocus 低成本迁移指南（liquid-glass-pyqt6）
 
+> **Case Study: Migrating a Real-World PyQt6 App (OpenFocus)** — 本页保留为真实生产案例，
+> 描述把一个大型 PyQt6 应用低成本迁移到 liquid-glass 的完整过程；库本身不依赖 OpenFocus。
+
 基于对 OpenFocus 仓库（https://github.com/Xinzhe99/OpenFocus）的真实 AST 盘点：
 `tools/audit_openfocus.py` 扫描 692 个 Python 文件，45 个 QtWidgets 控件类、
-175 个自定义 QWidget 子类。完整数据见 `docs/OPENFOCUS_AUDIT.md` 与
-`docs/openfocus_widget_inventory.json`，本指南只给迁移动作。
+175 个自定义 QWidget 子类。完整数据见 `docs/internal/OPENFOCUS_AUDIT.md` 与
+`docs/internal/openfocus_widget_inventory.json`，本指南只给迁移动作。
 
 ## 盘点要点
 
@@ -118,7 +121,7 @@ host.set_assisted(hud, True)
   再以主窗口为目标调用一次（拿 GlassHost）。
 - `ui/styles.py`：保留 `build_stylesheet`，在其结果外叠加
   `glass_qss(theme, accent, font_fallbacks=None)`；84 个 objectName 选择器
-  逐一核对不冲突（`docs/openfocus_widget_inventory.json:object_names`）。
+  逐一核对不冲突（`docs/internal/openfocus_widget_inventory.json:object_names`）。
 - `ui/menus.py`、`ui/status_bar.py`、`ui/progress.py`：`QMenu/QStatusBar/
   QProgressBar` → `Liquid*`；`WorkspaceStatusBar` 等自定义子类保持，
   只加 `upgrade_widget`/换基类。

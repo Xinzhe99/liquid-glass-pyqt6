@@ -11,10 +11,10 @@ from .tokens import GlassTokens
 
 FONT_FAMILY = "Inter"
 
-# CJK (and other script) fallbacks for glyphs Inter lacks, per platform. OpenFocus
-# ships 12 locales (en/de/es/fr/it/ja/ko/nl/pl/pt/ru/zh); without this chain any
-# glyph outside Inter's coverage renders as tofu boxes. Qt picks the first
-# installed family that has the glyph, per character.
+# CJK (and other script) fallbacks for glyphs Inter lacks, per platform.
+# Multilingual apps (en/de/es/fr/it/ja/ko/nl/pl/pt/ru/zh, ...) need this chain:
+# without it any glyph outside Inter's coverage renders as tofu boxes. Qt picks
+# the first installed family that has the glyph, per character.
 FONT_FALLBACKS: dict[str, tuple[str, ...]] = {
     "win32": ("Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", "Noto Sans CJK SC", "Segoe UI"),
     "darwin": ("PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK SC"),

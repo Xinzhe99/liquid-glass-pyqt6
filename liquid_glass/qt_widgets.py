@@ -2,7 +2,7 @@
 
 Every class here keeps its Qt base class, constructor signature, signals/slots,
 ``objectName``/``controlId`` properties, focus chain and accessibility, so an
-existing PyQt6 tree (OpenFocus included) can swap ``QPushButton`` for
+existing PyQt6 tree can swap ``QPushButton`` for
 ``LiquidPushButton`` (alias ``LiquidButton``) without touching logic.
 
 Painting has two tiers:
@@ -21,7 +21,7 @@ Painting has two tiers:
 ``GlassHost``/``GlassOverlay`` implement the one-window-one-GL-context overlay:
 a transparent, mouse-transparent ``QOpenGLWidget`` over the window that renders
 registered widgets' lenses with the same ``lens.frag`` shader, refracting a
-backdrop image (``set_backdrop_image`` -- e.g. an OpenFocus image canvas -- or
+backdrop image (``set_backdrop_image`` -- e.g. an image-editor canvas -- or
 a ``capture_backdrop()`` grab with the overlay and assisted widgets hidden).
 If no OpenGL 3.3 context is available the overlay stays transparent and the
 ``QPainter`` rendering above is the (fully functional) fallback.
@@ -556,11 +556,13 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
         self.setAutoFillBackground(False)
 
     def _is_accent_fill(self) -> bool:
-        if self.property("liquidAccentFill"):
+        # Standard dynamic properties first; the objectName check is a legacy
+        # compatibility path for apps that name their primary button that way.
+        if self.property("liquidVariant") == "primary":
             return True
-        if self.property("primary") or self.isDefault():
+        if self.property("liquidAccentFill") or self.property("primary") or self.isDefault():
             return True
-        return self.objectName() in ("primaryButton",)
+        return self.objectName() == "primaryButton"
 
     def paintEvent(self, e) -> None:
         icon = self.icon()
@@ -1344,8 +1346,8 @@ class LiquidPanel(LiquidCard):
 
 
 class LiquidFloatingBar(LiquidGlassMixin, QWidget):
-    """Horizontal glass HUD bar for floating over a canvas (e.g. OpenFocus image
-    previews): pill-shaped, content laid out left-to-right."""
+    """Horizontal glass HUD bar for floating over a canvas (e.g. an image-editor
+    preview): pill-shaped, content laid out left-to-right."""
 
     def __init__(self, parent: QWidget | None = None, **kwargs) -> None:
         super().__init__(parent, **kwargs)
@@ -1534,8 +1536,8 @@ LiquidDialogButtonBox = _make_rim_class("LiquidDialogButtonBox", QDialogButtonBo
 
 
 class LiquidFileDialog(_make_rim_class("LiquidFileDialogBase", QFileDialog, "Glass file dialog (non-native, portable).")):
-    """Non-native file dialog so GlassStyle/QSS fully apply (and OpenFocus's
-    ``folderPathEdit`` style hooks keep working)."""
+    """Non-native file dialog so GlassStyle/QSS fully apply (and application
+    style hooks such as a ``folderPathEdit`` selector keep working)."""
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -1677,7 +1679,7 @@ class GlassOverlay(QOpenGLWidget):
         unit = max(widget.height() / 120.0, 0.01)
         tokens = _tokens_of(widget)
         # Accent surfaces (primary/default buttons) tint the frost with the accent.
-        is_accent = bool(widget.property("primary") or widget.property("liquidAccentFill"))
+        is_accent = bool(widget.property("liquidVariant") == "primary" or widget.property("primary") or widget.property("liquidAccentFill"))
         _is_default = getattr(widget, "isDefault", None)
         if callable(_is_default):
             is_accent = is_accent or bool(_is_default())
@@ -1782,7 +1784,7 @@ class GlassOverlay(QOpenGLWidget):
 class GlassHost(QObject):
     """One GL overlay per top-level window, shared by its assisted Liquid widgets.
 
-    Typical use (OpenFocus): create the host on the main window, ``attach`` the
+    Typical use: create the host on the main window, ``attach`` the
     floating HUD widgets, and call ``set_backdrop_image`` with the current canvas
     image whenever it changes (or ``capture_backdrop()`` for a window grab).
     Without GL assist the widgets' QPainter rendering is used as-is.

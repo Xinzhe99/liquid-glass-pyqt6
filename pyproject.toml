@@ -40,7 +40,7 @@ dev = ["ruff>=0.5", "build>=1.2"]
 packages = ["liquid_glass", "liquid_glass.core"]
 
 [tool.setuptools.package-data]
-liquid_glass = ["*.vert", "*.frag", "py.typed", "assets/fonts/*.ttf", "assets/fonts/*.txt"]
+liquid_glass = ["*.vert", "*.frag", "_accel.c", "py.typed", "assets/fonts/*.ttf", "assets/fonts/*.txt"]
 
 [tool.setuptools.dynamic]
 version = { attr = "liquid_glass.__version__" }

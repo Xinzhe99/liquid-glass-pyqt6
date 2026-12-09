@@ -1,7 +1,0 @@
-include LICENSE
-include NOTICE
-include README.md
-recursive-include liquid_glass/assets *
-recursive-include docs *.md *.png
-recursive-include examples *.py
-recursive-include tests *.py

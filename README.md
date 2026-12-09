@@ -1,24 +1,32 @@
 # Liquid Glass for PyQt6
 
+**English** | [简体中文](README_zh.md)
+
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 [![CI](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml/badge.svg)](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml)
 
-Glass controls for PyQt6, in three layers: a set of real lens controls (bevel, chromatic
-dispersion, rim light, caustic, drop shadow) drawn by **one shared OpenGL 3.3 context**; native
-`Liquid*` `QWidget` replacements (same Qt bases, signals and `objectName`/`controlId` — drop-in
-for existing widget trees, with one `GlassHost` GL overlay per window); and a skin that gives
-the ordinary Qt widget set the same look. The shader, springs and optics are
-ported from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT).
-Migrating an existing app (e.g. OpenFocus)? `install_liquid_glass(app)` skins everything in one
-call — see [docs/OPENFOCUS_MIGRATION.md](docs/OPENFOCUS_MIGRATION.md) and [SPEC.md](SPEC.md).
+Glass controls for PyQt6, in three layers. The shader, springs and optics are
+ported from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT);
+this package hosts them in Qt three ways, so you can start with zero code changes
+and move to real widgets or a full shader canvas only where it pays off.
 
-Migrating an existing app? See [docs/MIGRATION.md](docs/MIGRATION.md) - `apply_glass(app)` skins
-every standard widget in one call. [docs/COOKBOOK.md](docs/COOKBOOK.md) has copy-paste recipes
-for every control, and [docs/API.md](docs/API.md) covers the conventions.
+## Choose your layer
 
-![The gallery](docs/images/gallery.png)
+| Layer | API | Best for | OpenGL 3.3 needed? |
+| --- | --- | --- | --- |
+| 0. Zero-code reskin | `apply_glass(app)` / `install_liquid_glass(app)` | Modernising an existing large PyQt6 app in one call | No (pure QSS/QPainter) |
+| 1. Native widget replacement | `LiquidPushButton`, `LiquidSlider`, `LiquidFloatingBar`, … + optional `GlassHost` | Drop-in `QWidget` swaps that keep Qt bases, signals and `objectName` | Optional (`GlassHost` assist; QPainter fallback is the default) |
+| 2. Full shader canvas | `GlassScene` + `GlassButton`, `GlassSwitch`, … | Hero surfaces and sprite-like animated glass with spring physics | Yes (one shared context per scene) |
+
+Migrating an existing app? See [docs/MIGRATION.md](docs/MIGRATION.md) for the
+generic guide and [docs/OPENFOCUS_MIGRATION.md](docs/OPENFOCUS_MIGRATION.md) for
+a real-world case study. [docs/COOKBOOK.md](docs/COOKBOOK.md) has copy-paste
+recipes for every control; internal development notes live in
+[docs/internal/SPEC.md](docs/internal/SPEC.md).
+
+![The gallery](docs/images/gallery.png)![The gallery](docs/images/gallery.png)
 
 ## Install and run
 
