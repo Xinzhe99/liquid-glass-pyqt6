@@ -14,6 +14,7 @@ from collections.abc import Callable
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QColor,
+    QFont,
     QGuiApplication,
     QLinearGradient,
     QPainter,
@@ -42,6 +43,7 @@ from .extras import (
 )
 from .fields import GlassScrollBar, GlassSpinBox
 from .layer import Ctx, GlassControl
+from .painter import font as glass_font
 from .more import GlassProgressBar, GlassRadioButton
 from .popups import (
     GlassDropdownMenu,
@@ -92,25 +94,18 @@ def wallpaper(title: str, subtitle: str, labels: list[tuple[str, float, float]])
             p.drawLine(0, y, W, y)
 
         p.setPen(QColor(255, 255, 255, 235))
-        f = p.font()
-        f.setPixelSize(34)
-        f.setBold(True)
-        p.setFont(f)
+        p.setFont(glass_font(34, QFont.Weight.Bold))
         p.drawText(QRectF(72, 52, 700, 44), 0, title)
-        f.setPixelSize(14)
-        f.setBold(False)
-        p.setFont(f)
+        p.setFont(glass_font(14))
         p.setPen(QColor(255, 255, 255, 150))
         p.drawText(QRectF(72, 94, 760, 24), 0, subtitle)
 
-        f.setPixelSize(12)
-        p.setFont(f)
+        p.setFont(glass_font(12))
         p.setPen(QColor(255, 255, 255, 140))
         for s, x, y in labels:
             p.drawText(QPointF(x, y), s)
         p.setPen(QColor(255, 255, 255, 90))
-        f.setPixelSize(11)
-        p.setFont(f)
+        p.setFont(glass_font(11))
         p.drawText(
             QRectF(80, H - 42, 1040, 20),
             0,
