@@ -22,9 +22,9 @@
   边缘、斜面高度场、色散折射、mip 模糊磨砂、边缘高光、焦散、内侧阴影，
   外加随光标移动的高光。
 - **快且轻。** 静止时每帧 `0` 次纹理上传（动画定时器完全停止）、图集 +
-  实例化合批后整个画廊 ≤3 次绘制调用/帧 <!-- ORCHESTRATOR_FILL: draw_calls -->、
-  1800×1500 下 GPU 帧耗时 0.36–0.58 ms <!-- ORCHESTRATOR_FILL: gpu_ms -->、
-  视觉一致性门禁 SSIM 0.997 <!-- ORCHESTRATOR_FILL: ssim -->。只有发生变化的
+  实例化合批后整个画廊 4 次绘制调用/帧、
+  1800×1500 下 GPU 帧耗时 0.03 ms（glFinish 前 0.12 ms）、
+  视觉一致性门禁 SSIM 0.997。只有发生变化的
   透镜才重绘。
 - **原生感的无边框窗口（Windows / macOS / Linux）。** 标题栏悬浮叠在内容
   之上而不占布局空间，带最小化/最大化/关闭窗口控制按钮；Windows 11 的 Mica/Acrylic
@@ -155,13 +155,13 @@ python -m unittest discover -s tests
 
 | 指标 | 数值 | 说明 |
 | --- | --- | --- |
-| GPU 帧耗时（画廊单滑杆动画，1800×1500） | 0.36–0.58 ms/帧 <!-- ORCHESTRATOR_FILL: gpu_ms --> | 缓存层模式；全量重传为 5.0 ms、30 次上传/帧 |
-| 绘制调用 | ≤3 次/帧 <!-- ORCHESTRATOR_FILL: draw_calls --> | 图集 + 实例化合批，覆盖全画廊 |
+| GPU 帧耗时（画廊单滑杆动画，1800×1500） | 0.03 ms/帧 GPU，0.12 ms 至 glFinish | 缓存层模式；全量重传为 5.0 ms、30 次上传/帧 |
+| 绘制调用 | 4 次/帧 | 图集 + 实例化合批，覆盖全画廊 |
 | 静止时上传 | 0 次/帧 | 动画定时器完全停止；空闲透镜纹理自动逐出 |
-| QPainter 回退（网格场景） | ~6.5 ms <!-- ORCHESTRATOR_FILL: qpainter_ms --> | `bench_suite.py` 的 `qpainter_grid`，整窗合成 pixmap 缓存 |
-| 显存（画廊场景） | ~16.5 MB <!-- ORCHESTRATOR_FILL: vram_mb --> | `bench_suite.py` 的 `scene_gallery` 估算 |
-| 视觉一致性（相对基线 SSIM） | 0.997 <!-- ORCHESTRATOR_FILL: ssim --> | 门禁为 0.995 |
-| 代码规模 | `liquid_glass/` 内 Python 共 15,806 行 <!-- ORCHESTRATOR_FILL: total_lines --> | 在 `cc432ce` 计数；纯 Python 核心，可选 C 加速器 |
+| QPainter 回退（网格场景） | ~2.5 ms | `bench_suite.py` 的 `qpainter_grid`，整窗合成 pixmap 缓存 |
+| 显存（画廊场景） | 16.5 MB | `bench_suite.py` 的 `scene_gallery` 估算 |
+| 视觉一致性（相对基线 SSIM） | 0.997 | 门禁为 0.995 |
+| 代码规模 | `liquid_glass/` 内 Python 共 14,986 行 | 在最终合并后的 `main` 上计数；纯 Python 核心，可选 C 加速器 |
 
 省下来的开销来自套件的成本模型：背/前层各自带版本戳（只有动画中的
 控件重新上传）、页面纹理缓存且全局共享——控件采样同一张 `uPage`

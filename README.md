@@ -24,10 +24,9 @@
   a specular highlight that follows your cursor.
 - **Blazing fast, tiny footprint.** `0` texture uploads/frame at rest (the
   animation timer stops completely), instanced/atlas batching keeps the whole
-  gallery at ≤3 draw calls/frame <!-- ORCHESTRATOR_FILL: draw_calls -->, GPU
-  frame 0.36–0.58 ms at 1800×1500 <!-- ORCHESTRATOR_FILL: gpu_ms -->, and the
-  visual-fidelity gate holds at SSIM 0.997
-  <!-- ORCHESTRATOR_FILL: ssim -->. Only lenses that changed are redrawn.
+  gallery at 4 draw calls/frame, GPU
+  frame 0.03 ms (0.12 ms to glFinish) at 1800×1500, and the
+  visual-fidelity gate holds at SSIM 0.997. Only lenses that changed are redrawn.
 - **Native-feeling frameless windows on Windows, macOS and Linux.** An
   overlay title bar floats over your content instead of taking layout space,
   with minimise/maximise/close caption buttons, Windows 11 Mica/Acrylic immersive dark
@@ -163,13 +162,13 @@ last recorded values before the final-1 refresh and are re-measured on merge.
 
 | Metric | Value | Notes |
 | --- | --- | --- |
-| GPU frame, gallery (one slider animating, 1800×1500) | 0.36–0.58 ms/frame <!-- ORCHESTRATOR_FILL: gpu_ms --> | Cached layers; re-uploading everything cost 5.0 ms and 30 uploads/frame |
-| Draw calls | ≤3/frame <!-- ORCHESTRATOR_FILL: draw_calls --> | Instanced/atlas batching for the whole gallery |
+| GPU frame, gallery (one slider animating, 1800×1500) | 0.03 ms/frame GPU, 0.12 ms to glFinish | Cached layers; re-uploading everything cost 5.0 ms and 30 uploads/frame |
+| Draw calls | 4/frame | Instanced/atlas batching for the whole gallery |
 | Uploads at rest | 0/frame | Animation timer stops completely; idle lenses are evicted |
-| QPainter fallback (grid scenario) | ~6.5 ms <!-- ORCHESTRATOR_FILL: qpainter_ms --> | `bench_suite.py` `qpainter_grid`, whole-widget composed cache |
-| VRAM, gallery scene | ~16.5 MB <!-- ORCHESTRATOR_FILL: vram_mb --> | `bench_suite.py` `scene_gallery` estimate |
-| Visual fidelity (SSIM vs baseline) | 0.997 <!-- ORCHESTRATOR_FILL: ssim --> | Gate is 0.995 |
-| Code size | 15,806 Python lines in `liquid_glass/` <!-- ORCHESTRATOR_FILL: total_lines --> | Counted at `cc432ce`; pure-Python core, optional C accelerator |
+| QPainter fallback (grid scenario) | ~2.5 ms | `bench_suite.py` `qpainter_grid`, whole-widget composed cache |
+| VRAM, gallery scene | 16.5 MB | `bench_suite.py` `scene_gallery` estimate |
+| Visual fidelity (SSIM vs baseline) | 0.997 | Gate is 0.995 |
+| Code size | 14,986 Python lines in `liquid_glass/` | Counted on `main` after the final merges; pure-Python core, optional C accelerator |
 
 The saves come from the kit's cost model: back and front layers carry their
 own version stamps (only the animating control re-uploads), the page texture

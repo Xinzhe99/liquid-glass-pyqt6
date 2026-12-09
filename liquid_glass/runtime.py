@@ -1493,14 +1493,14 @@ class GlassRuntime:
             for prep in items:
                 view, cache, cw, ch, _capture = prep
                 _LENS_PACK.pack_into(self._batch_buf, 0, *self._instance_values(page, view, cache, cw, ch))
-                gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, 432, src)
+                gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, _LENS_PACK.size, src)
                 gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
                 self.draw_calls += 1
         else:
             for idx, prep in enumerate(items):
                 view, cache, cw, ch, _capture = prep
-                _LENS_PACK.pack_into(self._batch_buf, idx * 432, *self._instance_values(page, view, cache, cw, ch))
-            gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, len(items) * 432, src)
+                _LENS_PACK.pack_into(self._batch_buf, idx * _LENS_PACK.size, *self._instance_values(page, view, cache, cw, ch))
+            gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, len(items) * _LENS_PACK.size, src)
             gl.glDrawArraysInstanced(G.GL_TRIANGLES, 0, 6, len(items))
             self.draw_calls += 1
         gl.glBindVertexArray(0)
