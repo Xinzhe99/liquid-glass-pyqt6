@@ -7,12 +7,11 @@ Counterexamples found by the tests are recorded here verbatim; they were
 Both counterexample families were fixed at merge time (see the fix notes in
 their sections); the fixes are in `main`, not in the branch that found them.
 
-Result summary (windows platform, PyQt6): **41 passed, 3 xfailed, 0 failed** in
-31.2 s. Headless (`QT_QPA_PLATFORM=offscreen`, PyQt6): **29 passed, 12 skipped,
-3 xfailed, 0 failed** in 10.2 s — the 12 skips are exactly the tests needing a
-GL 3.3 context, which this headless environment cannot create
-("could not create an OpenGL 3.3 context"); every pure/widget-logic check runs
-in both environments.
+Result summary as delivered by the branch (windows platform, PyQt6): **41
+passed, 3 xfailed, 0 failed** in 31.2 s; headless (`QT_QPA_PLATFORM=offscreen`,
+PyQt6): **29 passed, 12 skipped, 3 xfailed, 0 failed** in 10.2 s (the 12 skips
+are the tests needing a GL 3.3 context). After the merge-time fixes below, all
+three xfails are resolved and the suite is fully green.
 
 ---
 
