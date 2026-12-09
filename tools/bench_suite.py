@@ -71,6 +71,76 @@ def _rss_mb() -> float | None:
         return None
 
 
+
+
+class _GpuTimerRing:
+    """4-slot GL_TIME_ELAPSED ring: reads frame i-4’s GPU time at frame i."""
+
+    def __init__(self, gl) -> None:
+        self.gl = gl
+        self.supported = (
+            gl.glGenQueries is not None
+            and gl.glBeginQuery is not None
+            and gl.glEndQuery is not None
+            and gl.glGetQueryObjectui64v is not None
+        )
+        self._ids = [0] * 4
+        self._gen_done = False
+        self._frame = 0
+        self._slot_frame = [-1] * 4
+        self._slot_read = [-1] * 4
+        self.total_ns = 0
+        self.samples = 0
+
+    def _read_slot(self, slot: int) -> None:
+        if self._slot_read[slot] >= self._slot_frame[slot]:
+            return
+        avail = ctypes.c_uint(0)
+        result = ctypes.c_uint64(0)
+        self.gl.glGetQueryObjectuiv(self._ids[slot], 0x8867, ctypes.byref(avail))  # GL_QUERY_RESULT_AVAILABLE
+        if avail.value:
+            self.gl.glGetQueryObjectui64v(self._ids[slot], 0x8866, ctypes.byref(result))  # GL_QUERY_RESULT
+            self.total_ns += result.value
+            self.samples += 1
+            self._slot_read[slot] = self._slot_frame[slot]
+
+    def begin(self) -> None:
+        if not self.supported:
+            return
+        if not self._gen_done:
+            # Query objects must be created with this context current (begin()
+            # is only called from inside a makeCurrent() bracket).
+            arr = (ctypes.c_uint * 4)()
+            self.gl.glGenQueries(4, arr)
+            self._ids = list(arr)
+            self._gen_done = True
+        slot = self._frame % 4
+        self._read_slot(slot)
+        self.gl.glBeginQuery(0x88BF, self._ids[slot])  # GL_TIME_ELAPSED
+        self._slot_frame[slot] = self._frame
+
+    def end(self) -> None:
+        if not self.supported:
+            return
+        self.gl.glEndQuery(0x88BF)
+        self._frame += 1
+
+    def finish(self) -> None:
+        if not self.supported:
+            return
+        self.gl.glFinish()
+        for slot in range(4):
+            self._read_slot(slot)
+
+    def ms_per_frame(self, frames: int) -> float | None:
+        return (self.total_ns / 1e9 * 1000 / frames) if self.samples else None
+
+    def close(self) -> None:
+        if self.supported and self.gl.glDeleteQueries is not None:
+            arr = (ctypes.c_uint * 4)(*self._ids)
+            self.gl.glDeleteQueries(4, arr)
+
+
 def _gradient_image(w: int, h: int) -> QImage:
     img = QImage(w, h, QImage.Format.Format_RGBA8888_Premultiplied)
     img.fill(QColor("#1d2c3a"))
@@ -143,14 +213,18 @@ def _bench_overlay_hud(frames: int) -> dict:
     total_total = 0.0
     transient_peak_kb = 0.0
     runtime.uploads = 0
+    runtime.draw_calls = 0
+    ring = _GpuTimerRing(runtime.gl)
     for i in range(frames):
         slider.setValue(20 + (i * 7) % 70)
         prog.setValue(20 + (i * 7) % 70)
         overlay.makeCurrent()  # PyQt6 returns None here; never branch on it
         tracemalloc.clear_traces()
+        ring.begin()
         t0 = time.perf_counter()
         overlay.paintGL()
         t1 = time.perf_counter()
+        ring.end()
         _cur, peak = tracemalloc.get_traced_memory()
         transient_peak_kb = max(transient_peak_kb, peak / 1024)
         overlay._runtime.gl.glFinish()
@@ -158,10 +232,14 @@ def _bench_overlay_hud(frames: int) -> dict:
         overlay.doneCurrent()
         submit_total += t1 - t0
         total_total += t2 - t0
+    ring.finish()
     _, after_kb = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     result = {
         "case": "overlay_hud",
+        "gpu_render_ms": ring.ms_per_frame(frames),
+        "glfinish_est_ms": (total_total - submit_total) * 1000 / frames,
+        "draw_calls_per_frame": runtime.draw_calls / frames,
         "ms_per_frame": total_total * 1000 / frames,
         "cpu_submit_us": submit_total * 1e6 / frames,
         "uploads_per_frame": runtime.uploads / frames,
@@ -169,6 +247,97 @@ def _bench_overlay_hud(frames: int) -> dict:
         "transient_peak_kb_per_frame": transient_peak_kb,
         "vram_mb": runtime.vram_bytes() / 1e6,
     }
+    ring.close()
+    host.dispose()
+    win.close()
+    QApplication.processEvents()
+    return result
+
+
+
+
+def _bench_stress_100(frames: int) -> dict:
+    """100 GL-assisted HUD widgets (50 sliders, 25 switches, 25 progress bars),
+    all animated every frame -- the instancing stress case."""
+    win = QMainWindow()
+    win.setWindowTitle("stress_100_overlay bench")
+    central = QWidget(win)
+    win.setCentralWidget(central)
+    win.resize(1280, 720)
+    win.show()
+    QApplication.processEvents()
+    host = lg.GlassHost.for_window(win, theme="dark")
+    dpr = max(win.devicePixelRatioF(), 1.0)
+    host.set_backdrop_image(_gradient_image(round(win.width() * dpr), round(win.height() * dpr)))
+    sliders, switches, progs = [], [], []
+    widgets: list[QWidget] = []
+    for i in range(50):
+        s = lg.LiquidSlider(central)
+        s.setOrientation(Qt.Orientation.Horizontal)
+        s.setRange(0, 100)
+        s.setFixedSize(110, 28)
+        s.move(16 + (i % 10) * 124, 16 + (i // 10) * 44)
+        s.show()
+        sliders.append(s)
+        widgets.append(s)
+    for i in range(25):
+        sw = lg.LiquidSwitch(central)
+        sw.setFixedSize(90, 32)
+        sw.move(16 + (i % 10) * 124, 248 + (i // 10) * 44)
+        sw.show()
+        switches.append(sw)
+        widgets.append(sw)
+    for i in range(25):
+        pr = lg.LiquidProgressBar(central)
+        pr.setRange(0, 100)
+        pr.setFixedSize(110, 24)
+        pr.move(16 + (i % 10) * 124, 420 + (i // 10) * 44)
+        pr.show()
+        progs.append(pr)
+        widgets.append(pr)
+    for w in widgets:
+        host.set_assisted(w, True)
+    QApplication.processEvents()
+    overlay = host.overlay
+    runtime = overlay._runtime
+    if runtime is None or not overlay.is_gl_ok():
+        return {"case": "stress_100_overlay", "skipped": "no GL overlay"}
+    tracemalloc.start()
+    gc.collect()
+    _, before_kb = tracemalloc.get_traced_memory()
+    submit_total = 0.0
+    runtime.uploads = 0
+    runtime.draw_calls = 0
+    ring = _GpuTimerRing(runtime.gl)
+    for i in range(frames):
+        for j, s in enumerate(sliders):
+            s.setValue((i * 3 + j * 7) % 100)
+        for j, sw in enumerate(switches):
+            sw.setChecked((i // 20 + j) % 2 == 0)
+        for j, pr in enumerate(progs):
+            pr.setValue((i * 5 + j * 11) % 100)
+        overlay.makeCurrent()
+        ring.begin()
+        t0 = time.perf_counter()
+        overlay.paintGL()
+        t1 = time.perf_counter()
+        ring.end()
+        overlay.doneCurrent()
+        submit_total += t1 - t0
+    ring.finish()
+    _, after_kb = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    result = {
+        "case": "stress_100_overlay",
+        "cpu_submit_us": submit_total * 1e6 / frames,
+        "gpu_render_ms": ring.ms_per_frame(frames),
+        "uploads_per_frame": runtime.uploads / frames,
+        "draw_calls_per_frame": runtime.draw_calls / frames,
+        "tracemalloc_growth_kb_per_frame": (after_kb - before_kb) / 1024 / frames,
+        "vram_mb": runtime.vram_bytes() / 1e6,
+        "widgets": len(widgets),
+    }
+    ring.close()
     host.dispose()
     win.close()
     QApplication.processEvents()
@@ -279,7 +448,9 @@ def _bench_multi_overlay(frames: int) -> dict:
             rt._capture_region = counting_capture  # type: ignore[method-assign]
             rt.render(page)
             rt.uploads = 0
+            rt.draw_calls = 0
             captures = 0
+            ring = _GpuTimerRing(rt.gl)
             t0 = time.perf_counter()
             for i in range(frames):
                 if select.is_open:
@@ -287,19 +458,26 @@ def _bench_multi_overlay(frames: int) -> dict:
                 for c in controls:
                     c.step(1 / 60, False)
                 page.lenses = [v for c in controls if c.visible for v in c.build_views(ctx)]
+                ring.begin()
                 rt.render(page)
+                ring.end()
             t1 = time.perf_counter()
+            ring.finish()
             rt.gl.glFinish()
             bw, bh = rt._backdrop_size
             backdrop_mb = (bw * bh * 4 * 4 / 3 / 1e6) if bw and bh else 0.0
-            return {
+            result = {
                 "case": "multi_overlay",
                 "ms_per_frame": (t1 - t0) * 1000 / frames,
+                "gpu_render_ms": ring.ms_per_frame(frames),
+                "draw_calls_per_frame": rt.draw_calls / frames,
                 "uploads_per_frame": rt.uploads / frames,
                 "captures_per_frame": captures / frames,
                 "backdrop_mb": backdrop_mb,
                 "vram_mb": rt.vram_bytes() / 1e6,
             }
+            ring.close()
+            return result
     except RuntimeError as e:  # pragma: no cover
         return {"case": "multi_overlay", "skipped": str(e)}
 
@@ -323,6 +501,8 @@ def _bench_scene_gallery(frames: int) -> dict:
             page_image_kb = (page.image.sizeInBytes() / 1024) if page.image is not None else 0.0
             rss_before = _rss_mb()
             rt.uploads = 0
+            rt.draw_calls = 0
+            ring = _GpuTimerRing(rt.gl)
             submit_total = 0.0
             total_total = 0.0
             for i in range(frames):
@@ -330,16 +510,22 @@ def _bench_scene_gallery(frames: int) -> dict:
                 for c in controls:
                     c.step(1 / 60, False)
                 page.lenses = [v for c in controls if c.visible for v in c.build_views(ctx)]
+                ring.begin()
                 t0 = time.perf_counter()
                 rt.render(page)
                 t1 = time.perf_counter()
+                ring.end()
                 rt.gl.glFinish()
                 t2 = time.perf_counter()
                 submit_total += t1 - t0
                 total_total += t2 - t0
-            return {
+            ring.finish()
+            result = {
                 "case": "scene_gallery",
                 "ms_per_frame": total_total * 1000 / frames,
+                "gpu_render_ms": ring.ms_per_frame(frames),
+                "glfinish_est_ms": (total_total - submit_total) * 1000 / frames,
+                "draw_calls_per_frame": rt.draw_calls / frames,
                 "cpu_submit_us": submit_total * 1e6 / frames,
                 "uploads_per_frame": rt.uploads / frames,
                 "vram_mb": rt.vram_bytes() / 1e6,
@@ -347,6 +533,8 @@ def _bench_scene_gallery(frames: int) -> dict:
                 "rss_mb_before": rss_before,
                 "rss_mb_after": _rss_mb(),
             }
+            ring.close()
+            return result
     except RuntimeError as e:  # pragma: no cover
         return {"case": "scene_gallery", "skipped": str(e)}
 
@@ -518,6 +706,7 @@ def compare_ssim(dir_a: str, dir_b: str) -> int:
 
 CASES = {
     "overlay_hud": lambda frames: _bench_overlay_hud(frames),
+    "stress_100_overlay": lambda frames: _bench_stress_100(frames),
     "qpainter_grid": lambda frames: _bench_qpainter_grid(frames),
     "multi_overlay": lambda frames: _bench_multi_overlay(frames),
     "scene_gallery": lambda frames: _bench_scene_gallery(frames),

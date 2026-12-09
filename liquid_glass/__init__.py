@@ -116,6 +116,7 @@ from .qt_widgets import (
     LiquidTreeWidget,
     LiquidWidget,
     LiquidWizard,
+    set_animation_clock,
 )
 from .ranges import GlassDoubleSpinBox, GlassRangeSlider
 from .runtime import GlassRuntime, LensView, Page
@@ -256,6 +257,7 @@ __all__ = [
     "render_offscreen",
     "request_glass_surface_format",
     "saturate",
+    "set_animation_clock",
     "step_spring",
     "upgrade_widget",
 ]

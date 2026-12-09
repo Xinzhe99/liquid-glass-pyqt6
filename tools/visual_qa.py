@@ -185,6 +185,15 @@ def _states_window(theme: str) -> QMainWindow:
 
 
 def render_widget_states(out: Path) -> None:
+    # Freeze shimmer animation so successive runs are pixel-stable (SSIM gate).
+    lg.set_animation_clock(lambda: 0.25)
+    try:
+        _render_widget_states_inner(out)
+    finally:
+        lg.set_animation_clock(None)
+
+
+def _render_widget_states_inner(out: Path) -> None:
     images: list[tuple[str, QImage]] = []
     for theme in ("dark", "light"):
         win = _states_window(theme)

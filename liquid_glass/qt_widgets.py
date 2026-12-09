@@ -130,6 +130,18 @@ from .tokens import GLASS_TOKENS, GlassTokens
 
 _logger = logging.getLogger(__name__)
 
+_ANIM_CLOCK = time.monotonic
+
+
+def set_animation_clock(fn) -> None:
+    """Override the animation clock (e.g. deterministic screenshots in tests).
+
+    Pass ``None`` to restore ``time.monotonic``. Widget shimmer/busy phases read
+    their phase from this clock, so tests can freeze them for stable SSIM.
+    """
+    global _ANIM_CLOCK
+    _ANIM_CLOCK = fn or time.monotonic
+
 
 
 def _tokens_of(widget: QWidget) -> GlassTokens:
@@ -950,7 +962,7 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
             accent = _accent_of(self) if self.isEnabled() else _with_alpha(_accent_of(self), 120)
             p.setBrush(accent)
             if self.maximum() == 0:
-                phase = (time.monotonic() / 1.4) % 1.0
+                phase = (_ANIM_CLOCK() / 1.4) % 1.0
                 seg = 0.34
                 start = phase * (1.0 + seg) - seg
                 if horiz:
@@ -1747,6 +1759,7 @@ __all__ = [
     "LiquidTreeWidget",
     "LiquidWidget",
     "LiquidWizard",
+    "set_animation_clock",
 ]
 
 

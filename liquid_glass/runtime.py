@@ -213,6 +213,7 @@ class GlassRuntime:
         gl.glEnableVertexAttribArray(1)
         gl.glVertexAttribPointer(1, 2, G.GL_FLOAT, False, 16, ctypes.c_void_p(8))
         self.uploads = 0
+        self.draw_calls = 0
         # Bound once: the property getters on _GLFunctions and ctypes conversion are per-call costs.
         self._tex_image = gl.glTexImage2D
         self._tex_sub = gl.glTexSubImage2D
@@ -422,6 +423,7 @@ class GlassRuntime:
         gl.glUseProgram(program)
         gl.glBindVertexArray(self.vao.value)
         gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
+        self.draw_calls += 1
 
     def clear(self, color: QColor) -> None:
         gl = self.gl
@@ -656,6 +658,7 @@ class GlassRuntime:
             gl.glUniform4f(self.flat_loc, c.redF(), c.greenF(), c.blueF(), 1.0)
             gl.glBindVertexArray(self.vao.value)
             gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
+            self.draw_calls += 1
 
     def _draw_sequence(self, page: Page, views: list[LensView]) -> None:
         """Draw lenses in order, capturing the backdrop once per overlay group.
@@ -938,6 +941,7 @@ class GlassRuntime:
         gl.glBindVertexArray(self.vao.value)
         self._set_uniforms(view, cw, ch, dpr, page)
         gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
+        self.draw_calls += 1
         view.backdrop_rect = None
 
     def _set_uniforms(self, view: LensView, cw: int, ch: int, dpr: float, page: Page) -> None:

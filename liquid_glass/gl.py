@@ -56,13 +56,34 @@ def _install(names_types):
         setattr(_GLFunctions, name, property(lambda self, n=name, t=typ: self._fn(n, t)))
 
 
+# Functions some drivers/software renderers lack: access returns None (cached)
+# instead of raising, so callers can feature-check with `is not None`.
+_OPTIONAL_FUNCS = {
+    "glDrawArraysInstanced",
+    "glGenQueries",
+    "glDeleteQueries",
+    "glBeginQuery",
+    "glEndQuery",
+    "glGetQueryObjectuiv",
+    "glGetQueryObjectui64v",
+    "glGetProgramBinary",
+    "glProgramBinary",
+}
+
+
 def _fn(self, name, typ):
-    fn = self.__dict__.get(name)
-    if fn is None:
+    if name in self.__dict__:
+        return self.__dict__[name]
+    try:
         for n, f in _load(((name, typ),)):
             fn = f
-        fn.argtypes = _ARGS.get(name)
-        self.__dict__[name] = fn
+    except AttributeError:
+        if name not in _OPTIONAL_FUNCS:
+            raise
+        self.__dict__[name] = None
+        return None
+    fn.argtypes = _ARGS.get(name)
+    self.__dict__[name] = fn
     return fn
 
 
@@ -145,6 +166,16 @@ _ARGS = {
     "glReadBuffer": (_U,),
     "glFinish": (),
     "glGetError": (),
+    # Optional (Phase 2): instancing, timer queries, program binaries.
+    "glDrawArraysInstanced": (_U, _I, _I, _I),
+    "glGenQueries": (_I, ctypes.POINTER(ctypes.c_uint)),
+    "glDeleteQueries": (_I, ctypes.POINTER(ctypes.c_uint)),
+    "glBeginQuery": (_U, _U),
+    "glEndQuery": (_U,),
+    "glGetQueryObjectuiv": (_U, _U, ctypes.POINTER(ctypes.c_uint)),
+    "glGetQueryObjectui64v": (_U, _U, ctypes.POINTER(ctypes.c_uint64)),
+    "glGetProgramBinary": (_U, _I, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint), _V),
+    "glProgramBinary": (_U, _U, _V, _I),
 }
 
 
@@ -220,6 +251,15 @@ _FUNCS = [
     ("glReadBuffer", None),
     ("glFinish", None),
     ("glGetError", ctypes.c_uint),
+    ("glDrawArraysInstanced", None),
+    ("glGenQueries", None),
+    ("glDeleteQueries", None),
+    ("glBeginQuery", None),
+    ("glEndQuery", None),
+    ("glGetQueryObjectuiv", None),
+    ("glGetQueryObjectui64v", None),
+    ("glGetProgramBinary", None),
+    ("glProgramBinary", None),
 ]
 
 _install(_FUNCS)
@@ -272,6 +312,33 @@ GL_DEPTH_TEST = 0x0B71
 GL_BLEND = 0x0BE2
 GL_NEAREST = 0x2600
 GL_EXTENSIONS = 0x1F03
+
+# Phase 2 additions (instancing, compact textures, timer queries, binaries).
+GL_STREAM_DRAW = 0x88E0
+GL_PIXEL_UNPACK_BUFFER = 0x88EC
+GL_PIXEL_PACK_BUFFER = 0x88ED
+GL_RED = 0x1903
+GL_R8 = 0x8229
+GL_RGB = 0x1907
+GL_RGB8 = 0x8051
+GL_RGB565 = 0x8D62
+GL_UNSIGNED_SHORT_5_6_5 = 0x8363
+GL_R11F_G11F_B10F = 0x8C3A
+GL_UNSIGNED_INT_10F_11F_11F_REV = 0x8C3B
+GL_TEXTURE_MAX_LEVEL = 0x813D
+GL_TEXTURE_BASE_LEVEL = 0x813C
+GL_TIME_ELAPSED = 0x88BF
+GL_QUERY_RESULT = 0x8866
+GL_QUERY_RESULT_AVAILABLE = 0x8867
+GL_QUERY_COUNTER_BITS = 0x8864
+GL_PROGRAM_BINARY_LENGTH = 0x8741
+GL_NUM_PROGRAM_BINARY_FORMATS = 0x87FE
+GL_VENDOR = 0x1F00
+GL_RENDERER = 0x1F01
+GL_VERSION = 0x1F02
+GL_MAX_TEXTURE_SIZE = 0x0D33
+GL_MAX_UNIFORM_BLOCK_SIZE = 0x8DFE
+GL_CURRENT_PROGRAM = 0x8B8D
 
 _current: _GLFunctions | None = None
 
