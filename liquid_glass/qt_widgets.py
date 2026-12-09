@@ -40,6 +40,7 @@ from PyQt6.QtCore import (
     QEvent,
     QObject,
     QPoint,
+    QPointF,
     QRectF,
     Qt,
     QTimer,
@@ -47,6 +48,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import (
     QColor,
+    QCursor,
     QFont,
     QFontMetricsF,
     QImage,
@@ -56,6 +58,7 @@ from PyQt6.QtGui import (
     QPalette,
     QPen,
     QPixmap,
+    QRadialGradient,
 )
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import (
@@ -123,7 +126,7 @@ from PyQt6.QtWidgets import (
 
 from . import gl as _glmod
 from .digit_atlas import can_use_digit_atlas, pack_digits
-from .physics import LensState, is_reduced_motion
+from .physics import LensState, get_default_corner_style, is_reduced_motion
 from .runtime import (
     GlassRuntime,
     LensView,
@@ -435,8 +438,9 @@ class LiquidGlassMixin(_MixinBase):
             return
         dpr = max(self.devicePixelRatioF(), 1.0)
         tokens = _tokens_of(self)
+        corner = "squircle" if (self.property("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle") else "round"
         key = (
-            round(rect.width()), round(rect.height()), round(radius * 2) / 2,
+            corner, round(rect.width()), round(rect.height()), round(radius * 2) / 2,
             tokens.surface, tokens.frost_center, tokens.frost_edge,
             _accent_of(self).rgba() if accent_fill else 0,
             accent_fill, pressed, flat, self.isEnabled(), round(dpr, 2),
@@ -465,8 +469,13 @@ class LiquidGlassMixin(_MixinBase):
             return
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        path = QPainterPath()
-        path.addRoundedRect(r, radius, radius)
+        if self.property("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
+            from .painter import squircle_path
+
+            path = squircle_path(r, radius)
+        else:
+            path = QPainterPath()
+            path.addRoundedRect(r, radius, radius)
         p.setClipPath(path)
         grad = QLinearGradient(r.topLeft(), r.bottomLeft())
         if flat and not accent_fill:
@@ -501,7 +510,12 @@ class LiquidGlassMixin(_MixinBase):
             rim_alpha = 92 if dark else 170
             p.setPen(QPen(QColor(255, 255, 255, rim_alpha if not accent_fill else 110), 1.0))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            if self.property("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
+                from .painter import squircle_path
+
+                p.drawPath(squircle_path(r.adjusted(0.5, 0.5, -0.5, -0.5), radius))
+            else:
+                p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
         if not self.isEnabled():
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -563,7 +577,39 @@ class LiquidGlassMixin(_MixinBase):
         if pix is not None:
             p = QPainter(self)
             p.drawPixmap(0, 0, pix)
+            self._paint_specular_follow(p)
             p.end()
+
+    def mouseMoveEvent(self, e) -> None:
+        super().mouseMoveEvent(e)
+        if getattr(self, "specular_follow", True) and self.underMouse() and not is_reduced_motion():
+            self.update()
+
+    def _paint_specular_follow(self, p: QPainter) -> None:
+        """Cursor-tracking rim highlight drawn over the composed cache entry.
+
+        The cursor position never enters the composed-cache key, so mouse
+        motion repaints (cache hit + this overlay) instead of re-rasterising.
+        """
+        if is_reduced_motion() or not getattr(self, "specular_follow", True):
+            return
+        if not self.underMouse() or self.width() <= 4 or self.height() <= 4:
+            return
+        cursor = self.mapFromGlobal(QCursor.pos())
+        rect = self._liquid_frame_rect()
+        prop_radius = self.property("liquidRadius")
+        radius = float(prop_radius) if isinstance(prop_radius, (int, float)) and prop_radius else min(18.0, min(rect.width(), rect.height()) / 2)
+        span = max(rect.width(), rect.height()) * 0.75
+        grad = QRadialGradient(QPointF(cursor), span)
+        grad.setColorAt(0.0, QColor(255, 255, 255, 46))
+        grad.setColorAt(0.55, QColor(255, 255, 255, 18))
+        grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setPen(QPen(grad, 1.5))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(rect.adjusted(0.75, 0.75, -0.75, -0.75), max(2.0, radius), max(2.0, radius))
+        p.restore()
 
     def _liquid_frame_rect(self) -> QRectF:
         """Rect the rim should hug (frame sub-element for framed widgets)."""

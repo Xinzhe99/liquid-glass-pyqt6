@@ -128,6 +128,8 @@ class LensState:
     frost_center: int | None = None
     frost_edge: int | None = None
     visible: bool = True
+    # 0 = round corners (default, pixel-identical to the kit), 1 = squircle.
+    corner_style: float = 0.0
     # Filled by the runtime: the lens-derived uniform values, packed once per state.
     uvals: tuple | None = field(default=None, compare=False, repr=False)
 
@@ -150,9 +152,34 @@ class GlassOptics:
     shadow_opacity: float = 0.12
     shadow_softness: float = 34.0
     shadow_offset: float = 22.0
+    corner_style: str = "round"  # "round" (default) | "squircle"
 
 
 SLIDER_OPTICS = GlassOptics()
+
+_DEFAULT_CORNER_STYLE = "round"
+_CORNER_STYLES = ("round", "squircle")
+
+
+def set_default_corner_style(style: str) -> None:
+    """App-wide corner style: ``"round"`` (default) or ``"squircle"``."""
+    global _DEFAULT_CORNER_STYLE
+    if style not in _CORNER_STYLES:
+        raise ValueError(f"Unknown corner style {style!r}; expected one of {_CORNER_STYLES}")
+    _DEFAULT_CORNER_STYLE = style
+
+
+def get_default_corner_style() -> str:
+    return _DEFAULT_CORNER_STYLE
+
+
+def corner_style_value(optics: GlassOptics | None = None) -> float:
+    """1.0 when squircle is in effect for ``optics`` (or the global default), else 0.0."""
+    if _DEFAULT_CORNER_STYLE == "squircle":
+        return 1.0
+    if optics is not None and optics.corner_style == "squircle":
+        return 1.0
+    return 0.0
 
 
 def scaled(o: GlassOptics, k: float) -> GlassOptics:
@@ -174,6 +201,7 @@ def scaled(o: GlassOptics, k: float) -> GlassOptics:
         shadow_opacity=o.shadow_opacity,
         shadow_softness=o.shadow_softness * k,
         shadow_offset=o.shadow_offset * k,
+        corner_style=o.corner_style,
     )
 
 
@@ -209,6 +237,7 @@ def pressed_lens(
         "shadow_opacity": o.shadow_opacity * lerp(0.55, 1, pc) * clear,
         "shadow_softness": o.shadow_softness * lerp(0.6, 1, pc),
         "shadow_offset": o.shadow_offset * lerp(0.5, 1, pc),
+        "corner_style": corner_style_value(o),
     }
 
 

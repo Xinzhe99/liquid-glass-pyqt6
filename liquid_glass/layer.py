@@ -22,6 +22,7 @@ from .physics import (
     LensState,
     S,
     clamp,
+    corner_style_value,
     lerp,
     rubber_band,
     saturate,
@@ -136,6 +137,11 @@ class GlassControl(QObject):
         self.glow_at = (0.0, 0.0)
         self.pull_x = S()
         self.pull_y = S()
+        # Specular follow (P3): cursor-tracking highlight, decays to 0 at rest.
+        self.specular_follow = True
+        self._cursor_lx = 0.0
+        self._cursor_ly = 0.0
+        self._cursor_alpha = 0.0
         self._pull_from = QPointF(0, 0)
         self._pull_target = (0.0, 0.0)
         self._pull_held = False
@@ -316,6 +322,12 @@ class GlassControl(QObject):
         self.pointer = point
         was = self.hovered
         self.hovered = self.contains(point)
+        if self.specular_follow and self.hovered:
+            c = self.lens_center()
+            u = self.unit()
+            self._cursor_lx = (point.x() - c.x()) / u
+            self._cursor_ly = (point.y() - c.y()) / u
+            self._cursor_alpha = 1.0
         if self.hovered != was:
             self.version += 1
         if pressed and self.pull_enabled and self.pressed:
@@ -390,6 +402,12 @@ class GlassControl(QObject):
 
     # -- springs --------------------------------------------------------------------------
     def step(self, dt: float, reduced: bool) -> bool:
+        _alpha_before = self._cursor_alpha
+        if self.specular_follow and self.hovered and self.pointer_active:
+            self._cursor_alpha = min(1.0, self._cursor_alpha + dt * 10.0)
+        elif self._cursor_alpha > 0.0:
+            self._cursor_alpha = max(0.0, self._cursor_alpha - dt / 0.2)
+        specular_moving = self._cursor_alpha != _alpha_before
         if reduced:
             self.press.x = 1.0 if self.pressed else 0.0
             self.press.v = 0.0
@@ -403,7 +421,7 @@ class GlassControl(QObject):
             self.glow.v = 0.0
             self.light_mix = 1.0 if self.pointer_active else 0.0
             moving = self.step_extra(dt, reduced)
-            return moving
+            return moving or specular_moving
 
         hov = 1.0 if self.hovered and self.swell else 0.0
         down = 1.0 if self.pressed and self.swell else 0.0
@@ -436,7 +454,7 @@ class GlassControl(QObject):
         light_moving = abs(self.light_mix - mix_target) > 0.0 or e or self.glow.x not in (0.0, 1.0)
 
         extra = self.step_extra(dt, reduced)
-        moving = a or b or c or d or f or g or light_moving or extra
+        moving = a or b or c or d or f or g or light_moving or extra or specular_moving
         if moving:
             self.version += 1
         return moving
@@ -504,6 +522,7 @@ class GlassControl(QObject):
             shift_x=0.0,
             frost_center=int(self.tint.rgba()) if self.tint is not None else None,
             frost_edge=int(self.tint.darker(125).rgba()) if self.tint is not None else None,
+            corner_style=corner_style_value(o),
         )
 
     def light(self, ctx: Ctx) -> tuple[tuple[float, float], float, tuple[float, float, float, float]]:
@@ -540,7 +559,7 @@ class GlassControl(QObject):
         # The pointer only shapes the view when cursor light can actually show: with
         # cursor_light off (or the mix settled at 0) mouse motion must not rebuild
         # every LensView and its paint closures on every move.
-        track_pointer = self.cursor_light and self.light_mix > 0.0
+        track_pointer = (self.cursor_light and self.light_mix > 0.0) or (self.specular_follow and self._cursor_alpha > 0.0)
         key = (
             self.version, self.front_version, c.x(), c.y(), c.width(), c.height(),
             ctx.theme, ctx.surface.rgba(),
@@ -579,6 +598,13 @@ class GlassControl(QObject):
         c = self.canvas_rect()
         lens = self._lens_cached(ctx)
         light_dir, light_mix, light = self._light_cached(ctx)
+        if self.specular_follow and self._cursor_alpha > 0.001:
+            light = (
+                self._cursor_lx,
+                self._cursor_ly,
+                max(lens.hx, lens.hy) * 1.15,
+                0.16 * self._cursor_alpha,
+            )
         r = self.rect
         box = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
         back_b, front_b = self.layer_bounds()

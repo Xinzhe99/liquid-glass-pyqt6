@@ -1473,7 +1473,7 @@ class GlassRuntime:
             atlas_uv[0], atlas_uv[1], atlas_uv[2], atlas_uv[3],
             tint[0], tint[1], tint[2], 1.0 if cache.front_mode == 1 else 0.0,
             0.0, 0.0, float(cw), float(ch),
-            0.0, 0.0, 0.0, 0.0,
+            v[25], 0.0, 0.0, 0.0,
             pp[0], pp[1], pp[2], pp[3] * dpr,
             pr[0] * dpr, pr[1] * dpr, pr[2] * dpr, pr[3] * dpr,
             tc[0] * tc[3], tc[1] * tc[3], tc[2] * tc[3], tc[3],
@@ -1556,7 +1556,7 @@ class GlassRuntime:
                 lens.blur_center, lens.blur_edge, lens.top_refl, lens.frost, lens.inner,
                 lens.rim, lens.caustic, 1.0 if lens.visible else 0.0,
                 lens.shadow_softness, lens.shadow_offset, lens.shadow_opacity,
-                lens.frost_center, lens.frost_edge,
+                lens.frost_center, lens.frost_edge, lens.corner_style,
             )
         return v
 
@@ -1573,7 +1573,7 @@ class GlassRuntime:
             _o_caustic, o_light, _o_lenson, o_fghide, _o_shsoft, _o_shoff, _o_shop,
             o_pagerect, o_hasback, o_hasfront, o_backrect, o_frontrect,
             o_procparams, o_procrect, o_proctrack, o_procaccent,
-            o_digitrect, o_digitcolor, o_digitidx0, o_digitidx1,
+            o_digitrect, o_digitcolor, o_digitidx0, o_digitidx1, _o_cornerstyle,
         ) = self._ubo_tuple
         i = o_size
         buf[i] = cw
@@ -1591,7 +1591,7 @@ class GlassRuntime:
                 lens.blur_center, lens.blur_edge, lens.top_refl, lens.frost, lens.inner,
                 lens.rim, lens.caustic, 1.0 if lens.visible else 0.0,
                 lens.shadow_softness, lens.shadow_offset, lens.shadow_opacity,
-                lens.frost_center, lens.frost_edge,
+                lens.frost_center, lens.frost_edge, lens.corner_style,
             )
         i = o_center
         buf[i] = v[0]
@@ -1707,7 +1707,7 @@ UNIFORMS = (
     "uLight", "uLensOn", "uFgHide", "uShSoft", "uShOff", "uShOp", "uPageRect", "uHasBack", "uHasFront",
     "uBackRect", "uFrontRect",
     "uProcParams", "uProcRect", "uProcTrackCol", "uProcAccentCol",
-    "uDigitRect", "uDigitColor", "uDigitIdx0", "uDigitIdx1",
+    "uDigitRect", "uDigitColor", "uDigitIdx0", "uDigitIdx1", "uCornerStyle",
 )
 
 # Scalar block members, with their index in the tuple LensState.uvals.
@@ -1715,6 +1715,7 @@ _LENS_SCALARS = (
     ("uRadius", 6), ("uBevel", 7), ("uRefract", 8), ("uMag", 10), ("uDisp", 11),
     ("uBlurC", 12), ("uBlurE", 13), ("uTopRefl", 14), ("uFrost", 15), ("uInner", 16),
     ("uRim", 17), ("uCaustic", 18), ("uLensOn", 19), ("uShSoft", 20), ("uShOff", 21), ("uShOp", 22),
+    ("uCornerStyle", 25),
 )
 
 

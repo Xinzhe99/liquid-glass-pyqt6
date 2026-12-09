@@ -60,6 +60,7 @@ vec4 uDigitIdx1;
 float uFrontAtlasMode;
 vec4 uFrontAtlasUv;
 vec4 uFrontTint;
+float uCornerStyle;
 #else
 layout(std140) uniform Lens {
 vec2 uSize;
@@ -106,6 +107,7 @@ vec4 uDigitRect;
 vec4 uDigitColor;
 vec4 uDigitIdx0;
 vec4 uDigitIdx1;
+float uCornerStyle;
 };
 #endif
 uniform sampler2D uBack;
@@ -121,6 +123,24 @@ out vec4 outColor;
 
 float sdfDist(vec2 qq) {
   return length(max(qq, 0.0)) + min(max(qq.x, qq.y), 0.0) - uRadius;
+}
+
+// Continuous-curvature superellipse (Apple-style squircle, exponent n ~= 4.0)
+float sdfSquircle(vec2 local, vec2 halfSz, float radius) {
+  float r = min(radius, min(halfSz.x, halfSz.y));
+  vec2 inner = max(halfSz - vec2(r), vec2(0.0));
+  vec2 q = max(abs(local) - inner, vec2(0.0));
+  if (r <= 0.001) {
+    vec2 d = abs(local) - halfSz;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+  }
+  // Lp-norm with p = 4 (smooth G2 curvature transition into flat edges)
+  vec2 qn = q / r;
+  vec2 q2 = qn * qn;
+  float lp = pow(q2.x * q2.x + q2.y * q2.y, 0.25);
+  vec2 d = abs(local) - halfSz;
+  float inside = min(max(d.x, d.y), 0.0);
+  return (q.x > 0.0 || q.y > 0.0) ? (lp - 1.0) * r : inside;
 }
 
 // Sample a tight-bounds layer texture: rect is (x, y, w, h) in canvas device px.
@@ -302,6 +322,7 @@ void main() {
   uFrontRect = L.p14;
   uFrontAtlasUv = L.p15;
   uFrontTint = L.p16;
+  uCornerStyle = L.p18.x;
   uBackRect = L.p17;
   uProcParams = L.p19; uProcRect = L.p20; uProcTrackCol = L.p21; uProcAccentCol = L.p22;
   uDigitRect = L.p23; uDigitColor = L.p24; uDigitIdx0 = L.p25; uDigitIdx1 = L.p26;
@@ -312,7 +333,7 @@ void main() {
 
   vec2 local = (p - uCenter) / uStretch;
   vec2 q = (abs(local) - uHalf) + vec2(uRadius);
-  float dist = sdfDist(q);
+  float dist = (uCornerStyle > 0.5) ? sdfSquircle(local, uHalf, uRadius) : sdfDist(q);
 
   float aa = max(fwidth(dist), 0.0001);
   float mask = smoothstep(aa, -aa, dist) * uLensOn;

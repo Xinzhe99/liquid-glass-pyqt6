@@ -69,6 +69,37 @@ def load_fonts() -> None:
         QFontDatabase.addApplicationFont(str(path))
 
 
+def squircle_path(rect: QRectF, radius: float) -> QPainterPath:
+    """Superellipse-style rounded rect path (continuous curvature, no G1 kink).
+
+    Each corner is a cubic Bezier whose endpoints extend ``min(r * 1.28,
+    half_side)`` along the edges with control points at 0.45 of that extent,
+    approximating Apple's squircle. Always stays inside ``rect``.
+    """
+    path = QPainterPath()
+    w, h = rect.width(), rect.height()
+    if w <= 0 or h <= 0:
+        return path
+    r = max(0.0, min(radius, min(w, h) / 2))
+    if r <= 0.001:
+        path.addRect(rect)
+        return path
+    ext = min(r * 1.28, min(w, h) / 2)
+    c = ext * 0.45
+    x0, y0, x1, y1 = rect.left(), rect.top(), rect.right(), rect.bottom()
+    path.moveTo(x0 + ext, y0)
+    path.lineTo(x1 - ext, y0)
+    path.cubicTo(x1 - ext + c, y0, x1, y0 + ext - c, x1, y0 + ext)
+    path.lineTo(x1, y1 - ext)
+    path.cubicTo(x1, y1 - ext + c, x1 - ext + c, y1, x1 - ext, y1)
+    path.lineTo(x0 + ext, y1)
+    path.cubicTo(x0 + ext - c, y1, x0, y1 - ext + c, x0, y1 - ext)
+    path.lineTo(x0, y0 + ext)
+    path.cubicTo(x0, y0 + ext - c, x0 + ext - c, y0, x0 + ext, y0)
+    path.closeSubpath()
+    return path
+
+
 def fill_round(p: QPainter, rect: QRectF, radius: float, c: QColor) -> None:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(c)
