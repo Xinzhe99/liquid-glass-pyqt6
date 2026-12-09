@@ -134,6 +134,27 @@ class OpticsMicroTest(unittest.TestCase):
         button.update()
         self.assertFalse(button.grab().isNull())
 
+    def test_value_digits_are_compact_and_percent_fits_atlas(self) -> None:
+        from liquid_glass.controls import GlassSlider
+        from liquid_glass.more import GlassProgressBar
+        from liquid_glass.painter import font as painter_font
+
+        slider = GlassSlider(QRectF(40, 40, 300, 16), value=62, label="Volume")
+        overlay = slider.digit_overlay(_ctx())
+        self.assertIsNotNone(overlay)
+        assert overlay is not None
+        self.assertLessEqual(overlay[1][3], 14.0)  # compact 10px digits, not 12px/18px-tall
+        progress = GlassProgressBar(QRectF(40, 90, 300, 10), value=62, label="62%")
+        poverlay = progress.digit_overlay(_ctx())
+        self.assertIsNotNone(poverlay)
+        assert poverlay is not None
+        self.assertEqual(poverlay[0], "62%")
+        self.assertLessEqual(poverlay[1][3], 13.0)
+        # The '%' glyph drawn into the atlas must fit its cell (22px at font 20).
+        from PyQt6.QtGui import QFontMetricsF
+
+        self.assertLessEqual(QFontMetricsF(painter_font(20)).horizontalAdvance("%"), 22.0)
+
     def test_liquid_card_squircle_property(self) -> None:
         card = LiquidCard("Title", "Body")
         self.addCleanup(card.deleteLater)

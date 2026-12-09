@@ -483,8 +483,8 @@ class GlassSlider(GlassControl):
         text = str(round(self.raw_value))
         # Tight-width rect (right-aligned in the old 56px slot) so glyphs keep
         # their natural advance instead of stretching across the slot.
-        tw = QFontMetricsF(P.font(12)).horizontalAdvance(text)
-        rect = (self.MARGIN[0] * u + self.host_width() - tw, self.MARGIN[1] * u - 26, tw, 18.0)
+        tw = QFontMetricsF(P.font(10)).horizontalAdvance(text)
+        rect = (self.MARGIN[0] * u + self.host_width() - tw, self.MARGIN[1] * u - 24, tw, 14.0)
         return (text, rect, rgba_tuple(QColor(t.text_muted)))
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
@@ -495,7 +495,7 @@ class GlassSlider(GlassControl):
             P.text(p, self.label, QRectF(self.MARGIN[0] * u, y - 26, self.host_width() - 60, 18), 12, QColor(t.text), align=Qt.AlignmentFlag.AlignLeft)
         if not can_use_digit_atlas(str(round(self.raw_value))):
             # Value drawn by digit sprites otherwise (see digit_overlay).
-            P.text(p, str(round(self.raw_value)), QRectF(self.MARGIN[0] * u + self.host_width() - 56, y - 26, 56, 18), 12, QColor(t.text_muted), align=Qt.AlignmentFlag.AlignRight)
+            P.text(p, str(round(self.raw_value)), QRectF(self.MARGIN[0] * u + self.host_width() - 56, y - 24, 56, 14), 10, QColor(t.text_muted), align=Qt.AlignmentFlag.AlignRight)
         super().paint_front(p, box, ctx)
 
 

@@ -308,11 +308,11 @@ class GlassProgressBar(GlassControl):
         t = _tokens(ctx)
         u = self._unit
         box = self.box()
-        fm = QFontMetricsF(P.font(12, QFont.Weight.DemiBold))
+        fm = QFontMetricsF(P.font(10, QFont.Weight.DemiBold))
         tw = fm.horizontalAdvance(text)
         cap_x = box.x() + saturate(self.value_spring.x) * box.width()
         cx = min(max(cap_x, box.x() + tw / 2), box.right() - tw / 2)
-        rect = (cx - tw / 2, self.MARGIN[1] * u - 20, tw, 16.0)
+        rect = (cx - tw / 2, self.MARGIN[1] * u - 22, tw, 13.0)
         return (text, rect, rgba_tuple(QColor(t.text)))
 
     def set_busy(self, busy: bool) -> None:
@@ -399,15 +399,15 @@ class GlassProgressBar(GlassControl):
             track_top = self.MARGIN[1] * u
             label_h = 16.0
             if dynamic and not self.busy:
-                fm = QFontMetricsF(P.font(12, QFont.Weight.DemiBold))
+                fm = QFontMetricsF(P.font(10, QFont.Weight.DemiBold))
                 tw = fm.horizontalAdvance(text)
                 cap_x = box.x() + saturate(self.value_spring.x) * box.width()
                 cx = min(max(cap_x, box.x() + tw / 2), box.right() - tw / 2)
                 P.text(
                     p,
                     text,
-                    QRectF(cx - tw / 2, track_top - label_h - 4, tw, label_h),
-                    12,
+                    QRectF(cx - tw / 2, track_top - 20, tw, 13),
+                    10,
                     QColor(t.text),
                     weight=P.QFont.Weight.DemiBold,
                     align=Qt.AlignmentFlag.AlignCenter,

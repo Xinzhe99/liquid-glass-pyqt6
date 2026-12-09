@@ -45,7 +45,7 @@ class DigitAtlas:
         tex = self._tex.get(dpr)
         if tex:
             return tex
-        cell_w = max(4, round(16 * dpr))
+        cell_w = max(4, round(22 * dpr))  # wide enough that '%' (advance ~20px at this size) is not clipped
         cell_h = max(6, round(24 * dpr))
         img = QImage(cell_w * 16, cell_h, QImage.Format.Format_Grayscale8)
         img.fill(0)

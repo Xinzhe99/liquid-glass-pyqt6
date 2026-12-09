@@ -355,10 +355,10 @@ class GlassRangeSlider(GlassControl):
         value = self.low if which == "low" else self.high
         text = self._format_value(value)
         use_digit = self.show_values and can_use_digit_atlas(text)
-        _tw = QFontMetricsF(P.font(11.0)).horizontalAdvance(text)
+        _tw = QFontMetricsF(P.font(10.0)).horizontalAdvance(text)
         _cx = box.x() + self.thumb_x(which)
         _dx = min(max(_cx - _tw / 2, box.x()), max(box.x(), box.right() - _tw))
-        digit_rect = (_dx, box.bottom() - 14.0, _tw, 14.0)
+        digit_rect = (_dx, box.bottom() - 12.0, _tw, 12.0)
         return LensView(
             key=(id(self), which),
             left=canvas.x(),
@@ -426,7 +426,7 @@ class GlassRangeSlider(GlassControl):
                     p,
                     self._format_value(value),
                     QRectF(x, y, 48.0, h),
-                    11.0,
+                    10.0,
                     QColor(t.text_muted),
                     align=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
                 )
