@@ -446,6 +446,22 @@ class GlassSlider(GlassControl):
         self._drag = None
         self.version += 1
 
+    def key_press(self, e) -> bool:
+        key = e.key()
+        if key in (Qt.Key.Key_Right, Qt.Key.Key_Up):
+            self.set_value(self.raw_value + self.step_value)
+            return True
+        if key in (Qt.Key.Key_Left, Qt.Key.Key_Down):
+            self.set_value(self.raw_value - self.step_value)
+            return True
+        if key == Qt.Key.Key_Home:
+            self.set_value(self.minimum)
+            return True
+        if key == Qt.Key.Key_End:
+            self.set_value(self.maximum)
+            return True
+        return False
+
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
         u = self._unit
@@ -546,6 +562,18 @@ class GlassTabs(GlassControl):
 
     def activate(self) -> None:
         pass
+
+    def key_press(self, e) -> bool:
+        if not self.options:
+            return False
+        key = e.key()
+        if key in (Qt.Key.Key_Right, Qt.Key.Key_Down):
+            self.set_index((self.index + 1) % len(self.options))
+            return True
+        if key in (Qt.Key.Key_Left, Qt.Key.Key_Up):
+            self.set_index((self.index - 1) % len(self.options))
+            return True
+        return False
 
     def set_index(self, i: int) -> None:
         """Select an option; emits currentChanged like a click."""

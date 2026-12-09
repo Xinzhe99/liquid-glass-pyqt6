@@ -123,7 +123,7 @@ from PyQt6.QtWidgets import (
 
 from . import gl as _glmod
 from .digit_atlas import can_use_digit_atlas, pack_digits
-from .physics import LensState
+from .physics import LensState, is_reduced_motion
 from .runtime import GlassRuntime, LensView, Page
 from .style import _parse_color
 from .tokens import (
@@ -1025,8 +1025,25 @@ class LiquidSwitch(LiquidGlassMixin, QCheckBox):
         self._switch_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._switch_anim.valueChanged.connect(self._on_switch_anim)
         self.toggled.connect(self._on_toggled)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._sync_accessible_name()
+
+    def _sync_accessible_name(self) -> None:
+        if not self.accessibleName():
+            self.setAccessibleName(self.text() or "Switch")
+
+    def setText(self, text: str) -> None:
+        old = self.text()
+        super().setText(text)
+        if not self.accessibleName() or self.accessibleName() == old:
+            self.setAccessibleName(text or "Switch")
 
     def _on_toggled(self, checked: bool) -> None:
+        if is_reduced_motion():
+            self._switch_anim.stop()
+            self._switch_pos = 1.0 if checked else 0.0
+            self.update()
+            return
         self._switch_anim.stop()
         self._switch_anim.setStartValue(self._switch_pos)
         self._switch_anim.setEndValue(1.0 if checked else 0.0)
@@ -1093,15 +1110,21 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
         # The percentage text is front content in GL-assisted mode: value changes
         # must repaint the front layer (sliders/labels keep static fronts instead).
         self.valueChanged.connect(self._bump_front_ver)
-        if self.maximum() == 0:
-            self._busy_timer.start()
+        self._sync_busy_timer()
 
-    def setMaximum(self, maximum: int) -> None:
-        super().setMaximum(maximum)
-        if maximum == 0:
+    def _sync_busy_timer(self) -> None:
+        if self.maximum() == 0 and not is_reduced_motion():
             self._busy_timer.start()
         else:
             self._busy_timer.stop()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._sync_busy_timer()
+
+    def setMaximum(self, maximum: int) -> None:
+        super().setMaximum(maximum)
+        self._sync_busy_timer()
 
     def paintEvent(self, e) -> None:
         horiz = self.orientation() == Qt.Orientation.Horizontal
@@ -1143,7 +1166,7 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
             accent = _accent_of(self) if self.isEnabled() else _with_alpha(_accent_of(self), 120)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(accent)
-            phase = (_ANIM_CLOCK() / 1.4) % 1.0
+            phase = 0.5 if is_reduced_motion() else (_ANIM_CLOCK() / 1.4) % 1.0
             seg = 0.34
             start = phase * (1.0 + seg) - seg
             if horiz:
@@ -1313,6 +1336,24 @@ class LiquidLabel(LiquidGlassMixin, QLabel):
             p.drawText(QRectF(self.rect()), flags, self.text())
 
 
+class LiquidBadge(LiquidLabel):
+    """A short status label (LiquidLabel variant) with an accessible name."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        if not self.property("role"):
+            self.setProperty("role", "accent")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        if not self.accessibleName():
+            self.setAccessibleName(self.text() or "Badge")
+
+    def setText(self, text: str) -> None:
+        old = self.text()
+        super().setText(text)
+        if not self.accessibleName() or self.accessibleName() == old:
+            self.setAccessibleName(text or "Badge")
+
+
 class LiquidCard(LiquidGlassMixin, QWidget):
     """Frosted container pane with an optional title/body header and a layout.
     Children paint above the glass; use as any other container widget."""
@@ -1363,6 +1404,9 @@ class LiquidFloatingBar(LiquidGlassMixin, QWidget):
         super().__init__(parent, **kwargs)
         self._init_liquid()
         self.setAutoFillBackground(False)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        if not self.accessibleName():
+            self.setAccessibleName(self.objectName() or "Floating bar")
         from PyQt6.QtWidgets import QHBoxLayout
 
         layout = QHBoxLayout(self)
@@ -2014,6 +2058,7 @@ class GlassHost(QObject):
 __all__ = [
     "GlassHost",
     "GlassOverlay",
+    "LiquidBadge",
     "LiquidButton",
     "LiquidCalendarWidget",
     "LiquidCard",

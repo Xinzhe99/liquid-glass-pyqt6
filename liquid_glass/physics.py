@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 
 try:
@@ -15,12 +16,32 @@ class Spring(Protocol):
     v: float
 
 
+_REDUCED_MOTION: bool | None = None
+
+
+def set_reduced_motion(enabled: bool | None) -> None:
+    """True: snap springs immediately; False: always animate; None: follow env."""
+    global _REDUCED_MOTION
+    _REDUCED_MOTION = enabled
+
+
+def is_reduced_motion() -> bool:
+    """Whether motion should be reduced (programmatic setting wins, else env)."""
+    if _REDUCED_MOTION is not None:
+        return _REDUCED_MOTION
+    return os.environ.get("LIQUID_GLASS_REDUCED_MOTION", "").lower() in ("1", "true", "yes")
+
+
 def step_spring(s: Spring, target: float, omega: float, zeta: float, dt: float) -> bool:
     """Damped spring toward ``target`` (omega = speed, zeta = damping ratio; 1 = critical).
 
     Returns True while it still moves.
     """
     if s.v == 0.0 and s.x == target:  # at rest: the integration below would keep it there
+        return False
+    if is_reduced_motion():
+        s.x = target
+        s.v = 0.0
         return False
     d = s.x - target
     if zeta > 0.9995:

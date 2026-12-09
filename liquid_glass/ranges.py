@@ -295,10 +295,10 @@ class GlassRangeSlider(GlassControl):
 
     def key_press(self, e: QKeyEvent) -> bool:
         key = e.key()
-        if key not in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+        if key not in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down):
             return False
         step = self.step_value if self.step_value > 0 else max((self.maximum - self.minimum) / 100.0, 1e-6)
-        delta = -step if key == Qt.Key.Key_Left else step
+        delta = -step if key in (Qt.Key.Key_Left, Qt.Key.Key_Down) else step
         if self.active_thumb == "low":
             self.set_low(self.low + delta)
         else:

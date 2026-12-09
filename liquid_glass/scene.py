@@ -11,6 +11,7 @@ from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 
 from . import gl as G
 from .layer import Ctx, GlassControl
+from .physics import is_reduced_motion
 from .runtime import GlassRuntime, Page
 from .tokens import (
     GLASS_TOKENS,
@@ -287,7 +288,7 @@ class GlassScene(QOpenGLWidget):
             if c in self._moving or now != c._tick_seen:
                 c._tick_seen = now
                 self._moving.discard(c)
-                if c.step(dt, self._reduced):
+                if c.step(dt, self._reduced or is_reduced_motion()):
                     moving = True
         if self._sweep is not None:
             self._sweep[0] = min(1.0, self._sweep[0] + dt / 0.75)
@@ -376,35 +377,76 @@ class GlassScene(QOpenGLWidget):
         super().leaveEvent(e)
 
     # -- keyboard -------------------------------------------------------------------------
+    def _focus_list(self) -> list[GlassControl]:
+        """Focusable controls right now (visibility can change after construction)."""
+        self._focus = [c for c in self.controls if c.visible and c.focusable]
+        return self._focus
+
+    def _focused_control(self) -> GlassControl | None:
+        lst = self._focus_list()
+        if 0 <= self._focus_index < len(lst) and lst[self._focus_index].focused:
+            return lst[self._focus_index]
+        for i, c in enumerate(lst):
+            if c.focused:
+                self._focus_index = i
+                return c
+        if 0 <= self._focus_index < len(lst):
+            return lst[self._focus_index]
+        return None
+
     def _set_focus(self, c: GlassControl, keyboard: bool = True) -> None:
-        for other in self._focus:
+        lst = self._focus_list()
+        for other in lst:
             if other is not c:
                 other.focus_out()
         c.focus_in(visible=keyboard)
-        self._focus_index = self._focus.index(c) if c in self._focus else -1
+        self._focus_index = lst.index(c) if c in lst else -1
+
+    def _close_any_popup(self) -> bool:
+        """Close the topmost open popup/dialog/menu, if any."""
+        for c in reversed(self.controls):
+            if not c.visible or not getattr(c, "is_open", False):
+                continue
+            for name in ("close_panel", "close_menu", "close_dialog", "dismiss"):
+                close = getattr(c, name, None)
+                if callable(close):
+                    close()
+                    return True
+        return False
 
     def keyPressEvent(self, e: QKeyEvent) -> None:
         key = e.key()
+        _mods = e.modifiers()
+        modifiers = _mods.value if hasattr(_mods, "value") else _mods
         modal = self._modal()
         if modal is not None:
-            if modal.key_press(e):
+            if modal.on_key(key, modifiers) or modal.key_press(e):
                 self.wake()
                 return
             if key == Qt.Key.Key_Escape:
                 modal.activate()
                 self.wake()
                 return
-        if modal is None and 0 <= self._focus_index < len(self._focus) and self._focus[self._focus_index].key_press(e):
+        if modal is None and key == Qt.Key.Key_Escape and self._close_any_popup():
             self.wake()
             return
-        if modal is None and key == Qt.Key.Key_Tab and self._focus:
-            step = -1 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
-            self._focus_index = (self._focus_index + step) % len(self._focus)
-            self._set_focus(self._focus[self._focus_index], keyboard=True)
+        focused = self._focused_control() if modal is None else None
+        if focused is not None and (focused.on_key(key, modifiers) or focused.key_press(e)):
             self.wake()
             return
-        if modal is None and key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and 0 <= self._focus_index < len(self._focus):
-            self._focus[self._focus_index].activate()
+        if modal is None and key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            lst = self._focus_list()
+            if lst:
+                step = -1 if key == Qt.Key.Key_Backtab or (e.modifiers() & Qt.KeyboardModifier.ShiftModifier) else 1
+                if focused is not None and focused in lst:
+                    nxt = (lst.index(focused) + step) % len(lst)
+                else:
+                    nxt = 0 if step > 0 else len(lst) - 1
+                self._set_focus(lst[nxt], keyboard=True)
+                self.wake()
+                return
+        if modal is None and key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and focused is not None:
+            focused.activate()
             self.wake()
             return
         super().keyPressEvent(e)

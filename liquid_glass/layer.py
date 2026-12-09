@@ -358,6 +358,14 @@ class GlassControl(QObject):
         """Handle a key while focused; True when it was used."""
         return False
 
+    def on_key(self, key: int, modifiers: int) -> bool:
+        """Keyboard hook by raw key/modifiers; True when the key was consumed.
+
+        The scene consults this before the legacy QKeyEvent-based key_press,
+        so lightweight controls can handle keys without building an event.
+        """
+        return False
+
     def wheel_event(self, delta: int, point: QPointF) -> bool:
         """Handle a wheel step over this control; True when it was used."""
         return False

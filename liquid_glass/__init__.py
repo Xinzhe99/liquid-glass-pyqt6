@@ -39,7 +39,17 @@ from .layer import Ctx, GlassControl, SurfaceSpec
 from .more import GlassProgressBar, GlassRadioButton
 from .offscreen import render_offscreen
 from .painter import get_font_families, set_font_families
-from .physics import GlassOptics, LensState, S, clamp, lerp, saturate, step_spring
+from .physics import (
+    GlassOptics,
+    LensState,
+    S,
+    clamp,
+    is_reduced_motion,
+    lerp,
+    saturate,
+    set_reduced_motion,
+    step_spring,
+)
 from .popups import (
     GlassDropdownMenu,
     GlassMenu,
@@ -52,6 +62,7 @@ from .prompts import GlassMessageBox, GlassProgressDialog
 from .qt_widgets import (
     GlassHost,
     GlassOverlay,
+    LiquidBadge,
     LiquidButton,
     LiquidCalendarWidget,
     LiquidCard,
@@ -185,6 +196,7 @@ __all__ = [
     "GlassTokens",
     "LensState",
     "LensView",
+    "LiquidBadge",
     "LiquidButton",
     "LiquidCalendarWidget",
     "LiquidCard",
@@ -263,6 +275,7 @@ __all__ = [
     "glass_palette",
     "glass_qss",
     "install_liquid_glass",
+    "is_reduced_motion",
     "lerp",
     "register_theme",
     "render_offscreen",
@@ -271,6 +284,7 @@ __all__ = [
     "saturate",
     "set_animation_clock",
     "set_font_families",
+    "set_reduced_motion",
     "step_spring",
     "upgrade_widget",
 ]
