@@ -72,6 +72,50 @@ Ctx(tokens=GLASS_TOKENS["dark"], theme="dark", surface=QColor(...),
 `GLASS_TOKENS` has a light and a dark palette. A control never hard-codes a theme colour
 when a token exists; pass a `color`/`accent` option to override one control.
 
+Custom themes: derive a palette with `extend_theme("dark", accent="#FF6B35")` and
+register it by name with `register_theme("brand", tokens)`, after which
+`"brand"` works everywhere a theme name is accepted (`"auto"`/`"system"` are
+reserved names and raise `ValueError`). `theme="auto"` follows the OS colour
+scheme: `resolve_theme_name("auto")` maps it to `"light"`/`"dark"`, and
+`apply_glass`, `install_liquid_glass` and `GlassScene` re-apply automatically
+when the system scheme changes.
+
+## Fonts, motion, quality and backends
+
+```python
+from liquid_glass import (
+    RenderQuality, get_active_backend, get_font_families,
+    set_backend, set_font_families, set_reduced_motion,
+)
+
+set_font_families(["My Sans", "Inter"])      # app-wide default chain (clears font cache)
+get_font_families()                            # -> ("My Sans", "Inter")
+
+set_reduced_motion(True)                       # springs snap; env LIQUID_GLASS_REDUCED_MOTION also works
+scene.set_quality(RenderQuality.PERFORMANCE)   # ULTRA / BALANCED (default) / PERFORMANCE
+
+set_backend("auto")                            # or "opengl" / "qpainter"; env LIQUID_GLASS_BACKEND
+get_active_backend()                           # -> "opengl" | "qpainter" for new surfaces
+```
+
+- `RenderQuality` trades texture fidelity for VRAM/bandwidth: `ULTRA` uploads
+  full-resolution page textures, `BALANCED` keeps an RGB8 sharp quad plus a
+  half-resolution refract pyramid, `PERFORMANCE` drops to RGB565 at 0.375× and
+  disables dispersion. `GlassHost.set_quality(...)` does the same for overlays.
+- When OpenGL 3.3 is unavailable (headless CI, RDP, old GPUs), `GlassScene`
+  falls back to a QPainter rendering and `GlassOverlay` disables itself so
+  `Liquid*` widgets use their QPainter path. `liquid_glass.doctor.diagnostics()`
+  (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md)) reports the probed state.
+
+## Keyboard and accessibility
+
+`GlassScene` keeps a focus ring over its controls: `Tab`/`Shift+Tab` cycle the
+visible focusable controls, `Space`/`Enter` activate, arrow keys adjust
+sliders/tabs/spinners/selects (each control's `key_press`, or the lighter
+`on_key(key, modifiers)` hook), and `Escape` closes the open popup.
+Native `Liquid*` widgets are ordinary `QWidget`s — set `accessibleName` as
+usual; switches, badges and floating bars ship with sensible defaults.
+
 ## Painting
 
 Each control can paint two layers, both optional:

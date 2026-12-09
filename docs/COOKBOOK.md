@@ -59,15 +59,36 @@ scene.set_theme("light")                    # the lens controls
 apply_glass(app, "light", accent="#7C4DFF")  # the standard-widget skin
 ```
 
-The palette is a frozen dataclass, so variants are made with `replace`:
+The palette is a frozen dataclass, so variants are made with `replace` or the
+`extend_theme`/`register_theme` helpers:
 
 ```python
-from dataclasses import replace
-from liquid_glass import GLASS_TOKENS, apply_glass
+from liquid_glass import extend_theme, register_theme
 
-gray = replace(GLASS_TOKENS["dark"], surface="#202226", track="#3a3c42")
-apply_glass(app, tokens=gray, font_size=11)
+gray = extend_theme("dark", surface="#202226", track="#3a3c42")
+register_theme("brand", extend_theme("dark", accent="#FF6B35"))
+apply_glass(app, theme="brand", font_size=11)
+scene.set_theme("brand")
 ```
+
+Follow the OS light/dark setting with `theme="auto"` (accepted by `apply_glass`,
+`install_liquid_glass` and `GlassScene`; it re-applies when the system scheme
+changes). Replace the default font chain app-wide with
+`set_font_families(["My Sans", "Inter"])`, and respect reduced-motion
+preferences with `set_reduced_motion(True)` (springs snap, shimmers freeze;
+the `LIQUID_GLASS_REDUCED_MOTION=1` environment variable works too).
+
+Render quality and fallback are one-liners when a machine struggles:
+
+```python
+from liquid_glass import RenderQuality, set_backend
+
+scene.set_quality(RenderQuality.PERFORMANCE)  # RGB565, 0.375x refract, no dispersion
+set_backend("qpainter")                       # or env LIQUID_GLASS_BACKEND=qpainter
+```
+
+Stuck? `python -m liquid_glass.doctor` prints the probed backend/GL state —
+see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 Accent on the lens side is per control: `GlassButton(rect, "Save", tint=QColor("#3291FF"),
 tint_amount=0.82)`, `GlassSwitch(rect, color=QColor("#7C4DFF"))`,
@@ -354,6 +375,10 @@ between renders.
 - The frame is GPU fill-bound in the lens shader: fewer, smaller lenses are the only big lever.
 
 ## Troubleshooting
+
+The full platform guide (PyInstaller/Nuitka packaging, Linux Wayland/headless,
+macOS surface formats, Windows RDP, HiDPI) is [TROUBLESHOOTING.md](TROUBLESHOOTING.md);
+start there, and run `python -m liquid_glass.doctor` before filing a bug.
 
 **Nothing renders / "could not create an OpenGL 3.3 context"** - the machine or a headless
 session has no 3.3 core context. Call `request_glass_surface_format()` before creating the
