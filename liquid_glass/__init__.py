@@ -36,7 +36,7 @@ from .controls import (
 from .data_views import LiquidHeaderView, LiquidItemDelegate, LiquidOverlayScrollBar
 from .extras import GlassAccordion, GlassActionButton, GlassDateReel, GlassToaster
 from .fields import GlassScrollBar, GlassSpinBox
-from .frameless import LiquidFramelessWindow, LiquidTitleBar, enable_native_backdrop
+from .frameless import LiquidFramelessWindow, LiquidTitleBar, enable_native_backdrop, install_frameless_window
 from .layer import Ctx, GlassControl, SurfaceSpec
 from .more import GlassProgressBar, GlassRadioButton
 from .offscreen import render_offscreen
@@ -157,7 +157,7 @@ from .tokens import (
 from .views import GlassListWidget
 from .widgets import GlassCard
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "FONT_FALLBACKS",
@@ -293,6 +293,7 @@ __all__ = [
     "get_font_families",
     "glass_palette",
     "glass_qss",
+    "install_frameless_window",
     "install_liquid_glass",
     "is_reduced_motion",
     "lerp",

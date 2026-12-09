@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- `install_frameless_window(window, ...)`: reusable frameless chrome for an
+  already-created `QMainWindow`/`QWidget` without changing its base class --
+  overlay (or in-layout) `LiquidTitleBar`, edge resizing, title dragging,
+  double-click maximise, caption buttons and Windows native hit-testing.
+- `LiquidTitleBar(traffic_lights=True)`: macOS-style red/yellow/green dots with
+  hover glyphs (the Windows-style caption buttons are hidden).
+- `-h`/`--help` for the `liquid-glass` gallery and `liquid-glass-doctor` CLIs.
+
+### Fixed
+
+- CI: platform-conditional `ctypes` names for mypy on Linux/macOS, the wheel
+  smoke test no longer references the removed `lens.vert`, Linux CJK fonts for
+  the header-legibility property test, and no native macOS backdrop calls under
+  the offscreen QPA (segfault).
+
 ## [0.2.0] - 2026-12-09
 
 First feature release of Liquid Glass for PyQt6 & PySide6: real optical

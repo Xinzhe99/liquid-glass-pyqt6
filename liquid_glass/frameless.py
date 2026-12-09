@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import types
 import weakref
 from collections.abc import Callable
-from typing import Any
+from typing import Any, ClassVar
 
 from ._qt import (
+    QAbstractNativeEventFilter,
+    QApplication,
     QColor,
     QEvent,
     QGuiApplication,
@@ -24,6 +27,7 @@ from ._qt import (
     QLabel,
     QLinearGradient,
     QMouseEvent,
+    QObject,
     QPainter,
     QPen,
     QPoint,
@@ -125,6 +129,10 @@ def _enable_win_backdrop(hwnd: int, effect: str, dark: bool) -> bool:
 
 def _enable_mac_backdrop(window: QWidget) -> bool:
     if sys.platform != "darwin":
+        return False
+    if _qpa_platform_name() in ("offscreen", "minimal"):
+        # Under offscreen/minimal QPA winId() is not an NSView: messaging it
+        # through objc_msgSend segfaults (seen on CI).
         return False
     try:
         objc = ctypes.CDLL("/usr/lib/libobjc.dylib")
@@ -263,6 +271,54 @@ class _WindowCaptionButton(QPushButton):
         p.end()
 
 
+class _TrafficLightButton(QPushButton):
+    """macOS-style red/yellow/green dot with a hover glyph."""
+
+    _COLORS: ClassVar[dict[str, tuple[int, int, int]]] = {"close": (255, 95, 87), "min": (254, 188, 46), "max": (40, 200, 64)}
+    _GLYPHS: ClassVar[dict[str, str]] = {"close": "\u00d7", "min": "\u2212", "max": "+"}
+
+    def __init__(self, kind: str, tooltip: str, parent: QWidget | None = None) -> None:
+        super().__init__("", parent)
+        self.kind = kind
+        self._hovered = False
+        self._dark = True
+        self.setFixedSize(16, 16)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip(tooltip)
+        self.setFlat(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+        self.update()
+
+    def enterEvent(self, e) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r, g, b = self._COLORS.get(self.kind, (160, 160, 160))
+        color = QColor(r, g, b, 110 if not self.isEnabled() else 255)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(QRectF(self.rect()).adjusted(1, 1, -1, -1))
+        if (self._hovered or self.isDown()) and self.isEnabled():
+            p.setPen(QPen(QColor(0, 0, 0, 170), 1.2))
+            f = p.font()
+            f.setBold(True)
+            f.setPixelSize(11)
+            p.setFont(f)
+            p.drawText(QRectF(self.rect()), Qt.AlignmentFlag.AlignCenter, self._GLYPHS.get(self.kind, ""))
+        p.end()
+
 class LiquidTitleBar(QWidget):
     """38px immersive title bar: three slots plus (off-macOS) window buttons.
 
@@ -282,6 +338,7 @@ class LiquidTitleBar(QWidget):
         style: str = "invisible",
         show_title: bool = True,
         title_bar_style: str | None = None,
+        traffic_lights: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setFixedHeight(height)
@@ -296,6 +353,8 @@ class LiquidTitleBar(QWidget):
         self.title_bar_style = self._style
         self._show_title = show_title
         self.show_title = show_title
+        self._traffic_lights = bool(traffic_lights)
+        self.traffic_lights = self._traffic_lights
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
@@ -304,7 +363,16 @@ class LiquidTitleBar(QWidget):
         self._left_layout = QHBoxLayout(self._left)
         self._left_layout.setContentsMargins(0, 0, 0, 0)
         self._left_layout.setSpacing(4)
-        if sys.platform == "darwin":  # reserve room for the native traffic lights
+        self.tl_close: _TrafficLightButton | None = None
+        self.tl_min: _TrafficLightButton | None = None
+        self.tl_max: _TrafficLightButton | None = None
+        if self._traffic_lights:
+            self._left_layout.addSpacing(10)
+            self.tl_close = self._traffic_light("close", "Close window", self._on_close)
+            self.tl_min = self._traffic_light("min", "Minimise window", self._on_minimise)
+            self.tl_max = self._traffic_light("max", "Maximise / restore", self._on_toggle_max)
+            self._left_layout.addSpacing(6)
+        elif sys.platform == "darwin":  # reserve room for the native traffic lights
             self._left_layout.addSpacing(76)
         layout.addWidget(self._left)
 
@@ -334,6 +402,9 @@ class LiquidTitleBar(QWidget):
             self.min_btn = self._caption_button("min", "Minimise window", self._on_minimise)
             self.max_btn = self._caption_button("max", "Maximise / restore", self._on_toggle_max)
             self.close_btn = self._caption_button("close", "Close window", self._on_close)
+            if self._traffic_lights:
+                for btn in (self.min_btn, self.max_btn, self.close_btn):
+                    btn.hide()
         self.apply_theme(True)
 
     def paintEvent(self, e) -> None:
@@ -388,7 +459,7 @@ class LiquidTitleBar(QWidget):
         low-disturbance title alpha of 165; frosted/solid bars are near-opaque.
         """
         self._dark = dark
-        for btn in (self.min_btn, self.max_btn, self.close_btn):
+        for btn in (self.min_btn, self.max_btn, self.close_btn, self.tl_close, self.tl_min, self.tl_max):
             if btn is not None:
                 btn.set_dark(dark)
                 btn.setStyleSheet("")
@@ -412,6 +483,12 @@ class LiquidTitleBar(QWidget):
         btn = _WindowCaptionButton(kind, tooltip, self)
         btn.clicked.connect(slot)
         self._right_layout.addWidget(btn)
+        return btn
+
+    def _traffic_light(self, kind: str, tooltip: str, slot) -> _TrafficLightButton:
+        btn = _TrafficLightButton(kind, tooltip, self)
+        btn.clicked.connect(slot)
+        self._left_layout.addWidget(btn)
         return btn
 
     def _window_button(self, text: str, tooltip: str, slot) -> _WindowCaptionButton:
@@ -942,3 +1019,161 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
                 if not callable(blank_at):
                     return HTCAPTION
         return 0
+
+
+class _FramelessHook(QObject):
+    """App-wide event filter: edge resizing and overlay placement for an installed window."""
+
+    def __init__(self, window: QWidget) -> None:
+        super().__init__(window)
+        self._ref = weakref.ref(window)
+        self._start: QPoint | None = None
+        self._geom: QRect | None = None
+        self._edges: Qt.Edge | None = None
+
+    def eventFilter(self, watched, event) -> bool:
+        win = self._ref()
+        if win is None or event is None:
+            return False
+        etype = event.type()
+        if etype == QEvent.Type.Resize and getattr(win, "_overlay_title_bar", False):
+            win._place_overlay_title_bar()
+            return False
+        if etype == QEvent.Type.WindowStateChange:
+            win._sync_max_button_kind()
+            return False
+        if not isinstance(watched, QWidget) or watched.window() is not win:
+            return False
+        if etype == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton and not win.isMaximized():
+            edges = win._resize_edges(event.position().toPoint())
+            if edges:
+                handle = win.windowHandle()
+                started = False
+                if handle is not None:
+                    try:
+                        started = bool(handle.startSystemResize(edges))
+                    except (RuntimeError, AttributeError, TypeError):
+                        started = False
+                if not started and not _is_wayland():
+                    self._start = event.globalPosition().toPoint()
+                    self._geom = win.geometry()
+                    self._edges = edges
+        elif etype == QEvent.Type.MouseMove:
+            if self._start is not None and self._geom is not None and not _is_wayland():
+                delta = event.globalPosition().toPoint() - self._start
+                edges = self._edges or Qt.Edge.BottomEdge
+                geom = QRect(self._geom)
+                if edges & Qt.Edge.RightEdge:
+                    geom.setRight(self._geom.right() + delta.x())
+                if edges & Qt.Edge.BottomEdge:
+                    geom.setBottom(self._geom.bottom() + delta.y())
+                if edges & Qt.Edge.LeftEdge:
+                    geom.setLeft(self._geom.left() + delta.x())
+                if edges & Qt.Edge.TopEdge:
+                    geom.setTop(self._geom.top() + delta.y())
+                if geom.width() >= win.minimumWidth() and geom.height() >= win.minimumHeight():
+                    win.setGeometry(geom)
+            elif not (event.buttons() & Qt.MouseButton.LeftButton):
+                win.setCursor(win._cursor_for_edges(win._resize_edges(event.position().toPoint())))
+        elif etype == QEvent.Type.MouseButtonRelease:
+            self._start = self._geom = self._edges = None
+        return False
+
+
+class _FramelessNativeFilter(QAbstractNativeEventFilter):
+    """Windows WM_NCHITTEST / WM_NCCALCSIZE for an installed frameless window."""
+
+    def __init__(self, window: QWidget) -> None:
+        super().__init__()
+        self._ref = weakref.ref(window)
+
+    def nativeEventFilter(self, event_type, message):
+        win = self._ref()
+        if win is None:
+            return False, 0
+        return LiquidFramelessWindow.nativeEvent(win, event_type, message)
+
+
+def install_frameless_window(
+    window: QWidget,
+    *,
+    title: str = "",
+    theme: str = "auto",
+    accent: str | QColor | None = None,
+    title_bar_style: str = "invisible",
+    traffic_lights: bool = True,
+    show_title: bool = True,
+    overlay_title_bar: bool = True,
+) -> LiquidTitleBar:
+    """Add Liquid Glass frameless chrome to an existing window, in place.
+
+    The window's class is untouched: a :class:`LiquidTitleBar` is inserted above
+    (or floated over) the existing content, the window becomes frameless, and
+    edge resizing, title dragging, double-click maximise and the caption buttons
+    are attached as event filters. Backward compatible: returns the title bar
+    and leaves the window usable if anything is unavailable.
+    """
+    if getattr(window, "_liquid_frameless_installed", False):
+        return window.title_bar
+    from ._qt import QVBoxLayout
+
+    if sys.platform != "darwin":
+        window.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+    bar = LiquidTitleBar(
+        window,
+        title=title,
+        style=title_bar_style,
+        show_title=show_title,
+        traffic_lights=traffic_lights,
+    )
+    window.title_bar = bar
+    window.title_bar_style = bar.title_bar_style
+    window.show_title = show_title
+    window._overlay_title_bar = bool(overlay_title_bar)
+    old_content = window.centralWidget() if hasattr(window, "centralWidget") else None
+    host = QWidget(window)
+    host.setAutoFillBackground(False)
+    lay = QVBoxLayout(host)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+    if overlay_title_bar:
+        if old_content is not None:
+            lay.addWidget(old_content)
+        bar.setParent(host)
+    else:
+        lay.addWidget(bar)
+        if old_content is not None:
+            lay.addWidget(old_content)
+    if hasattr(window, "setCentralWidget"):
+        window.setCentralWidget(host)
+    else:
+        old_layout = window.layout()
+        if old_layout is not None and not overlay_title_bar:
+            old_layout.insertWidget(0, bar)
+        else:
+            bar.setParent(window)
+    for name in (
+        "_resize_edges", "_cursor_for_edges", "_device_pixel_ratio", "_local_rect_of",
+        "_win_nc_calc_size", "_win_hit_code", "_sync_max_button_kind", "_place_overlay_title_bar",
+    ):
+        setattr(window, name, types.MethodType(getattr(LiquidFramelessWindow, name), window))
+    window.RESIZE_EDGE = LiquidFramelessWindow.RESIZE_EDGE
+    hook = _FramelessHook(window)
+    native: _FramelessNativeFilter | None = None
+    app = QApplication.instance()
+    (app or window).installEventFilter(hook)
+    if app is not None and sys.platform == "win32":
+        native = _FramelessNativeFilter(window)
+        app.installNativeEventFilter(native)
+    window._liquid_frameless_hook = hook
+    window._liquid_frameless_native = native
+    dark = resolve_theme_name(theme) != "light"
+    bar.apply_theme(dark)
+    if accent is not None:
+        bar.setProperty("liquidAccent", QColor(accent).name() if isinstance(accent, QColor) else str(accent))
+    window.setProperty("liquidTheme", "dark" if dark else "light")
+    enable_native_backdrop(window, "mica", dark)
+    if title:
+        window.setWindowTitle(title)
+    window._liquid_frameless_installed = True
+    return bar

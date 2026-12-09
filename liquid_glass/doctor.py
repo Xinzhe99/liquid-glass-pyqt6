@@ -200,7 +200,9 @@ def format_diagnostics(info: dict[str, object] | None = None) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """Console entry point (``liquid-glass-doctor`` / ``python -m liquid_glass.doctor``)."""
-    _ = argv
+    if argv and ("-h" in argv or "--help" in argv):
+        print("usage: liquid-glass-doctor\n\nPrint Liquid Glass, Qt, OpenGL and backend diagnostics for this environment.")
+        return 0
     try:
         from ._qt import QApplication
 

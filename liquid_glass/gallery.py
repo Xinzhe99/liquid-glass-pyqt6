@@ -419,7 +419,24 @@ class Demo:
         self.window.show()
 
 
+_USAGE = """\
+usage: liquid-glass [options]
+
+Show the interactive Liquid Glass gallery.
+
+options:
+  --page {a,b,c}     open a specific gallery page
+  --grab PATH        save a screenshot of the window to PATH and exit
+  --shot PATH [DPR]  render the page offscreen to PATH at device ratio DPR
+  --dialog           with --shot: open the dialog before rendering
+  -h, --help         show this help and exit
+"""
+
+
 def main(argv: list[str]) -> int:
+    if "-h" in argv or "--help" in argv:
+        print(_USAGE, end="")
+        return 0
     if "--shot" in argv:
         i = argv.index("--shot")
         path = argv[i + 1] if i + 1 < len(argv) else "gallery.png"
