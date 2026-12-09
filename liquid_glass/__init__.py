@@ -157,7 +157,7 @@ from .tokens import (
 from .views import GlassListWidget
 from .widgets import GlassCard
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "FONT_FALLBACKS",

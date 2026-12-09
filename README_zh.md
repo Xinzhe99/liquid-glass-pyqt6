@@ -1,8 +1,10 @@
-# PyQt6 液态玻璃控件库
+# PyQt6 / PySide6 液态玻璃控件库
 
 [English](README.md) | **简体中文**
 
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
+![PySide6](https://img.shields.io/badge/PySide6-6.6%2B-3B82F6?logo=qt&logoColor=white)
+[![PyPI](https://img.shields.io/pypi/v/liquid-glass-pyqt6)](https://pypi.org/project/liquid-glass-pyqt6/)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 [![CI](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml/badge.svg)](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml)
@@ -11,7 +13,22 @@
 以及基于单一共享 OpenGL 3.3 上下文的全着色器画布。着色器、弹簧与光学参数移植自
 [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（MIT）。
 
+![60fps 演示](docs/images/showcase.webp)
+
+![升级前后对比](docs/images/before_after.png)
+
 ![画廊](docs/images/gallery.png)
+
+## 无边框窗口（五行代码）
+
+```python
+from liquid_glass import LiquidFramelessWindow, LiquidPushButton
+
+win = LiquidFramelessWindow(title="Studio", theme="auto")
+win.setCentralWidget(LiquidPushButton("Export"))
+win.resize(880, 560)
+win.show()
+```
 
 ## 三层架构选型
 
@@ -27,7 +44,13 @@
 
 ## 安装与运行
 
-需要 Python 3.10+ 与 PyQt6：
+需要 Python 3.10+，以及 PyQt6 **或** PySide6（二选一，自动探测；
+`LIQUID_GLASS_QT_API=pyside6` 可强制）。PySide6 安装方式：
+
+```sh
+pip install --no-deps liquid-glass-pyqt6
+pip install PySide6
+```
 
 ```sh
 pip install liquid-glass-pyqt6

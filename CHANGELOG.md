@@ -4,9 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-09
 
 ### Added
+
+- **Phase 2 performance ceiling** (M0–M6): GL timer ring + instanced/atlas
+  batching (~3 draw calls/frame for the whole gallery), procedural GPU
+  tracks and digit sprites (zero uploads while sliders/switches animate),
+  the whole-widget composed pixmap cache, dual-track page textures with
+  `RenderQuality` tiers (ULTRA/BALANCED/PERFORMANCE), a 64x1 optics LUT and
+  a program-binary disk cache, plus an optional C99 spring accelerator
+  (`liquid_glass/_accel.c`, pure-Python fallback). See
+  `docs/internal/SPEC.md` §7 for before/after numbers.
+- **Public-standards pass** (S1–S6): custom themes (`register_theme`/
+  `extend_theme`), `theme="auto"` system light/dark following,
+  `set_font_families`, reduced motion (`set_reduced_motion`, env
+  `LIQUID_GLASS_REDUCED_MOTION`), full `GlassScene` keyboard navigation
+  (Tab/Backtab/Space/arrows/Esc), backend selection
+  (`LIQUID_GLASS_BACKEND=auto|opengl|qpainter`) with silent QPainter
+  fallback and RDP detection, `python -m liquid_glass.doctor`
+  diagnostics, mypy/pytest/ruff quality gates, and
+  `docs/TROUBLESHOOTING.md`.
+- **Visual polish** (P1–P5): `LiquidFramelessWindow`/`LiquidTitleBar` with
+  Windows Mica/Acrylic and macOS native transparent title bars; polished
+  data views (glass-pill item delegate, floating overlay scrollbars, frosted
+  headers, menu/dialog entrance animations); opt-in squircle corners
+  (`corner_style="squircle"`, `set_default_corner_style`) and cursor
+  specular follow; a deterministic 60fps showcase recorder
+  (`tools/record_showcase.py`) and before/after generator
+  (`tools/make_before_after.py`).
+- **PySide6 support** (P4): `liquid_glass._qt` dual-binding shim — the whole
+  library (and its tests) run unchanged on PyQt6 or PySide6
+  (`pip install --no-deps liquid-glass-pyqt6 && pip install PySide6`), with
+  a dedicated CI job.
+
+### Added (pre-0.2.0 groundwork)
 
 - Native `Liquid*` QWidget controls (`liquid_glass/qt_widgets.py`, re-exported from
   `liquid_glass.widgets` and the package root): drop-in replacements for the full PyQt6

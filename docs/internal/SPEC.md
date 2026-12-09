@@ -156,3 +156,7 @@ Popup/Search/MenuBar 例外全画布，ProgressBar 前景含标签区）；`slot
   指示 draw call 为瓶颈再做。
 - RSS 指标在本机 Windows psapi 下不可用（返回 null），以 tracemalloc + GL
   对象计数代偿。
+
+## 7. Phase 2 / 公共标准 / 打磨执行记录（0.2.0）
+
+按顺序落地：Phase2 M0-M6（perf(phase2-M<N>)）、公共标准 S1-S6（std-S<N>）、视觉打磨+P4 PySide6（polish-P<N>），每阶段独立提交且全量门禁通过。关键实测（同机，噪声 ±30%）：合批后画廊 draw calls 约 125→3/frame、GPU 渲染约 0.09-0.23ms；qpainter_grid 70.0ms→30.5ms（Phase1）→6.5ms（M2 composed cache）；multi_overlay backdrop 14.4MB→约 1-2MB；scene_gallery SSIM 0.99706（门禁 0.995，基线为 M4 前截图）。诚实边界：Overlay ≤0.5ms/frame 与 QPainter ≤2.5ms/100 控件仍未达纸面目标（瓶颈在 glFinish 同步与文字光栅化，见 §6 口径）；C 加速器在本机无编译器，纯 Python 回退等价测试通过。

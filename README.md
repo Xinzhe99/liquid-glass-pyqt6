@@ -1,8 +1,10 @@
-# Liquid Glass for PyQt6
+# Liquid Glass for PyQt6 & PySide6
 
 **English** | [简体中文](README_zh.md)
 
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
+![PySide6](https://img.shields.io/badge/PySide6-6.6%2B-3B82F6?logo=qt&logoColor=white)
+[![PyPI](https://img.shields.io/pypi/v/liquid-glass-pyqt6)](https://pypi.org/project/liquid-glass-pyqt6/)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 [![CI](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml/badge.svg)](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml)
@@ -12,6 +14,8 @@ ported from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-gla
 this package hosts them in Qt three ways, so you can start with zero code changes
 and move to real widgets or a full shader canvas only where it pays off.
 
+![60fps showcase](docs/images/showcase.webp)
+
 ## Choose your layer
 
 | Layer | API | Best for | OpenGL 3.3 needed? |
@@ -20,21 +24,45 @@ and move to real widgets or a full shader canvas only where it pays off.
 | 1. Native widget replacement | `LiquidPushButton`, `LiquidSlider`, `LiquidFloatingBar`, … + optional `GlassHost` | Drop-in `QWidget` swaps that keep Qt bases, signals and `objectName` | Optional (`GlassHost` assist; QPainter fallback is the default) |
 | 2. Full shader canvas | `GlassScene` + `GlassButton`, `GlassSwitch`, … | Hero surfaces and sprite-like animated glass with spring physics | Yes (one shared context per scene) |
 
+## Frameless window in five lines
+
+Native Mica/Acrylic backdrop (Windows), transparent native title bar (macOS)
+or a translucent system-dragged frame (Linux) — platform calls degrade
+silently everywhere else:
+
+```python
+from liquid_glass import LiquidFramelessWindow, LiquidPushButton
+
+win = LiquidFramelessWindow(title="Studio", theme="auto")  # mica + dark-mode aware
+win.setCentralWidget(LiquidPushButton("Export"))
+win.resize(880, 560)
+win.show()
+```
+
 Migrating an existing app? See [docs/MIGRATION.md](docs/MIGRATION.md) for the
 generic guide and [docs/OPENFOCUS_MIGRATION.md](docs/OPENFOCUS_MIGRATION.md) for
 a real-world case study. [docs/COOKBOOK.md](docs/COOKBOOK.md) has copy-paste
 recipes for every control; internal development notes live in
 [docs/internal/SPEC.md](docs/internal/SPEC.md).
 
-![The gallery](docs/images/gallery.png)![The gallery](docs/images/gallery.png)
+![Before and after](docs/images/before_after.png)
+
+![The gallery](docs/images/gallery.png)
 
 ## Install and run
 
-Python 3.10+ and PyQt6.
+Python 3.10+, and PyQt6 **or** PySide6 (auto-detected; force with
+`LIQUID_GLASS_QT_API=pyside6`). For PySide6 specifically:
+
+```sh
+pip install --no-deps liquid-glass-pyqt6
+pip install PySide6
+```
 
 ```sh
 pip install liquid-glass-pyqt6
 python -m liquid_glass.gallery   # the interactive gallery (three pages)
+python -m liquid_glass.doctor    # environment/backend diagnostics
 liquid-glass                     # the same, from the console script
 ```
 
