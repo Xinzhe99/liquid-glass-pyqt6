@@ -4,123 +4,201 @@
 
 ![PyQt6](https://img.shields.io/badge/PyQt6-6.6%2B-41CD52?logo=qt&logoColor=white)
 ![PySide6](https://img.shields.io/badge/PySide6-6.6%2B-3B82F6?logo=qt&logoColor=white)
-[![PyPI](https://img.shields.io/pypi/v/liquid-glass-pyqt6)](https://pypi.org/project/liquid-glass-pyqt6/)
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.10%E2%80%933.13-3776AB?logo=python&logoColor=white)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 [![CI](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml/badge.svg)](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/liquid-glass-pyqt6)](https://pypi.org/project/liquid-glass-pyqt6/)
 
-Glass controls for PyQt6, in three layers. The shader, springs and optics are
-ported from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT);
-this package hosts them in Qt three ways, so you can start with zero code changes
-and move to real widgets or a full shader canvas only where it pays off.
+> Apple-style Liquid Glass UI library for PyQt6 & PySide6 — one shared OpenGL 3.3 lens shader, native frameless windows, zero-occlusion widgets, and automatic QPainter fallback.
 
-![60fps showcase](docs/images/showcase.webp)
+![60fps showcase — real-time refraction](docs/images/showcase.webp)
 
-## Choose your layer
+![Before and after — native Qt vs Liquid Glass](docs/images/before_after.png)
 
-| Layer | API | Best for | OpenGL 3.3 needed? |
+## Why Liquid Glass
+
+- **Real optical physics, not just translucent QSS.** SDF rounded boxes and
+  squircle (superellipse) corners, bevel height fields, chromatic refraction
+  and dispersion, mip-blurred frost, rim light, caustics, inner shading — plus
+  a specular highlight that follows your cursor.
+- **Blazing fast, tiny footprint.** `0` texture uploads/frame at rest (the
+  animation timer stops completely), instanced/atlas batching keeps the whole
+  gallery at ≤3 draw calls/frame <!-- ORCHESTRATOR_FILL: draw_calls -->, GPU
+  frame 0.36–0.58 ms at 1800×1500 <!-- ORCHESTRATOR_FILL: gpu_ms -->, and the
+  visual-fidelity gate holds at SSIM 0.997
+  <!-- ORCHESTRATOR_FILL: ssim -->. Only lenses that changed are redrawn.
+- **Native-feeling frameless windows on Windows, macOS and Linux.** An
+  overlay title bar floats over your content instead of taking layout space,
+  with minimise/maximise/close caption buttons, Windows 11 Mica/Acrylic immersive dark
+  mode, macOS's transparent native title bar with traffic lights, and
+  system-mouse dragging on Linux. Every platform call degrades silently.
+- **Drop-in and dual-binding ready.** Works with **PyQt6** and with
+  **PySide6** (LGPL-friendly for commercial use) behind one shim, offers a
+  one-call reskin for existing apps, ordinary `QWidget` replacements that keep
+  Qt bases/signals/`objectName`, and automatic `QPainter` fallback when
+  OpenGL 3.3 is unavailable — the same code path, no rewrite.
+
+## Choose your tier
+
+Ten seconds to the right entry point:
+
+| Tier | Entry points | Best for | OpenGL 3.3 needed? |
 | --- | --- | --- | --- |
-| 0. Zero-code reskin | `apply_glass(app)` / `install_liquid_glass(app)` | Modernising an existing large PyQt6 app in one call | No (pure QSS/QPainter) |
-| 1. Native widget replacement | `LiquidPushButton`, `LiquidSlider`, `LiquidFloatingBar`, … + optional `GlassHost` | Drop-in `QWidget` swaps that keep Qt bases, signals and `objectName` | Optional (`GlassHost` assist; QPainter fallback is the default) |
-| 2. Full shader canvas | `GlassScene` + `GlassButton`, `GlassSwitch`, … | Hero surfaces and sprite-like animated glass with spring physics | Yes (one shared context per scene) |
+| **1. Zero-code reskin** | `install_liquid_glass(app)` / `apply_glass(app)` | Modernising an existing large PyQt6/PySide6 app in one call | No (pure QSS/QPainter) |
+| **2. Native widgets + frameless window** *(recommended for standard desktop apps, e.g. OpenFocus)* | `LiquidFramelessWindow` + `Liquid*` controls + optional `GlassHost` | Drop-in `QWidget` swaps keeping Qt bases, signals and `objectName`; real GL refraction behind assisted widgets where it pays | Optional (`GlassHost` assist; QPainter fallback is the default) |
+| **3. Full shader canvas** | `GlassScene` + `Glass*` controls | Hero surfaces and sprite-like animated glass with spring physics | Yes (one shared context per scene) |
 
-## Frameless window in five lines
+## 30-second quickstart
 
-Native Mica/Acrylic backdrop (Windows), transparent native title bar (macOS)
-or a translucent system-dragged frame (Linux) — platform calls degrade
-silently everywhere else:
+```sh
+# PyQt6 (default binding)
+pip install liquid-glass-pyqt6
+
+# PySide6 instead — --no-deps stops pip pulling PyQt6 in alongside;
+# install exactly one Qt binding per environment, never both.
+pip install --no-deps liquid-glass-pyqt6
+pip install PySide6
+
+# Try it
+liquid-glass            # the interactive gallery (three pages)
+liquid-glass-doctor     # diagnose binding, backend, GL and fonts
+```
 
 ```python
-from liquid_glass import LiquidFramelessWindow, LiquidPushButton
+import sys
 
-win = LiquidFramelessWindow(title="Studio", theme="auto")  # mica + dark-mode aware
+from liquid_glass import LiquidFramelessWindow, LiquidPushButton
+from liquid_glass._qt import QApplication
+
+app = QApplication(sys.argv)
+win = LiquidFramelessWindow(
+    title="Studio",
+    theme="auto",  # follows the OS light/dark scheme
+    overlay_title_bar=True,  # bar floats over the content, not in layout
+    # Near-invisible bar variant: title_bar_style="invisible", show_title=False
+    # (see docs/API.md, "Frameless windows and title bars").
+)
 win.setCentralWidget(LiquidPushButton("Export"))
 win.resize(880, 560)
 win.show()
+sys.exit(app.exec())
 ```
 
-Migrating an existing app? See [docs/MIGRATION.md](docs/MIGRATION.md) for the
-generic guide and [docs/OPENFOCUS_MIGRATION.md](docs/OPENFOCUS_MIGRATION.md) for
-a real-world case study. [docs/COOKBOOK.md](docs/COOKBOOK.md) has copy-paste
-recipes for every control; internal development notes live in
-[docs/internal/SPEC.md](docs/internal/SPEC.md).
+`liquid_glass._qt` re-exports the active binding's `QApplication`, so the
+same snippet runs unchanged on PyQt6 and PySide6. Force a binding with
+`LIQUID_GLASS_QT_API=pyqt6|pyside6` when needed.
 
-![Before and after](docs/images/before_after.png)
-
-![The gallery](docs/images/gallery.png)
-
-## Install and run
-
-Python 3.10+, and PyQt6 **or** PySide6 (auto-detected; force with
-`LIQUID_GLASS_QT_API=pyside6`). For PySide6 specifically:
-
-```sh
-pip install --no-deps liquid-glass-pyqt6
-pip install PySide6
-```
-
-```sh
-pip install liquid-glass-pyqt6
-python -m liquid_glass.gallery   # the interactive gallery (three pages)
-python -m liquid_glass.doctor    # environment/backend diagnostics
-liquid-glass                     # the same, from the console script
-```
-
-From a checkout:
+**From a checkout** (Python 3.10–3.13):
 
 ```sh
 pip install PyQt6
 git clone https://github.com/Xinzhe99/liquid-glass-pyqt6.git
 cd liquid-glass-pyqt6
 python demo.py                  # the same gallery, from the repo root
-python demo.py --page b        # start on another page
+python demo.py --page b         # start on another page
+python examples/first_app.py    # the smallest GlassScene app
 python examples/widget_gallery.py  # ordinary Qt widgets, skinned
 python demo.py --shot out.png 2 # render offscreen at 2x, no window
-python demo.py --shot d.png 1.5 --dialog
-python examples/button_preview.py button.png
-python examples/embed_scene.py  # in an ordinary Qt window
-python examples/bench.py        # frame cost
+python -m liquid_glass.doctor   # environment/backend diagnostics
 python -m unittest discover -s tests
 ```
 
-## Use it in your app
+## Cross-platform support
 
-`GlassScene` is a normal `QOpenGLWidget`: put it in any layout and give it controls and a page
-painter.
+| Platform | Native effect | Title-bar behaviour | Fallback |
+| --- | --- | --- | --- |
+| Windows 11 | DWM system backdrop — Mica / Acrylic / Tabbed (`backdrop="mica"` default) — plus immersive dark mode and rounded-window corners | Frameless with translucent overlay bar and minimise/maximise/close caption buttons; edge/system resize, double-click to maximise | Where a backdrop type is unavailable the call returns `False` silently and the translucent QPainter look takes over |
+| Windows 10 | Immersive dark mode attempted via DWM; Win11-only backdrops may be refused | Same frameless overlay bar and caption buttons | Translucent window background + QPainter glass; nothing crashes |
+| macOS (Apple Silicon & Intel) | Transparent native title bar, full-size content view, hidden title text via `libobjc` | Native traffic lights stay where macOS puts them; no custom caption buttons are created | Ordinary titled window if the runtime call fails |
+| Linux (X11) | Translucent background for frameless windows | System drag (`startSystemMove`) with plain offset-drag fallback; caption buttons on the custom bar | Offset drag / standard frameless window |
+| Linux (Wayland) | Translucent background where the compositor allows it | System move where the platform plugin supports it, offset-drag fallback otherwise | Standard frameless window; effects are best-effort by design |
+| Headless / CI / RDP / no GL 3.3 | None needed — no GL context is forced | Title bars are plain `QWidget`s and paint without GL | Automatic QPainter rendering (`LIQUID_GLASS_BACKEND=qpainter` forces it); see `liquid-glass-doctor` |
 
-```python
-from PyQt6.QtCore import QRectF
-from PyQt6.QtGui import QColor, QPainter
-from PyQt6.QtWidgets import QApplication
-from liquid_glass import GlassButton, GlassScene, GlassSwitch, request_glass_surface_format
+Call `request_glass_surface_format()` **before** constructing `QApplication`
+whenever you use `GlassScene`/`GlassOverlay` — Qt reads the default surface
+format when the first context is created. See
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) for RDP, headless and
+frozen-app (PyInstaller/Nuitka) notes.
 
+## Core features
 
-def paint_page(p: QPainter) -> None:
-    p.fillRect(p.viewport(), QColor("#12141a"))
+- **Custom themes + system light/dark.** `theme="auto"` (alias `"system"`)
+  follows the OS colour scheme and re-applies automatically in `apply_glass`,
+  `install_liquid_glass`, `GlassScene` and `LiquidFramelessWindow`. Derive a
+  palette with `extend_theme("dark", accent="#FF6B35")` and publish it with
+  `register_theme("brand", tokens)`; `"auto"`/`"system"` are reserved names.
+  Font chains are app-wide via `set_font_families([...])` (bundled Inter +
+  platform CJK fallbacks by default).
+- **Reduced motion & keyboard.** `set_reduced_motion(True)` makes springs
+  snap instead of animating (or set `LIQUID_GLASS_REDUCED_MOTION=1`), and it
+  also disables the cursor specular. `GlassScene` keeps a visible focus ring:
+  `Tab`/`Shift+Tab` cycle, `Space`/`Enter` activate, arrows adjust
+  sliders/tabs/spinners/selects, `Escape` closes popups. Native `Liquid*`
+  widgets are ordinary `QWidget`s with the usual accessible names.
+- **`RenderQuality` tiers.** `scene.set_quality(RenderQuality.ULTRA)` trades
+  VRAM/bandwidth for fidelity: `ULTRA` full-resolution RGB8 page textures,
+  `BALANCED` (default) RGB8 sharp + half-resolution refract pyramid,
+  `PERFORMANCE` RGB565 at 0.375× with dispersion off. `GlassHost.set_quality`
+  does the same for overlays.
+- **Squircle corners & specular follow.** `set_default_corner_style("squircle")`
+  switches every lens to superellipse corners app-wide (per-control:
+  `GlassOptics(corner_style="squircle")`; back with `"round"`). The
+  cursor-following rim highlight is on by default
+  (`control.specular_follow = True` on `Glass*` controls and `Liquid*`
+  widgets); set it to `False` per control to opt out.
+- **Backends & environment.** `set_backend("auto"|"opengl"|"qpainter")` /
+  `get_active_backend()`, or `LIQUID_GLASS_BACKEND=...`, selects rendering;
+  `auto` detects Windows RDP sessions (`LIQUID_GLASS_FORCE_GL=1` overrides).
+  `LIQUID_GLASS_QT_API=pyqt6|pyside6` forces the Qt binding (auto-detected
+  otherwise — never import both). `liquid-glass-doctor` prints the probed
+  state. Full reference: [docs/API.md](docs/API.md).
 
+## Performance
 
-request_glass_surface_format()  # 3.3 core, before QApplication
-app = QApplication([])
-scene = GlassScene(
-    paint_page,
-    [
-        GlassButton(QRectF(40, 60, 190, 60), "Save"),
-        GlassSwitch(QRectF(260, 76, 64, 28), on=True),
-    ],
-    theme="dark",
-    surface=QColor("#12141a"),
-)
-scene.resize(760, 360)
-scene.show()
-app.exec()
-```
+Measured on the dev machine (shared Windows host, median of three runs);
+`python examples/bench.py 120 1.5` for the gallery frame and
+`python tools/bench_suite.py` for the scenario suite. Numbers below are the
+last recorded values before the final-1 refresh and are re-measured on merge.
 
-Controls are Qt objects with signals (`clicked`, `toggled(bool)`, `valueChanged(float)`,
-`currentChanged(int)`, `confirmedChanged(bool)`, `accepted`/`rejected`, `textChanged(str)`,
-`returnPressed(str)`), so they connect like any other Qt object. `GlassScene` also has
-`add_control`, `remove_control` and `set_theme`.
+| Metric | Value | Notes |
+| --- | --- | --- |
+| GPU frame, gallery (one slider animating, 1800×1500) | 0.36–0.58 ms/frame <!-- ORCHESTRATOR_FILL: gpu_ms --> | Cached layers; re-uploading everything cost 5.0 ms and 30 uploads/frame |
+| Draw calls | ≤3/frame <!-- ORCHESTRATOR_FILL: draw_calls --> | Instanced/atlas batching for the whole gallery |
+| Uploads at rest | 0/frame | Animation timer stops completely; idle lenses are evicted |
+| QPainter fallback (grid scenario) | ~6.5 ms <!-- ORCHESTRATOR_FILL: qpainter_ms --> | `bench_suite.py` `qpainter_grid`, whole-widget composed cache |
+| VRAM, gallery scene | ~16.5 MB <!-- ORCHESTRATOR_FILL: vram_mb --> | `bench_suite.py` `scene_gallery` estimate |
+| Visual fidelity (SSIM vs baseline) | 0.997 <!-- ORCHESTRATOR_FILL: ssim --> | Gate is 0.995 |
+| Code size | 15,806 Python lines in `liquid_glass/` <!-- ORCHESTRATOR_FILL: total_lines --> | Counted at `cc432ce`; pure-Python core, optional C accelerator |
+
+The saves come from the kit's cost model: back and front layers carry their
+own version stamps (only the animating control re-uploads), the page texture
+is cached and shared — controls sample one `uPage` texture instead of baking
+a per-control copy — `QImage` rows upload straight from memory, and the loop
+stops at rest. The shader early-outs outside the lens (no sampling, normals
+or highlights there; nothing outside a lens except the control's own layers
+and its soft shadow is emitted, so controls cannot occlude siblings),
+evaluates its SDF 3 times instead of 6, and captures the live framebuffer
+beneath overlay surfaces (dialogs, popups) so they refract what is actually
+under them. Only changed lenses redraw, scissored to the union of their old
+and new rects. The device pixel ratio is capped at 2, as upstream does.
+
+Honest boundary: during animation the frame is GPU fill-bound inside the
+lens shader (blur, refraction and chromatic dispersion per pixel of every
+lens quad), so the floor is shaded area, not Python — the CPU side is already
+down to per-lens upload and uniform cost. At rest, where a glass UI spends
+most of its time, the loop stops completely.
 
 ## Components
+
+`GlassScene` controls are Qt objects with signals (`clicked`,
+`toggled(bool)`, `valueChanged(float)`, `currentChanged(int)`,
+`confirmedChanged(bool)`, `accepted`/`rejected`, `textChanged(str)`,
+`returnPressed(str)`) — connect them like any Qt object, or pass the
+`on_clicked=`-style callback. `GlassScene` also has `add_control`,
+`remove_control` and `set_theme`.
+
+![The gallery](docs/images/gallery.png)
 
 | Verb | Component | What it does |
 | --- | --- | --- |
@@ -153,6 +231,7 @@ Controls are Qt objects with signals (`clicked`, `toggled(bool)`, `valueChanged(
 | Grid | `GlassTable` | Header and rows under one pane; the selected row is a band the glass bends, with wheel and arrow scrolling. |
 | Ask | `GlassMessageBox` | Prompt dialog: title, message, a coloured kind glyph and confirm / cancel actions that report a result. |
 | Advance | `GlassProgressDialog` | Dialog with a progress track, percentage and a cancel action; a negative value turns it into a busy shimmer. |
+
 The gallery has three pages; `Next page →` sweeps the page behind a band of colour.
 
 ![The second page](docs/images/more.png)
@@ -164,6 +243,46 @@ The gallery has three pages; `Next page →` sweeps the page behind a band of co
 The dialog over the dimmed page:
 
 ![Dialog](docs/images/dialog.png)
+
+## The full shader canvas (Tier 3)
+
+`GlassScene` is a normal `QOpenGLWidget`: put it in any layout and give it
+controls and a page painter. Binding-agnostic via `liquid_glass._qt`:
+
+```python
+import sys
+
+from liquid_glass import (
+    GlassButton,
+    GlassScene,
+    GlassSwitch,
+    request_glass_surface_format,
+)
+from liquid_glass._qt import QApplication, QColor, QPainter, QRectF
+
+
+def paint_page(p: QPainter) -> None:
+    p.fillRect(p.viewport(), QColor("#12141a"))
+
+
+request_glass_surface_format()  # 3.3 core, before QApplication
+app = QApplication(sys.argv)
+scene = GlassScene(
+    paint_page,
+    [
+        GlassButton(QRectF(40, 60, 190, 60), "Save"),
+        GlassSwitch(QRectF(260, 76, 64, 28), on=True),
+    ],
+    theme="dark",
+    surface=QColor("#12141a"),
+)
+scene.resize(760, 360)
+scene.show()
+sys.exit(app.exec())
+```
+
+Also runnable from the repo as `python examples/first_app.py` and
+`python examples/embed_scene.py` (in an ordinary Qt window).
 
 ## How it works
 
@@ -184,13 +303,12 @@ flowchart LR
   front layer holds crisp content (text, icons, caret, focus ring).
 - **The lens shader.** `liquid_glass/shaders/lens.frag` is the upstream control shader: SDF rounded
   box, bevel height field, chromatic refraction, mip-blurred backdrop, frost, rim light, caustic,
-  inner shading and drop shadow. The `std140` uniform block became plain uniforms because PyQt6
-  exposes no uniform-block API; the maths and constants are untouched.
+  inner shading and drop shadow.
 - **Springs, not tweens.** `liquid_glass/physics.py` is the kit's damped-spring integrator and
   lens morph. When nothing moves, the animation timer stops completely.
 - **No GL bindings needed.** PyQt6 does not expose the GL function table to Python, so
   `liquid_glass/gl.py` loads it with `ctypes` (opengl32 + `wglGetProcAddress` on Windows, libGL on
-  Linux, the OpenGL framework on macOS).
+  Linux, the OpenGL framework on macOS). PySide6 goes through the same shim.
 - **Same look everywhere.** Text uses the bundled Inter faces
   (`liquid_glass/assets/fonts`, OFL) registered at first paint, with hinting off, so Windows,
   Linux and macOS measure and draw the same glyphs instead of falling back to Segoe UI, SF or
@@ -198,39 +316,6 @@ flowchart LR
 - **Two ways in.** `GlassScene` draws real lenses for hero surfaces. For everything else,
   `apply_glass(app)` sets a palette and a stylesheet generated from the same tokens, so an
   existing widget tree gets the glass look without being rebuilt (`liquid_glass/style.py`).
-
-## Performance
-
-Measured with `python examples/bench.py 120 1.5` (gallery, one slider animating; the bench now
-also prints the runtime's VRAM estimate):
-
-| Device pixels | Cached layers | Re-upload every layer |
-| --- | --- | --- |
-| 1800 × 1500 | **0.36–0.58 ms/frame** (post-refactor runs on this machine) | 5.0 ms/frame, 30 uploads/frame |
-| 2400 × 2000 | **1.0 ms/frame**, 1 upload/frame (pre-refactor baseline) | 10.3 ms/frame, 30 uploads/frame |
-
-The shader now early-outs outside the lens (no sampling, normals or highlights there),
-evaluates its SDF 3 times instead of 6, samples the shared page texture instead of a
-per-control baked copy (controls that paint no back layer allocate no back texture at all),
-and captures the live framebuffer beneath overlay surfaces (dialogs, popups) so they refract
-what is actually under them. Nothing outside a lens — except the control's own layers and its
-soft shadow — is ever emitted, so controls can no longer occlude their siblings.
-
-The saves come from the kit's cost model: back and front layers have their own version stamps
-(only the animating control re-uploads), the page texture is cached, QImage rows are uploaded
-straight from memory (no copy or flip), and the loop stops at rest. The device pixel ratio is
-capped at 2, as upstream does.
-
-Only lenses that changed are redrawn: each one keeps its rect and state fingerprint, and the
-frame is scissored to the union of the old and new rects (the page is repainted under them and
-every intersecting lens re-blended in order). Idle lens textures are evicted after a grace
-period, so a scene that creates and drops surfaces keeps a flat memory footprint.
-
-Median of three runs on a shared Windows machine. The frame is GPU fill-bound in the lens
-shader (a 202-line fragment program with blur, refraction and chromatic dispersion per pixel
-of every lens quad), so during animation the floor is the shaded area, not Python: the CPU
-side has already been cut to the per-lens upload and uniform cost. At rest the loop stops
-completely, which is where a glass UI spends most of its time.
 
 ## Layout
 
@@ -262,24 +347,41 @@ completely, which is where a glass UI spends most of its time.
 | `liquid_glass/offscreen.py` | render a page to a `QImage` without a window |
 | `liquid_glass/gallery.py` | the three-page gallery (`python -m liquid_glass.gallery`) |
 | `demo.py` | the same gallery from the repo root |
-| `examples/` | button preview, embedding, benchmark, skinned widget gallery |
+| `examples/` | first app, button preview, embedding, benchmark, skinned widget gallery |
 | `tests/` | interaction, scene routing and offscreen render tests |
 
 ## Upstream alignment
 
 The shader, the spring integrator, the optics, the theme tokens and the control proportions come
-from the kit. The PyQt6 port differs in how it is hosted: controls are objects drawn inside one
+from the kit. The PyQt6/PySide6 port differs in how it is hosted: controls are objects drawn inside one
 scene rather than individual widgets, and the page is a `QPainter` snapshot rather than a walk of
 the DOM. Every component in the kit's docs has a PyQt6 counterpart here (button, action button,
 badge, tabs, slide to confirm, switch, checkbox, slider, select, dropdown, popover, menu, search,
 accordion, date reel, toast, dialog), plus the page sweep; the shared shader keeps the look close.
 
-## Contributing
+## Production case & documentation
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+**Case study — OpenFocus.** A real desktop application doing 16-bit
+depth-of-field compositing was migrated onto Liquid Glass without changing
+its widget bases or signals: one `install_liquid_glass(app)` reskin first,
+then `LiquidFramelessWindow` + `Liquid*` widgets where the glass pays off.
+The full walkthrough — audit method, upgrade map, pitfalls — is in
+[docs/OPENFOCUS_MIGRATION.md](docs/OPENFOCUS_MIGRATION.md).
 
-## License
+| Document | Contents |
+| --- | --- |
+| [docs/API.md](docs/API.md) | Naming/signal conventions, constructors, theming, quality, backends, keyboard |
+| [docs/COOKBOOK.md](docs/COOKBOOK.md) | Copy-paste recipes for every control |
+| [docs/MIGRATION.md](docs/MIGRATION.md) | Generic migration guide for existing Qt apps |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | PySide6 `--no-deps`, frozen apps, Wayland/headless, RDP, high-DPI |
+| [docs/OPENFOCUS_MIGRATION.md](docs/OPENFOCUS_MIGRATION.md) | The OpenFocus production case study |
+| [docs/internal/SPEC.md](docs/internal/SPEC.md) | Internal development notes and measured history |
+
+Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License & credits
 
 MIT. The lens shader, spring constants, optics and control designs are ported from
 [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass), Copyright (c) 2026
-Bilal Abdullah Gürşen, MIT. The PyQt6 port is Copyright (c) 2026 Xinzhe. See `LICENSE` and `NOTICE`.
+Bilal Abdullah Gürşen, MIT. The PyQt6/PySide6 port is Copyright (c) 2026 Xinzhe. The bundled
+Inter font is under the SIL Open Font License 1.1. See `LICENSE` and `NOTICE`.

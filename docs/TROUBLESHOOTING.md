@@ -29,6 +29,14 @@ then PySide6); `LIQUID_GLASS_QT_API=pyqt6|pyside6` forces one. Never import
 both bindings in one process — `liquid_glass._qt` is the single entry point
 and `tests/test_qt_shim.py` guards the isolation.
 
+This is the same pair of commands shown in the README quickstart: install
+exactly **one** Qt binding per environment. If `pip` or your IDE resolves
+`liquid-glass-pyqt6` with its declared PyQt6 dependency anyway, uninstall
+PyQt6 from that environment (or install into a fresh venv) before forcing
+`LIQUID_GLASS_QT_API=pyside6` — a half-mixed environment is the usual cause
+of "works in the gallery, crashes in my app" reports. `liquid-glass-doctor`
+prints the binding that was actually selected.
+
 ## 1. Frozen apps (PyInstaller / Nuitka) lose the shaders and fonts
 
 The library loads `lens.frag`/`lens.vert`/`lens_inst.vert`, the bundled Inter
