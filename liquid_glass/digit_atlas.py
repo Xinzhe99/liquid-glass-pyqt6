@@ -52,7 +52,7 @@ class DigitAtlas:
         img.fill(0)
         p = QPainter(img)
         p.setPen(QColor(255, 255, 255))
-        p.setFont(_painter_font(cell_h * 0.72, QFont.Weight.DemiBold))
+        p.setFont(_painter_font(cell_h * 0.82, QFont.Weight.DemiBold))
         for i, ch in enumerate(GLYPHS):
             p.drawText(i * cell_w, 0, cell_w, cell_h, 0x84, ch)  # AlignCenter (0x84)
         p.end()

@@ -293,9 +293,12 @@ class GlassProgressBar(GlassControl):
         if self.busy:
             return None  # busy shimmer stays on the painted back layer
         t = _tokens(ctx)
+        u = self._unit
+        # Painted track geometry (draw_track centers on MARGIN[1]*u).
+        rect = (self.MARGIN[0] * u, self.MARGIN[1] * u - self.track_h / 2, self.host_width(), self.track_h)
         return (
             (1.0, saturate(self.value_spring.x), 0.0, self.track_h / 2),
-            self._canvas_tuple(self.track_rect()),
+            rect,
             rgba_tuple(QColor(t.track)),
             rgba_tuple(self.color),
         )

@@ -5,7 +5,7 @@ import time
 from dataclasses import replace
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter
+from PyQt6.QtGui import QColor, QFontMetricsF, QKeyEvent, QPainter
 
 from . import painter as P
 from .digit_atlas import can_use_digit_atlas
@@ -453,9 +453,12 @@ class GlassSlider(GlassControl):
 
     def proc_layer(self, ctx: Ctx):
         t = _tokens(ctx)
+        u = self._unit
+        # Painted track geometry (draw_track centers on MARGIN[1]*u), not track_rect().
+        rect = (self.MARGIN[0] * u, self.MARGIN[1] * u - self.track_h / 2, self.host_width(), self.track_h)
         return (
             (1.0, saturate(self.value_spring.x), 0.0, self.track_h / 2),
-            self._canvas_tuple(self.track_rect()),
+            rect,
             rgba_tuple(QColor(t.track)),
             rgba_tuple(self.color),
         )
@@ -463,8 +466,12 @@ class GlassSlider(GlassControl):
     def digit_overlay(self, ctx: Ctx):
         t = _tokens(ctx)
         u = self._unit
-        rect = (self.MARGIN[0] * u + self.host_width() - 56, self.MARGIN[1] * u - 26, 56.0, 18.0)
-        return (str(round(self.raw_value)), rect, rgba_tuple(QColor(t.text_muted)))
+        text = str(round(self.raw_value))
+        # Tight-width rect (right-aligned in the old 56px slot) so glyphs keep
+        # their natural advance instead of stretching across the slot.
+        tw = QFontMetricsF(P.font(12)).horizontalAdvance(text)
+        rect = (self.MARGIN[0] * u + self.host_width() - tw, self.MARGIN[1] * u - 26, tw, 18.0)
+        return (text, rect, rgba_tuple(QColor(t.text_muted)))
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)

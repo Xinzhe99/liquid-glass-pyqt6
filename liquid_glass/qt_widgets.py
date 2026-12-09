@@ -1625,6 +1625,9 @@ class GlassOverlay(QOpenGLWidget):
         try:
             self._runtime = GlassRuntime(_glmod.make_current())
             self._runtime.preserve_frame = True
+            _pending_q = getattr(self._host, "_pending_quality", None)
+            if _pending_q is not None:
+                self._runtime.set_quality(_pending_q)
             self._gl_ok = True
         except (RuntimeError, AttributeError, OSError, TypeError):
             self._runtime = None
@@ -1764,6 +1767,17 @@ class GlassOverlay(QOpenGLWidget):
     def resizeGL(self, w: int, h: int) -> None:
         super().resizeGL(w, h)
 
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        # Idle VRAM reclaim: drop the capture FBO/texture while hidden; the next
+        # capture recreates it at the size actually needed.
+        if self._runtime is not None:
+            self._runtime.release_backdrop()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self.update()
+
 
 class GlassHost(QObject):
     """One GL overlay per top-level window, shared by its assisted Liquid widgets.
@@ -1788,6 +1802,7 @@ class GlassHost(QObject):
         # Refraction backdrops upload at this fraction of their size (the glass
         # blurs them anyway); 1.0 keeps full resolution.
         self.backdrop_scale = 0.5
+        self._pending_quality = None
         self.overlay = GlassOverlay(self)
         self.overlay.setGeometry(window.rect())
         self.overlay.show()
@@ -1838,6 +1853,15 @@ class GlassHost(QObject):
 
     def is_gl_ok(self) -> bool:
         return bool(self.overlay.is_gl_ok())
+
+    def set_quality(self, quality) -> None:
+        """Switch page-texture quality on the overlay runtime (RenderQuality)."""
+        self._pending_quality = quality
+        runtime = self.overlay._runtime
+        if runtime is not None:
+            runtime.set_quality(quality)
+        self.overlay._view_cache.clear()
+        self.schedule_update()
 
     # -- backdrop ----------------------------------------------------------------
     def set_backdrop_image(self, image: QImage) -> None:

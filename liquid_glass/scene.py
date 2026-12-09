@@ -142,6 +142,12 @@ class GlassScene(QOpenGLWidget):
         self._page = None
         self.wake()
 
+    def set_quality(self, quality) -> None:
+        """Switch page-texture quality (RenderQuality); next frame re-uploads."""
+        if self._runtime is not None:
+            self._runtime.set_quality(quality)
+        self.wake()
+
     def set_theme(self, theme: str, surface: QColor | None = None) -> None:
         self.theme = theme
         if surface is not None:

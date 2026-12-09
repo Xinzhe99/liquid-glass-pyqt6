@@ -7,6 +7,7 @@ beneath the glass) and front layer (crisp content above it), drawn by the lens s
 from __future__ import annotations
 
 import ctypes
+import enum
 import math
 import struct
 from collections.abc import Callable
@@ -168,6 +169,18 @@ class _LensCache:
         self.front_tint = (0.0, 0.0, 0.0)
 
 
+class RenderQuality(enum.Enum):
+    """Page-texture quality tiers (Phase 2 M4/M5).
+
+    ULTRA: full-res RGB8 sharp + refract. BALANCED (default): RGB565 sharp +
+    0.5x RGB565 refract pyramid. PERFORMANCE: 0.375x refract, no dispersion.
+    """
+
+    ULTRA = "ultra"
+    BALANCED = "balanced"
+    PERFORMANCE = "performance"
+
+
 class GlassRuntime:
     """Owns the lens program and every texture of one GL context. Call render() with the context current."""
 
@@ -235,7 +248,8 @@ class GlassRuntime:
         # Bound once: the property getters on _GLFunctions and ctypes conversion are per-call costs.
         self._tex_image = gl.glTexImage2D
         self._tex_sub = gl.glTexSubImage2D
-        self._tex_size: dict[int, tuple[int, int]] = {}
+        self._tex_size: dict[int, tuple[int, int, int, int]] = {}
+        self._tex_fmt: dict[int, int] = {}
         self._tex_mip: set[int] = set()
         # One scratch image each for the back and front layers: painted and uploaded in the
         # same call, so no per-lens staging image has to be kept around.
@@ -264,6 +278,8 @@ class GlassRuntime:
         # Shared 1x1 transparent texture bound for layers a control does not paint.
         self._dummy_tex = self._make_texture(_transparent_1x1(), False)
         self._digit_atlas = DigitAtlas()
+        self.quality = RenderQuality.BALANCED
+        self._page_sharp_tex = 0
         # Phase-2 M3: dual-format front atlases + instanced batching state.
         self._mono_atlas = TextureAtlas("mono")
         self._color_atlas = TextureAtlas("color")
@@ -297,16 +313,39 @@ class GlassRuntime:
         gl.glUseProgram(0)
 
     # -- lifecycle -------------------------------------------------------------------------
+    def _tex_bytes(self, tex: int) -> int:
+        info = self._tex_size.get(tex)
+        if not info:
+            return 0
+        w, h, bpp, max_level = info
+        return sum(max(1, w >> k) * max(1, h >> k) * bpp for k in range(max_level + 1))
+
     def vram_bytes(self) -> int:
-        """Estimated VRAM held by tracked textures (RGBA8, +1/3 when mipmapped)."""
-        total = 0
-        for tex, (w, h) in self._tex_size.items():
-            n = w * h * 4
-            total += n + n // 3 if tex in self._tex_mip else n
-        if self._backdrop_tex and self._backdrop_size[0]:
-            w, h = self._backdrop_size
-            total += w * h * 4 * 4 // 3
-        return total
+        """Estimated VRAM held by tracked textures (per-format bpp + mip levels)."""
+        return sum(self._tex_bytes(tex) for tex in self._tex_size)
+
+    def _refract_scale(self) -> float:
+        return {RenderQuality.ULTRA: 1.0, RenderQuality.BALANCED: 0.5, RenderQuality.PERFORMANCE: 0.375}[self.quality]
+
+    def set_quality(self, quality: RenderQuality) -> None:
+        """Switch page-texture quality; the next render re-uploads both page textures."""
+        self.quality = quality
+        self.page_key = None
+        self._last_page = None
+
+    def release_backdrop(self) -> None:
+        """Drop the capture FBO/texture (idle memory reclaim; recreated on demand)."""
+        gl = self.gl
+        if self._backdrop_tex:
+            gl.glDeleteTextures(1, (ctypes.c_uint * 1)(self._backdrop_tex))
+            self._tex_size.pop(self._backdrop_tex, None)
+            self._tex_fmt.pop(self._backdrop_tex, None)
+            self._tex_mip.discard(self._backdrop_tex)
+            self._backdrop_tex = 0
+        if self._backdrop_fbo:
+            gl.glDeleteFramebuffers(1, (ctypes.c_uint * 1)(self._backdrop_fbo))
+            self._backdrop_fbo = 0
+        self._backdrop_size = (0, 0)
 
     def dispose(self) -> None:
         """Release every GL object this runtime owns. Call with its context current.
@@ -325,6 +364,7 @@ class GlassRuntime:
         if tex_ids:
             gl.glDeleteTextures(len(tex_ids), (ctypes.c_uint * len(tex_ids))(*tex_ids))
         self._tex_size.clear()
+        self._tex_fmt.clear()
         self._tex_mip.clear()
         if self._backdrop_tex:
             gl.glDeleteTextures(1, (ctypes.c_uint * 1)(self._backdrop_tex))
@@ -363,6 +403,7 @@ class GlassRuntime:
             gl.glDeleteProgram(self._inst_program)
             self._inst_program = None
         self.page_tex = 0
+        self._page_sharp_tex = 0
         self._last_page = None
         self.page_key = None
         self._dummy_tex = 0
@@ -375,7 +416,8 @@ class GlassRuntime:
             raise RuntimeError("GlassRuntime.dispose() has released this runtime's GL objects; create a new runtime")
 
     # -- textures ---------------------------------------------------------------------------
-    def _make_texture(self, img: QImage, mipmap: bool) -> int:
+    def _make_texture(self, img: QImage, mipmap: bool, internal: int = G.GL_RGBA8, fmt: int = G.GL_RGBA,
+                      typ: int = G.GL_UNSIGNED_BYTE, bpp: int = 4, max_level: int | None = None) -> int:
         gl = self.gl
         tex = ctypes.c_uint(0)
         gl.glGenTextures(1, ctypes.byref(tex))
@@ -384,42 +426,92 @@ class GlassRuntime:
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR_MIPMAP_LINEAR if mipmap else G.GL_LINEAR)
-        ptr = ctypes.c_void_p(int(img.constBits()))  # top row first; the shaders flip v
-        self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, img.width(), img.height(), 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
-        self._tex_size[tex.value] = (img.width(), img.height())
+        if mipmap and max_level is not None:
+            gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAX_LEVEL, max_level)
+        ptr, _keep = _tight_ptr(img, bpp)
+        self._tex_image(G.GL_TEXTURE_2D, 0, internal, img.width(), img.height(), 0, fmt, typ, ptr)
+        levels = _mip_levels(img.width(), img.height(), max_level) if mipmap else 1
+        self._tex_size[tex.value] = (img.width(), img.height(), bpp, levels - 1)
+        self._tex_fmt[tex.value] = internal
         if mipmap:
             gl.glGenerateMipmap(G.GL_TEXTURE_2D)
             self._tex_mip.add(tex.value)
         self.uploads += 1
         return tex.value
 
-    def _upload(self, tex: int, img: QImage, mipmap: bool) -> int:
+    def _upload(self, tex: int, img: QImage, mipmap: bool, internal: int = G.GL_RGBA8, fmt: int = G.GL_RGBA,
+                typ: int = G.GL_UNSIGNED_BYTE, bpp: int = 4, max_level: int | None = None) -> int:
         gl = self.gl
+        if tex and self._tex_fmt.get(tex) != internal:
+            gl.glDeleteTextures(1, (ctypes.c_uint * 1)(tex))
+            self._tex_size.pop(tex, None)
+            self._tex_fmt.pop(tex, None)
+            self._tex_mip.discard(tex)
+            tex = 0
         if not tex:
-            return self._make_texture(img, mipmap)
+            return self._make_texture(img, mipmap, internal, fmt, typ, bpp, max_level)
         gl.glBindTexture(G.GL_TEXTURE_2D, tex)
-        ptr = ctypes.c_void_p(int(img.constBits()))
+        ptr, _keep = _tight_ptr(img, bpp)
         size = (img.width(), img.height())
-        if self._tex_size.get(tex) == size:
-            self._tex_sub(G.GL_TEXTURE_2D, 0, 0, 0, size[0], size[1], G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
+        info = self._tex_size.get(tex)
+        if info is not None and info[:2] == size and info[2] == bpp:
+            self._tex_sub(G.GL_TEXTURE_2D, 0, 0, 0, size[0], size[1], fmt, typ, ptr)
         else:
-            self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, size[0], size[1], 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ptr)
-            self._tex_size[tex] = size
+            self._tex_image(G.GL_TEXTURE_2D, 0, internal, size[0], size[1], 0, fmt, typ, ptr)
+            levels = _mip_levels(size[0], size[1], max_level) if mipmap else 1
+            self._tex_size[tex] = (size[0], size[1], bpp, levels - 1)
+            self._tex_fmt[tex] = internal
         if mipmap:
+            if max_level is not None:
+                gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAX_LEVEL, max_level)
             gl.glGenerateMipmap(G.GL_TEXTURE_2D)
+            self._tex_mip.add(tex)
         self.uploads += 1
         return tex
 
+    def _upload_page_textures(self, img: QImage) -> None:
+        """Dual-track page upload (M4): sharp RGB565/RGB8 background for the copy
+        quad (no mips) + half-res refract pyramid (mips, MAX_LEVEL-capped) for
+        shader sampling. Blur LOD is compensated by log2(scale) in _set_uniforms."""
+        # Sharp background: RGB8 except PERFORMANCE (RGB565 saves little there and
+        # bands visibly on gradients -- measured SSIM gate). Refract pyramid:
+        # ULTRA RGB8 1.0x, BALANCED RGB565 0.5x, PERFORMANCE RGB565 0.375x.
+        if self.quality is RenderQuality.PERFORMANCE:
+            sharp_conv = QImage.Format.Format_RGB16
+            sharp_fmt = (G.GL_RGB565, G.GL_RGB, G.GL_UNSIGNED_SHORT_5_6_5, 2)
+        else:
+            sharp_conv = QImage.Format.Format_RGB888
+            sharp_fmt = (G.GL_RGB8, G.GL_RGB, G.GL_UNSIGNED_BYTE, 3)
+        sharp = img.convertToFormat(sharp_conv)
+        self._page_sharp_tex = self._upload(self._page_sharp_tex, sharp, False, *sharp_fmt, None)
+        if self.quality is RenderQuality.ULTRA:
+            refr_conv = QImage.Format.Format_RGB888
+            refr_fmt = (G.GL_RGB8, G.GL_RGB, G.GL_UNSIGNED_BYTE, 3)
+            max_level = None
+        elif self.quality is RenderQuality.BALANCED:
+            # RGB565 refract banded visibly on gradients (SSIM 0.987 < gate);
+            # RGB8 at half res keeps most of the saving without banding.
+            refr_conv = QImage.Format.Format_RGB888
+            refr_fmt = (G.GL_RGB8, G.GL_RGB, G.GL_UNSIGNED_BYTE, 3)
+            max_level = 4
+        else:
+            refr_conv = QImage.Format.Format_RGB16
+            refr_fmt = (G.GL_RGB565, G.GL_RGB, G.GL_UNSIGNED_SHORT_5_6_5, 2)
+            max_level = 4
+        scale = self._refract_scale()
+        if scale != 1.0:
+            refr = img.scaled(
+                max(1, round(img.width() * scale)), max(1, round(img.height() * scale)),
+                Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation,
+            ).convertToFormat(refr_conv)
+        else:
+            refr = img.convertToFormat(refr_conv)
+        self.page_tex = self._upload(self.page_tex, refr, True, *refr_fmt, max_level)
+
     def _cache_bytes(self, cache: _LensCache) -> int:
-        total = 0
-        size = self._tex_size.get(cache.back_tex)
-        if size:
-            n = size[0] * size[1] * 4
-            total += n + n // 3 if cache.back_tex in self._tex_mip else n
+        total = self._tex_bytes(cache.back_tex) if cache.back_tex else 0
         if cache.front_mode == 3:
-            size = self._tex_size.get(cache.front_tex)
-            if size:
-                total += size[0] * size[1] * 4
+            total += self._tex_bytes(cache.front_tex)
         elif cache.front_slot is not None:
             bpp = 1 if cache.front_mode == 1 else 4
             total += cache.front_slot.w * cache.front_slot.h * bpp
@@ -533,7 +625,7 @@ class GlassRuntime:
             key = (page.version, page.image.cacheKey(), dev_w, dev_h)
             page_changed = (not same_page) or key != self.page_key
             if page_changed:
-                self.page_tex = self._upload(self.page_tex, page.image, True)
+                self._upload_page_textures(page.image)
                 if page.keep_image:
                     self.page_key = key
                 else:
@@ -546,7 +638,7 @@ class GlassRuntime:
                 # Version/size changed while the image was released: regenerate once.
                 self.page_key = key
                 img = page.ensure_image()
-                self.page_tex = self._upload(self.page_tex, img, True)
+                self._upload_page_textures(img)
                 if not page.keep_image:
                     page.image = None
 
@@ -595,7 +687,7 @@ class GlassRuntime:
         gl.glViewport(0, 0, w, h)
         if draw_page_quad:
             gl.glActiveTexture(G.GL_TEXTURE0)
-            gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
+            gl.glBindTexture(G.GL_TEXTURE_2D, self._page_sharp_tex or self.page_tex)
             self._draw_quad(self.copy_program)
             if band is not None:
                 self._draw_band(w, h, band[0], band[1])
@@ -685,7 +777,7 @@ class GlassRuntime:
         gl.glViewport(0, 0, w, h)
         if draw_page_quad:
             gl.glActiveTexture(G.GL_TEXTURE0)
-            gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
+            gl.glBindTexture(G.GL_TEXTURE_2D, self._page_sharp_tex or self.page_tex)
             self._draw_quad(self.copy_program)
         else:
             gl.glClearColor(0.0, 0.0, 0.0, 0.0)
@@ -794,55 +886,51 @@ class GlassRuntime:
 
     def _ensure_backdrop(self, w: int, h: int) -> bool:
         """The reusable backdrop FBO/texture. Grows to demand; an idle texture
-        (no capture for 120 frames) is dropped so the next capture allocates tight."""
+        (no capture for 120 frames) is dropped so the next capture allocates tight.
+        Internal format tries RGB565 first (half the VRAM, no alpha needed for a
+        refraction source), then RGB8, then RGBA8 -- whichever yields a complete
+        FBO on this driver. Mip levels are capped at 4 (blur never needs more)."""
         if self._backdrop_tex and self._frame - self._backdrop_last_frame > 120:
-            gl = self.gl
-            gl.glDeleteTextures(1, (ctypes.c_uint * 1)(self._backdrop_tex))
-            self._tex_size.pop(self._backdrop_tex, None)
-            self._tex_mip.discard(self._backdrop_tex)
-            if self._backdrop_fbo:
-                gl.glDeleteFramebuffers(1, (ctypes.c_uint * 1)(self._backdrop_fbo))
-            self._backdrop_tex = 0
-            self._backdrop_fbo = 0
-            self._backdrop_size = (0, 0)
+            self.release_backdrop()
         if self._backdrop_tex and self._backdrop_size[0] >= w and self._backdrop_size[1] >= h:
             return True
         gl = self.gl
-        if self._backdrop_tex:
-            gl.glDeleteTextures(1, (ctypes.c_uint * 1)(self._backdrop_tex))
-            self._tex_size.pop(self._backdrop_tex, None)
-            self._tex_mip.discard(self._backdrop_tex)
-            self._backdrop_tex = 0
-        if self._backdrop_fbo:
-            gl.glDeleteFramebuffers(1, (ctypes.c_uint * 1)(self._backdrop_fbo))
-            self._backdrop_fbo = 0
-        tex = ctypes.c_uint(0)
-        gl.glGenTextures(1, ctypes.byref(tex))
-        gl.glBindTexture(G.GL_TEXTURE_2D, tex.value)
-        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_S, G.GL_CLAMP_TO_EDGE)
-        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
-        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
-        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR_MIPMAP_LINEAR)
-        self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, w, h, 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
-        self._tex_size[tex.value] = (w, h)
-        self._tex_mip.add(tex.value)
-        fbo = ctypes.c_uint(0)
-        gl.glGenFramebuffers(1, ctypes.byref(fbo))
-        draw0 = ctypes.c_int(0)
-        gl.glGetIntegerv(G.GL_DRAW_BINDING, ctypes.byref(draw0))
-        gl.glBindFramebuffer(G.GL_DRAW_FRAMEBUFFER, fbo.value)
-        gl.glFramebufferTexture2D(G.GL_DRAW_FRAMEBUFFER, G.GL_COLOR_ATTACHMENT0, G.GL_TEXTURE_2D, tex.value, 0)
-        ok = gl.glCheckFramebufferStatus(G.GL_DRAW_FRAMEBUFFER) == G.GL_FRAMEBUFFER_COMPLETE
-        gl.glBindFramebuffer(G.GL_DRAW_FRAMEBUFFER, draw0.value)
-        self._backdrop_tex = tex.value if ok else 0
-        self._backdrop_fbo = fbo.value if ok else 0
-        self._backdrop_size = (w, h) if ok else (0, 0)
-        if not ok:
+        self.release_backdrop()
+        formats = (
+            (G.GL_RGB565, G.GL_RGB, G.GL_UNSIGNED_SHORT_5_6_5, 2),
+            (G.GL_RGB8, G.GL_RGB, G.GL_UNSIGNED_BYTE, 3),
+            (G.GL_RGBA8, G.GL_RGBA, G.GL_UNSIGNED_BYTE, 4),
+        )
+        for internal, fmt, typ, bpp in formats:
+            tex = ctypes.c_uint(0)
+            gl.glGenTextures(1, ctypes.byref(tex))
+            gl.glBindTexture(G.GL_TEXTURE_2D, tex.value)
+            gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_S, G.GL_CLAMP_TO_EDGE)
+            gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
+            gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
+            gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR_MIPMAP_LINEAR)
+            gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAX_LEVEL, 4)
+            self._tex_image(G.GL_TEXTURE_2D, 0, internal, w, h, 0, fmt, typ, ctypes.c_void_p(0))
+            fbo = ctypes.c_uint(0)
+            gl.glGenFramebuffers(1, ctypes.byref(fbo))
+            draw0 = ctypes.c_int(0)
+            gl.glGetIntegerv(G.GL_DRAW_BINDING, ctypes.byref(draw0))
+            gl.glBindFramebuffer(G.GL_DRAW_FRAMEBUFFER, fbo.value)
+            gl.glFramebufferTexture2D(G.GL_DRAW_FRAMEBUFFER, G.GL_COLOR_ATTACHMENT0, G.GL_TEXTURE_2D, tex.value, 0)
+            ok = gl.glCheckFramebufferStatus(G.GL_DRAW_FRAMEBUFFER) == G.GL_FRAMEBUFFER_COMPLETE
+            gl.glBindFramebuffer(G.GL_DRAW_FRAMEBUFFER, draw0.value)
+            if ok:
+                levels = _mip_levels(w, h, 4)
+                self._tex_size[tex.value] = (w, h, bpp, levels - 1)
+                self._tex_fmt[tex.value] = internal
+                self._tex_mip.add(tex.value)
+                self._backdrop_tex = tex.value
+                self._backdrop_fbo = fbo.value
+                self._backdrop_size = (w, h)
+                return True
             gl.glDeleteTextures(1, (ctypes.c_uint * 1)(tex.value))
             gl.glDeleteFramebuffers(1, (ctypes.c_uint * 1)(fbo.value))
-            self._tex_size.pop(tex.value, None)
-            self._tex_mip.discard(tex.value)
-        return ok
+        return False
 
     def _cap_rect_for(self, page: Page, view: LensView, cw: int, ch: int) -> tuple[int, int, int, int]:
         """Device-px capture rect (bottom-left origin): the canvas plus a refraction
@@ -1024,15 +1112,20 @@ class GlassRuntime:
                     fp.translate(-view.front_rect[0], -view.front_rect[1])
                 view.paint_front(fp)
                 fp.end()
-            self._upload_front(cache, front, fw, fh)
+            self._upload_front(cache, front, fw, fh, allow_atlas=not view.paints_back)
         elif not view.paints_front and (cache.front_tex or cache.front_slot is not None):
             self._release_front(cache)
         return (view, cache, cw, ch, capture)
 
-    def _upload_front(self, cache: _LensCache, img: QImage, fw: int, fh: int) -> None:
-        """Front layer upload: atlas (mono/color) when eligible, else standalone."""
+    def _upload_front(self, cache: _LensCache, img: QImage, fw: int, fh: int, allow_atlas: bool = True) -> None:
+        """Front layer upload: atlas (mono/color) when eligible, else standalone.
+
+        Atlas fronts only work through the instanced program, which binds a dummy
+        back texture -- so lenses with a painted back layer (tabs track/pill,
+        checkbox well) must keep a standalone front even when small.
+        """
         self._release_front_slot(cache)
-        if self.use_atlas and fw <= 512 and fh <= 256 and self._instanced_program() is not None:
+        if allow_atlas and self.use_atlas and fw <= 512 and fh <= 256 and self._instanced_program() is not None:
             mono, tint = is_monochrome_image(img)
             atlas = self._mono_atlas if mono else self._color_atlas
             slot = atlas.alloc(fw, fh)
@@ -1051,7 +1144,8 @@ class GlassRuntime:
     def _atlas_texture(self, kind: str) -> int:
         atlas = self._mono_atlas if kind == "mono" else self._color_atlas
         tex = self._mono_tex if kind == "mono" else self._color_tex
-        if tex and self._tex_size.get(tex) == (atlas.width, atlas.height):
+        _info = self._tex_size.get(tex) if tex else None
+        if tex and _info is not None and _info[:2] == (atlas.width, atlas.height):
             return tex
         gl = self.gl
         if tex:
@@ -1069,7 +1163,8 @@ class GlassRuntime:
             self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_R8, atlas.width, atlas.height, 0, G.GL_RED, G.GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
         else:
             self._tex_image(G.GL_TEXTURE_2D, 0, G.GL_RGBA8, atlas.width, atlas.height, 0, G.GL_RGBA, G.GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
-        self._tex_size[obj.value] = (atlas.width, atlas.height)
+        self._tex_size[obj.value] = (atlas.width, atlas.height, 1 if kind == "mono" else 4, 0)
+        self._tex_fmt[obj.value] = G.GL_R8 if kind == "mono" else G.GL_RGBA8
         if kind == "mono":
             self._mono_tex = obj.value
         else:
@@ -1145,6 +1240,8 @@ class GlassRuntime:
         gl.glBindTexture(G.GL_TEXTURE_2D, page_tex)
         gl.glActiveTexture(G.GL_TEXTURE0 + 3)
         gl.glBindTexture(G.GL_TEXTURE_2D, self._digit_atlas.texture(gl, dpr))
+        # Batch flushes end with UseProgram(0): never assume the program stuck.
+        gl.glUseProgram(self.program)
         gl.glBindVertexArray(self.vao.value)
         self._set_uniforms(view, cw, ch, dpr, page)
         gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
@@ -1169,7 +1266,9 @@ class GlassRuntime:
         self._inst_program = prog
         block = gl.glGetUniformBlockIndex(prog, b"LensBatch")
         if block != 0xFFFFFFFF:
-            gl.glUniformBlockBinding(prog, block, 0)
+            # Binding 1 (not 0): the per-lens UBO already owns binding 0, and
+            # sharing it would feed batch-packed data to single-lens draws.
+            gl.glUniformBlockBinding(prog, block, 1)
         gl.glUseProgram(prog)
         for name, unit in (("uPage", 0), ("uMonoAtlas", 1), ("uColorAtlas", 2), ("uDigitAtlas", 3), ("uBack", 4), ("uFront", 5)):
             loc = gl.glGetUniformLocation(prog, name.encode())
@@ -1181,7 +1280,7 @@ class GlassRuntime:
         self._batch_ubo = ubo.value
         gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self._batch_ubo)
         gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * 432, None, G.GL_DYNAMIC_DRAW)
-        gl.glBindBufferBase(G.GL_UNIFORM_BUFFER, 0, self._batch_ubo)
+        gl.glBindBufferBase(G.GL_UNIFORM_BUFFER, 1, self._batch_ubo)
         gl.glBindBuffer(G.GL_UNIFORM_BUFFER, 0)
         vao = ctypes.c_uint(0)
         gl.glGenVertexArrays(1, ctypes.byref(vao))
@@ -1211,7 +1310,8 @@ class GlassRuntime:
         fc = _rgb_int(v[23]) if v[23] is not None else rgb(page.tokens().frost_center)
         fe = _rgb_int(v[24]) if v[24] is not None else rgb(page.tokens().frost_edge)
         slot = cache.front_slot
-        atlas_uv = (slot.u0, slot.v0, slot.u1, slot.v1) if slot is not None else (0.0, 0.0, 0.0, 0.0)
+        # Shader sampleFront expects (origin, size), not corners.
+        atlas_uv = (slot.u0, slot.v0, slot.u1 - slot.u0, slot.v1 - slot.v0) if slot is not None else (0.0, 0.0, 0.0, 0.0)
         tint = cache.front_tint if cache.front_mode == 1 else (0.0, 0.0, 0.0)
         front_rect = view.front_rect
         fr = (front_rect[0] * dpr, front_rect[1] * dpr, max(front_rect[2] * dpr, 1.0), max(front_rect[3] * dpr, 1.0)) if front_rect else (0.0, 0.0, float(cw), float(ch))
@@ -1227,8 +1327,8 @@ class GlassRuntime:
             float(cw), float(ch), unit, 1.0 / unit if unit else 1.0,
             v[0], v[1], v[2], v[3],
             v[4], v[5], v[6], v[7],
-            v[8], v[9], v[10], v[11],
-            v[12], v[13], math.log2(max(unit / SHADER_DPR_REF, 1e-3)), v[14],
+            v[8], v[9], v[10], 0.0 if self.quality is RenderQuality.PERFORMANCE else v[11],
+            v[12], v[13], math.log2(max(unit / SHADER_DPR_REF, 1e-3)) + math.log2(self._refract_scale()), v[14],
             surf[0], surf[1], surf[2], v[15],
             fc[0], fc[1], fc[2], v[16],
             fe[0], fe[1], fe[2], v[17],
@@ -1311,6 +1411,7 @@ class GlassRuntime:
         self.draw_calls += 1
         gl.glBindVertexArray(0)
         gl.glUseProgram(0)
+        gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self.ubo)
 
     @staticmethod
     def _uvals_of(lens: LensState) -> tuple:
@@ -1336,7 +1437,7 @@ class GlassRuntime:
         # ~35 dict lookups per lens per frame. Keep the order in sync with UNIFORMS.
         (
             o_size, o_unit, o_center, o_stretch, o_half, _o_radius, _o_bevel, _o_refract,
-            o_shift, _o_mag, _o_disp, _o_blurc, _o_blure, o_blurshift, o_surface, _o_toprefl,
+            o_shift, _o_mag, o_disp, _o_blurc, _o_blure, o_blurshift, o_surface, _o_toprefl,
             o_frostc, o_froste, _o_frost, _o_inner, o_lightdir, o_lightmix, o_devicepx, _o_rim,
             _o_caustic, o_light, _o_lenson, o_fghide, _o_shsoft, _o_shoff, _o_shop,
             o_pagerect, o_hasback, o_hasfront, o_backrect, o_frontrect,
@@ -1348,7 +1449,7 @@ class GlassRuntime:
         buf[i + 1] = ch
         buf[o_unit] = unit
         buf[o_devicepx] = 1.0 / unit if unit else 1.0
-        buf[o_blurshift] = math.log2(max(unit / SHADER_DPR_REF, 1e-3))
+        buf[o_blurshift] = math.log2(max(unit / SHADER_DPR_REF, 1e-3)) + math.log2(self._refract_scale())
         v = lens.uvals
         if v is None:
             v = lens.uvals = (
@@ -1375,6 +1476,8 @@ class GlassRuntime:
         buf[i + 1] = 0.0
         for off, k in self._lens_scalar_pairs:
             buf[off] = v[k]
+        if self.quality is RenderQuality.PERFORMANCE:
+            buf[o_disp] = 0.0  # 1-tap: no chromatic dispersion
         fci, fei = v[23], v[24]
         i = o_surface
         surf = view.surface if view.surface is not None else _rgb(page.surface)
@@ -1460,6 +1563,9 @@ class GlassRuntime:
         buf[o_digitidx1 + 1] = di[5]
         buf[o_digitidx1 + 2] = di[6]
         buf[o_digitidx1 + 3] = di[7]
+        # BufferSubData targets the *generic* binding, which batch flushes may
+        # have left pointing at the batch UBO: always bind ours explicitly.
+        self.gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self.ubo)
         self.gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, self._ubo_size, ctypes.byref(buf))
 
 
@@ -1479,6 +1585,25 @@ _LENS_SCALARS = (
     ("uBlurC", 12), ("uBlurE", 13), ("uTopRefl", 14), ("uFrost", 15), ("uInner", 16),
     ("uRim", 17), ("uCaustic", 18), ("uLensOn", 19), ("uShSoft", 20), ("uShOff", 21), ("uShOp", 22),
 )
+
+
+def _mip_levels(w: int, h: int, max_level: int | None) -> int:
+    full = max(w, h).bit_length()
+    return min(full, max_level + 1) if max_level is not None else full
+
+
+def _tight_ptr(img: QImage, bpp: int):
+    """Pixel pointer + keep-alive for typed uploads, handling scanline padding."""
+    if img.bytesPerLine() == img.width() * bpp:
+        return ctypes.c_void_p(int(img.constBits())), img
+    w, h = img.width(), img.height()
+    raw = ctypes.string_at(int(img.constBits()), img.sizeInBytes())
+    out = bytearray(w * h * bpp)
+    bpl = img.bytesPerLine()
+    for y in range(h):
+        out[y * w * bpp : (y + 1) * w * bpp] = raw[y * bpl : y * bpl + w * bpp]
+    buf = ctypes.create_string_buffer(bytes(out), len(out))
+    return ctypes.c_void_p(ctypes.addressof(buf)), buf
 
 
 def _tight_size(rect: tuple[float, float, float, float] | None, cw: int, ch: int, dpr: float) -> tuple[int, int]:

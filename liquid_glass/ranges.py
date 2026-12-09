@@ -6,7 +6,7 @@ camelCase Qt signals, and ``on_<signal>`` callbacks.
 from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QKeyEvent, QPainter
+from PyQt6.QtGui import QColor, QFontMetricsF, QKeyEvent, QPainter
 
 from . import painter as P
 from .controls import ACCENT
@@ -357,7 +357,10 @@ class GlassRangeSlider(GlassControl):
         value = self.low if which == "low" else self.high
         text = self._format_value(value)
         use_digit = self.show_values and can_use_digit_atlas(text)
-        digit_rect = (box.x() + self.thumb_x(which) - 24.0, box.bottom() - 14.0, 48.0, 14.0)
+        _tw = QFontMetricsF(P.font(11.0)).horizontalAdvance(text)
+        _cx = box.x() + self.thumb_x(which)
+        _dx = min(max(_cx - _tw / 2, box.x()), max(box.x(), box.right() - _tw))
+        digit_rect = (_dx, box.bottom() - 14.0, _tw, 14.0)
         return LensView(
             key=(id(self), which),
             left=canvas.x(),

@@ -268,7 +268,17 @@ class GlassControl(QObject):
         canvas = QRectF(0, 0, self.canvas_rect().width(), self.canvas_rect().height())
         back = box.adjusted(-4, -4, 4, 4).intersected(canvas)
         front = box.adjusted(-6, -30, 6, 12).intersected(canvas)
-        return back, front
+        # Snap to integer logical px: a fractional painter translation changes
+        # text/shape rasterization phase vs full-canvas painting (visible SSIM
+        # drift), while integer offsets at dpr>=1 stay pixel-identical.
+        import math
+
+        def _snap(r: QRectF) -> QRectF:
+            x0 = math.floor(r.x())
+            y0 = math.floor(r.y())
+            return QRectF(x0, y0, math.ceil(r.right()) - x0, math.ceil(r.bottom()) - y0)
+
+        return _snap(back), _snap(front)
 
     def paints_front(self) -> bool:
         """Whether paint_front can draw anything: an override, or the focus ring."""

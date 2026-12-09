@@ -486,8 +486,7 @@ def _bench_multi_overlay(frames: int) -> dict:
             t1 = time.perf_counter()
             ring.finish()
             rt.gl.glFinish()
-            bw, bh = rt._backdrop_size
-            backdrop_mb = (bw * bh * 4 * 4 / 3 / 1e6) if bw and bh else 0.0
+            backdrop_mb = rt._tex_bytes(rt._backdrop_tex) / 1e6 if rt._backdrop_tex else 0.0
             result = {
                 "case": "multi_overlay",
                 "ms_per_frame": (t1 - t0) * 1000 / frames,

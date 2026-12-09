@@ -240,7 +240,9 @@ vec4 evalDigitOverlay(vec2 px) {
   int slot = clamp(int(floor(slotF)), 0, count - 1);
   float localU = fract(slotF);
   float glyph = idxArr[slot];
-  vec2 atlasUv = vec2((glyph + localU) / 16.0, rel.y);
+  // Inset into the glyph cell (atlas glyphs are centered with padding).
+  vec2 cellUv = vec2(0.18 + localU * 0.64, 0.08 + rel.y * 0.84);
+  vec2 atlasUv = vec2((glyph + cellUv.x) / 16.0, cellUv.y);
   float cov = textureLod(uDigitAtlas, atlasUv, 0.0).r;
   float a = cov * uDigitColor.a;
   return vec4(uDigitColor.rgb * a, a);
