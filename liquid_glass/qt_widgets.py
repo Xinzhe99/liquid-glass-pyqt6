@@ -329,6 +329,19 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         self._liquid_ver = 0
         self._liquid_front_ver = 0
         self.setMouseTracking(True)
+        # Unify text with the GlassScene controls: same bundled-Inter font
+        # chain as painter.font() (the table/spinbox look), preserving the
+        # widget's current size/weight. Fonts set by the user *after*
+        # construction still win.
+        try:
+            from .painter import get_font_families, load_fonts
+
+            load_fonts()
+            _f = QFont(self.font())
+            _f.setFamilies(list(get_font_families()))
+            self.setFont(_f)
+        except (RuntimeError, AttributeError, TypeError):
+            pass
         for _sig_name in ("textChanged", "currentTextChanged", "toggled"):
             _sig = getattr(self, _sig_name, None)
             if _sig is not None:

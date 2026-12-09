@@ -52,7 +52,7 @@ class DigitAtlas:
         p = QPainter(img)
         p.setPen(QColor(255, 255, 255))
         base_px = cell_h * 0.82
-        base_font = _painter_font(base_px, QFont.Weight.DemiBold)
+        base_font = _painter_font(base_px, QFont.Weight.Medium)
         from ._qt import QFontMetricsF
 
         base_fm = QFontMetricsF(base_font)
@@ -61,7 +61,7 @@ class DigitAtlas:
             # digits keep the base size so their ink fills the slot evenly.
             advance = base_fm.horizontalAdvance(ch)
             if advance > cell_w * 0.86:
-                p.setFont(_painter_font(base_px * (cell_w * 0.86) / advance, QFont.Weight.DemiBold))
+                p.setFont(_painter_font(base_px * (cell_w * 0.86) / advance, QFont.Weight.Medium))
             else:
                 p.setFont(base_font)
             p.drawText(i * cell_w, 0, cell_w, cell_h, 0x84, ch)  # AlignCenter (0x84)

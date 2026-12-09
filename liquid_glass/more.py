@@ -308,7 +308,7 @@ class GlassProgressBar(GlassControl):
         t = _tokens(ctx)
         u = self._unit
         box = self.box()
-        fm = QFontMetricsF(P.font(10, QFont.Weight.DemiBold))
+        fm = QFontMetricsF(P.font(10, QFont.Weight.Medium))
         tw = fm.horizontalAdvance(text)
         cap_x = box.x() + saturate(self.value_spring.x) * box.width()
         cx = min(max(cap_x, box.x() + tw / 2), box.right() - tw / 2)
@@ -399,7 +399,7 @@ class GlassProgressBar(GlassControl):
             track_top = self.MARGIN[1] * u
             label_h = 16.0
             if dynamic and not self.busy:
-                fm = QFontMetricsF(P.font(10, QFont.Weight.DemiBold))
+                fm = QFontMetricsF(P.font(10, QFont.Weight.Medium))
                 tw = fm.horizontalAdvance(text)
                 cap_x = box.x() + saturate(self.value_spring.x) * box.width()
                 cx = min(max(cap_x, box.x() + tw / 2), box.right() - tw / 2)

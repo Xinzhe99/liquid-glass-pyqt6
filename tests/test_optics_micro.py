@@ -155,6 +155,13 @@ class OpticsMicroTest(unittest.TestCase):
 
         self.assertLessEqual(QFontMetricsF(painter_font(20)).horizontalAdvance("%"), 22.0)
 
+    def test_native_widgets_use_painter_font_chain(self) -> None:
+        from liquid_glass.painter import get_font_families
+
+        button = LiquidPushButton("Label")
+        self.addCleanup(button.deleteLater)
+        self.assertEqual(button.font().families(), list(get_font_families()))
+
     def test_liquid_card_squircle_property(self) -> None:
         card = LiquidCard("Title", "Body")
         self.addCleanup(card.deleteLater)
