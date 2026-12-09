@@ -16,12 +16,13 @@ import struct
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter
 
 from . import gl as G
-from .atlas import TextureAtlas, is_monochrome_image, tight_rgba_bytes
+from .atlas import AtlasSlot, TextureAtlas, is_monochrome_image, tight_rgba_bytes
 from .digit_atlas import DigitAtlas
 from .physics import LensState
 from .tokens import rgb, tokens_for
@@ -165,9 +166,9 @@ class _LensCache:
         self.front_version = -1
         self.page_version = -1
         self.last_frame = 0
-        self.fp = None
-        self.rect = None
-        self.front_slot = None
+        self.fp: tuple | None = None
+        self.rect: tuple[int, int, int, int] | None = None
+        self.front_slot: AtlasSlot | None = None
         self.front_mode = 0  # 0 none, 1 mono atlas, 2 color atlas, 3 standalone
         self.front_tint = (0.0, 0.0, 0.0)
 
@@ -345,7 +346,7 @@ class GlassRuntime:
         self._frame_max_area = 0
         gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
         self.page_tex = 0
-        self.page_key = None
+        self.page_key: tuple[int, object, int, int] | None = None
         # Strong ref to the last rendered Page (slots classes cannot be weakly
         # referenced on Python 3.10); replaced on the next render, and its CPU
         # image is normally already released, so retention is cheap.
@@ -719,6 +720,7 @@ class GlassRuntime:
         # page's texture and leave its painting ghosted under the new controls.
         same_page = self._last_page is page
         self._last_page = page
+        key: tuple[int, object, int, int]
         if page.image is not None:
             key = (page.version, page.image.cacheKey(), dev_w, dev_h)
             page_changed = (not same_page) or key != self.page_key
@@ -840,7 +842,7 @@ class GlassRuntime:
 
     def _dirty_box(self, page: Page, drawn: list[LensView]) -> tuple[int, int, int, int] | None:
         """Device-px bounds of what changed since the last frame, or None when nothing did."""
-        box = None
+        box: tuple[int, int, int, int] | None = None
         for view in drawn:
             cache = self.lens_cache.get(view.key)
             if cache is None:
@@ -887,7 +889,7 @@ class GlassRuntime:
         self._scissor_box = box
         todo = [
             v for v in drawn
-            if (c := self.lens_cache.get(v.key)) is not None and _overlaps(c.rect, box)
+            if (c := self.lens_cache.get(v.key)) is not None and c.rect is not None and _overlaps(c.rect, box)
         ]
         self._draw_sequence(page, todo)
         self._scissor_box = None
@@ -1321,7 +1323,7 @@ class GlassRuntime:
             self._pbo_upload(tex, slot.x, slot.y, slot.w, slot.h,
                              ctypes.c_void_p(ctypes.addressof(buf)), len(data), G.GL_RED, G.GL_UNSIGNED_BYTE)
         else:
-            src = ctypes.c_void_p(int(img.constBits()))
+            src = _const_bits_ptr(img)
             self._pbo_upload(tex, slot.x, slot.y, slot.w, slot.h, src, slot.w * slot.h * 4, G.GL_RGBA, G.GL_UNSIGNED_BYTE)
         self.uploads += 1
         return True
@@ -1721,12 +1723,19 @@ def _mip_levels(w: int, h: int, max_level: int | None) -> int:
     return min(full, max_level + 1) if max_level is not None else full
 
 
+def _const_bits_ptr(img: QImage) -> ctypes.c_void_p:
+    """QImage pixel pointer as c_void_p (PyQt6: sip.voidptr; callers keep img alive)."""
+    _bits: Any = img.constBits()
+    return ctypes.c_void_p(int(_bits) if _bits is not None else 0)
+
+
 def _tight_ptr(img: QImage, bpp: int):
     """Pixel pointer + keep-alive for typed uploads, handling scanline padding."""
     if img.bytesPerLine() == img.width() * bpp:
-        return ctypes.c_void_p(int(img.constBits())), img
+        return _const_bits_ptr(img), img
     w, h = img.width(), img.height()
-    raw = ctypes.string_at(int(img.constBits()), img.sizeInBytes())
+    _bits: Any = img.constBits()
+    raw = ctypes.string_at(int(_bits) if _bits is not None else 0, img.sizeInBytes())
     out = bytearray(w * h * bpp)
     bpl = img.bytesPerLine()
     for y in range(h):

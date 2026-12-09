@@ -28,7 +28,7 @@ def _ensure_app() -> QGuiApplication:
         import sys
 
         app = QGuiApplication(sys.argv)
-    return app  # type: ignore[return-value]
+    return app
 
 
 @dataclass

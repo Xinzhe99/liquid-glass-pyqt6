@@ -430,6 +430,6 @@ class GlassRangeSlider(GlassControl):
                     QRectF(x, y, 48.0, h),
                     11.0,
                     QColor(t.text_muted),
-                    align=int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter),
+                    align=Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
                 )
         GlassControl.paint_front(self, p, box, ctx)

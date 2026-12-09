@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 try:
     from typing import Protocol
 except ImportError:  # pragma: no cover
-    Protocol = object
+    Protocol = object  # type: ignore[assignment]
 
 
 class Spring(Protocol):

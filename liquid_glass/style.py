@@ -144,11 +144,14 @@ class GlassStyle(QProxyStyle):
     def drawPrimitive(
         self,
         element: QStyle.PrimitiveElement,
-        option: QStyleOption,
-        painter: QPainter,
+        option: QStyleOption | None,
+        painter: QPainter | None,
         widget: QWidget | None = None,
     ) -> None:
         """Draw arrows as chevrons, checks and dots as glass, and defer the rest."""
+        if option is None or painter is None:
+            super().drawPrimitive(element, option, painter, widget)
+            return
         kind = self._INDICATORS.get(element)
         if kind is not None:
             self._draw_indicator(kind, option, painter)

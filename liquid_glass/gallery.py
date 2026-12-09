@@ -103,8 +103,8 @@ def wallpaper(title: str, subtitle: str, labels: list[tuple[str, float, float]])
 
         p.setFont(glass_font(12))
         p.setPen(QColor(255, 255, 255, 140))
-        for s, x, y in labels:
-            p.drawText(QPointF(x, y), s)
+        for s, lx, ly in labels:
+            p.drawText(QPointF(lx, ly), s)
         p.setPen(QColor(255, 255, 255, 90))
         p.setFont(glass_font(11))
         p.drawText(
@@ -134,8 +134,8 @@ def page_a(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     controls: list[GlassControl] = []
     labels: list[tuple[str, float, float]] = []
 
-    x = 80
-    y = 150
+    x: float = 80
+    y: float = 150
     buttons = [
         GlassButton(QRectF(x, y, 190, 60), "Glass Button", tint=QColor("#ffffff"), tint_amount=0.08),
         GlassButton(QRectF(x + 250, y, 150, 60), "Save", tint=QColor("#3291FF"), tint_amount=0.82, text_color=QColor("#ffffff")),
@@ -190,8 +190,8 @@ def page_a(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     labels.append(("Menu bar: titles open glass panels", x, y - 6))
 
     # Right column.
-    rx = 760
-    ry = 150
+    rx: float = 760
+    ry: float = 150
     card = GlassCard(QRectF(rx, ry, 380, 340), title="Frosted glass", body="A card holds its content while its rim bends\nwhat slides behind it.")
     controls.append(card)
     labels.append(("Card", rx, ry - 6))

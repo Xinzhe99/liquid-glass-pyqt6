@@ -14,6 +14,7 @@ into slots. Rules (per SPEC_PHASE2 M3):
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from PyQt6.QtGui import QImage
 
@@ -136,7 +137,8 @@ def tight_rgba_bytes(img: QImage) -> bytes:
         img = img.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
     w, h = img.width(), img.height()
     bpl = img.bytesPerLine()
-    raw = ctypes.string_at(int(img.constBits()), img.sizeInBytes())
+    _bits: Any = img.constBits()
+    raw = ctypes.string_at(int(_bits) if _bits is not None else 0, img.sizeInBytes())
     if bpl == w * 4:
         return raw
     out = bytearray(w * h * 4)

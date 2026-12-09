@@ -86,6 +86,8 @@ def rgba_tuple(c: QColor) -> tuple[float, float, float, float]:
 class GlassControl(QObject):
     """Base glass surface. Subclasses paint layers and may replace the lens."""
 
+    swell: bool | float
+
     def __init__(
         self,
         rect: QRectF,
@@ -562,6 +564,7 @@ class GlassControl(QObject):
 
     def _light_cached(self, ctx: Ctx) -> tuple[tuple[float, float], float, tuple[float, float, float, float]]:
         p = ctx.pointer
+        key: tuple
         if self.cursor_light and self.light_mix > 0.0:
             key = (self.version, p.x(), p.y())
         else:

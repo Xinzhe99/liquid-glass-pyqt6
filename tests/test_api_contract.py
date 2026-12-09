@@ -42,6 +42,15 @@ class ExportContractTest(unittest.TestCase):
         missing = [n for n in liquid_glass.__all__ if not hasattr(liquid_glass, n)]
         self.assertEqual(missing, [], f"__all__ names that do not resolve: {missing}")
 
+    def test_all_unique_and_public(self) -> None:
+        self.assertEqual(len(liquid_glass.__all__), len(set(liquid_glass.__all__)))
+        private = [n for n in liquid_glass.__all__ if n.startswith("_") and n != "__version__"]
+        self.assertEqual(private, [])
+
+    def test_version_is_pep440(self) -> None:
+        pattern = r"^\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?$"
+        self.assertRegex(liquid_glass.__version__, pattern)
+
     def test_menu_bar_exported(self) -> None:
         # Was imported but missing from __all__ in v0.1.0.
         self.assertIn("GlassMenuBar", liquid_glass.__all__)

@@ -1031,7 +1031,8 @@ class GlassInput(GlassControl):
             if key == Qt.Key.Key_V:
                 from PyQt6.QtWidgets import QApplication
 
-                clip = QApplication.clipboard().text()
+                _board = QApplication.clipboard()
+                clip = _board.text() if _board is not None else ""
                 if clip:
                     self.set_text(self.text[: self.caret] + clip + self.text[self.caret :], self.caret + len(clip))
                 return True

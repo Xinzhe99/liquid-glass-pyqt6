@@ -301,7 +301,7 @@ class GlassScene(QOpenGLWidget):
                 p.save()
                 p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
                 p.setPen(Qt.PenStyle.NoPen)
-                frost = QColor(ctx.tokens.frost_center)
+                frost = QColor(page.tokens().frost_center)
                 frost.setAlpha(140)
                 p.setBrush(frost)
                 host = QRectF(box.x() + canvas.x(), box.y() + canvas.y(), box.width(), box.height())
@@ -337,7 +337,7 @@ class GlassScene(QOpenGLWidget):
         """Turns the page behind a band of colour: at its middle, switches the theme and/or runs a callback."""
         if self._sweep is not None:
             return
-        self._sweep = [0.0, self.SWEEP_COLORS]  # type: ignore[assignment]
+        self._sweep = [0.0, self.SWEEP_COLORS]
         self._sweep_next = theme
         self._sweep_middle = on_middle
         self._sweep_switched = False
@@ -395,7 +395,9 @@ class GlassScene(QOpenGLWidget):
     def _local(self, e: QMouseEvent) -> QPointF:
         return QPointF(e.position())
 
-    def mouseMoveEvent(self, e: QMouseEvent) -> None:
+    def mouseMoveEvent(self, e: QMouseEvent | None) -> None:
+        if e is None:
+            return
         self._pointer = self._local(e)
         self._pointer_active = True
         pressed = e.buttons() & Qt.MouseButton.LeftButton
@@ -411,7 +413,9 @@ class GlassScene(QOpenGLWidget):
         if modal is not None:
             self.update()
 
-    def mousePressEvent(self, e: QMouseEvent) -> None:
+    def mousePressEvent(self, e: QMouseEvent | None) -> None:
+        if e is None:
+            return
         if e.button() != Qt.MouseButton.LeftButton:
             return
         p = self._local(e)
@@ -432,7 +436,9 @@ class GlassScene(QOpenGLWidget):
                     self._set_focus(target, keyboard=False)
         self.wake()
 
-    def mouseReleaseEvent(self, e: QMouseEvent) -> None:
+    def mouseReleaseEvent(self, e: QMouseEvent | None) -> None:
+        if e is None:
+            return
         if e.button() != Qt.MouseButton.LeftButton:
             return
         p = self._local(e)
@@ -497,10 +503,12 @@ class GlassScene(QOpenGLWidget):
                     return True
         return False
 
-    def keyPressEvent(self, e: QKeyEvent) -> None:
+    def keyPressEvent(self, e: QKeyEvent | None) -> None:
+        if e is None:
+            return
         key = e.key()
         _mods = e.modifiers()
-        modifiers = _mods.value if hasattr(_mods, "value") else _mods
+        modifiers: int = getattr(_mods, "value", 0)
         modal = self._modal()
         if modal is not None:
             if modal.on_key(key, modifiers) or modal.key_press(e):

@@ -29,14 +29,21 @@ class GlassSpinBox(GlassInput):
 
     valueChanged = pyqtSignal(int)
 
+    # Stored as ints at runtime, but declared float so GlassDoubleSpinBox (the
+    # float subclass) can legitimately hold float values in the same slots.
+    value: float
+    minimum: float
+    maximum: float
+    step_value: float
+
     def __init__(
         self,
         rect: QRectF,
         *,
-        value: int = 0,
-        minimum: int = 0,
-        maximum: int = 100,
-        step: int = 1,
+        value: float = 0,
+        minimum: float = 0,
+        maximum: float = 100,
+        step: float = 1,
         prefix: str = "",
         suffix: str = "",
         placeholder: str = "",
@@ -55,7 +62,7 @@ class GlassSpinBox(GlassInput):
         self.caret = len(self.text)
 
     # -- value ---------------------------------------------------------------------------
-    def _clamp(self, value: int) -> int:
+    def _clamp(self, value: float) -> float:
         return max(self.minimum, min(value, self.maximum))
 
     def refresh(self) -> None:
@@ -64,7 +71,7 @@ class GlassSpinBox(GlassInput):
         self.front_version += 1
         self.wake()
 
-    def set_value(self, value: int) -> None:
+    def set_value(self, value: float) -> None:
         """Set the value, clamped to the range, and repaint."""
         v = self._clamp(value)
         old = self.value

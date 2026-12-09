@@ -139,7 +139,7 @@ def watch_system_theme(owner: object, callback: Callable[[], None]) -> bool:
     if signal is None:
         return False
     try:
-        _AUTO_WATCHERS[owner] = callback  # type: ignore[arg-type]
+        _AUTO_WATCHERS[owner] = callback
     except TypeError:
         return False
     if not _AUTO_SIGNAL_CONNECTED:
@@ -154,7 +154,7 @@ def watch_system_theme(owner: object, callback: Callable[[], None]) -> bool:
 def unwatch_system_theme(owner: object) -> None:
     """Remove a system-theme watch previously installed with watch_system_theme."""
     try:
-        _AUTO_WATCHERS.pop(owner, None)  # type: ignore[arg-type]
+        _AUTO_WATCHERS.pop(owner, None)
     except TypeError:
         pass
 

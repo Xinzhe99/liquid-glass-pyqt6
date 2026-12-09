@@ -35,7 +35,13 @@ Repository = "https://github.com/Xinzhe99/liquid-glass-pyqt6"
 Issues = "https://github.com/Xinzhe99/liquid-glass-pyqt6/issues"
 
 [project.optional-dependencies]
-dev = ["ruff>=0.5", "build>=1.2"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "build>=1.2",
+    "twine>=5.0",
+]
 
 [tool.setuptools]
 packages = ["liquid_glass", "liquid_glass.core"]
@@ -45,3 +51,41 @@ liquid_glass = ["*.vert", "*.frag", "_accel.c", "py.typed", "assets/fonts/*.ttf"
 
 [tool.setuptools.dynamic]
 version = { attr = "liquid_glass.__version__" }
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+ignore_missing_imports = false
+check_untyped_defs = true
+no_implicit_optional = true
+
+# PyQt6 ships no complete stub package for mypy: its modules are treated as
+# missing-import stubs, while everything under liquid_glass is fully checked.
+[[tool.mypy.overrides]]
+module = ["PyQt6.*", "PySide6.*"]
+ignore_missing_imports = true
+
+# The PyQt6 stubs type pyqtSignal as requiring an ``arguments`` keyword, while
+# the runtime (and Qt) accept signal types positionally; call-arg checks on the
+# signal-heavy modules are disabled rather than annotating every signal.
+[[tool.mypy.overrides]]
+module = [
+    "liquid_glass.controls",
+    "liquid_glass.extras",
+    "liquid_glass.fields",
+    "liquid_glass.more",
+    "liquid_glass.popups",
+    "liquid_glass.prompts",
+    "liquid_glass.ranges",
+    "liquid_glass.tables",
+    "liquid_glass.views",
+]
+disable_error_code = ["call-arg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 110

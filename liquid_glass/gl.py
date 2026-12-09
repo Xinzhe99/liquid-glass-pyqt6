@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import ctypes
 import sys
+from typing import Any, ClassVar
 
 _SYSTEM = {"win32": True}.get(sys.platform) is True
 
 
 def _load(pointers: tuple):
-    libs = []
+    libs: list[Any] = []
     if _SYSTEM:
-        libs = [ctypes.WinDLL("opengl32.dll")]  # type: ignore[attr-defined]
+        libs = [ctypes.WinDLL("opengl32.dll")]
     elif sys.platform == "darwin":
         libs = [ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")]
     else:
@@ -50,10 +51,24 @@ _PROTO = ctypes.WINFUNCTYPE if _SYSTEM else ctypes.CFUNCTYPE
 class _GLFunctions:
     """Named functions, typed after 2.1 (the ones opengl32 exports itself) and the 3.3 additions."""
 
+    _fn: ClassVar[Any]
 
-def _install(names_types):
+    def __getattr__(self, name: str) -> Any:
+        # Every entry point in _ARGS/_TYPES is installed as a property below;
+        # this fallback only satisfies attribute access for dynamically
+        # resolved names (and keeps mypy from flagging each GL call site).
+        if name in self.__dict__:
+            return self.__dict__[name]
+        raise AttributeError(name)
+
+
+def _install(names_types) -> None:
     for name, typ in names_types:
-        setattr(_GLFunctions, name, property(lambda self, n=name, t=typ: self._fn(n, t)))
+
+        def _getter(self: _GLFunctions, _name: str = name, _typ: Any = typ) -> Any:
+            return self._fn(_name, _typ)
+
+        setattr(_GLFunctions, name, property(_getter))
 
 
 # Functions some drivers/software renderers lack: access returns None (cached)
@@ -71,7 +86,7 @@ _OPTIONAL_FUNCS = {
 }
 
 
-_FN_CACHE: dict[str, object] = {}
+_FN_CACHE: dict[str, Any] = {}
 
 
 def _fn(self, name, typ):
@@ -80,11 +95,12 @@ def _fn(self, name, typ):
     # every new context is both slow and occasionally flaky when a previous
     # context was just destroyed.
     if name in _FN_CACHE:
-        fn = _FN_CACHE[name]
-        self.__dict__[name] = fn
-        return fn
+        cached = _FN_CACHE[name]
+        self.__dict__[name] = cached
+        return cached
     if name in self.__dict__:
         return self.__dict__[name]
+    fn: Any = None
     try:
         for n, f in _load(((name, typ),)):
             fn = f

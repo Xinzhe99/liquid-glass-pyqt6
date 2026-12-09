@@ -33,7 +33,7 @@ import logging
 import math
 import time
 import weakref
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from PyQt6.QtCore import (
     QEasingCurve,
@@ -301,13 +301,26 @@ def _scaled_icon(widget: QWidget, icon, size) -> QPixmap:
     return pix
 
 
-class LiquidGlassMixin:
+if TYPE_CHECKING:  # the mixin is only ever combined with a QWidget subclass
+    _MixinBase = QWidget
+else:
+    _MixinBase = object
+
+
+class LiquidGlassMixin(_MixinBase):
     """Shared liquid-glass behaviour: theme/accent properties, host hooks, painting."""
 
     _gl_content_painter: bool = False
 
+    def _qt_style(self) -> QStyle:
+        """The widget's style (Qt guarantees one; the stubs allow None)."""
+        style = self.style()
+        if style is None:
+            raise RuntimeError("widget has no style")
+        return style
+
     def _init_liquid(self) -> None:
-        self._glass_host = None
+        self._glass_host: GlassHost | None = None
         self._gl_assisted = False
         # Lightweight content versions for GlassHost's LensView cache: bumped by
         # move/resize/focus events and common value signals, instead of the host
@@ -358,10 +371,11 @@ class LiquidGlassMixin:
     # -- host ------------------------------------------------------------------
     def attach_to_host(self, host: GlassHost | None) -> None:
         """Register with a GlassHost (for GL-assisted rendering / backdrop updates)."""
-        if getattr(self, "_glass_host", None) is host:
+        current: GlassHost | None = getattr(self, "_glass_host", None)
+        if current is host:
             return
-        if getattr(self, "_glass_host", None) is not None:
-            self._glass_host.unregister(self)
+        if current is not None:
+            current.unregister(self)
         self._glass_host = host
         if host is not None:
             host.register(self)
@@ -382,24 +396,24 @@ class LiquidGlassMixin:
 
     # Qt event hooks (MRO: mixin first, so super() reaches the Qt base).
     def showEvent(self, e) -> None:
-        super().showEvent(e)  # type: ignore[misc]
+        super().showEvent(e)
         self._notify_host()
 
     def moveEvent(self, e) -> None:
-        super().moveEvent(e)  # type: ignore[misc]
+        super().moveEvent(e)
         self._notify_host()
 
     def resizeEvent(self, e) -> None:
-        super().resizeEvent(e)  # type: ignore[misc]
+        super().resizeEvent(e)
         self._notify_host()
 
     def focusInEvent(self, e) -> None:
-        super().focusInEvent(e)  # type: ignore[misc]
+        super().focusInEvent(e)
         self._bump_both_ver()
         self.update()
 
     def focusOutEvent(self, e) -> None:
-        super().focusOutEvent(e)  # type: ignore[misc]
+        super().focusOutEvent(e)
         self._bump_both_ver()
         self.update()
 
@@ -677,7 +691,7 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
     # QPushButton getter is unaffected). Record flat state in the setter.
     def setFlat(self, flat: bool) -> None:
         self._liquid_flat = bool(flat)
-        super().setFlat(flat)
+        QToolButton.setFlat(self, flat)  # type: ignore[attr-defined]
 
     def isFlat(self) -> bool:
         return bool(getattr(self, "_liquid_flat", False))
@@ -826,7 +840,7 @@ class LiquidSlider(LiquidGlassMixin, QSlider):
     def _draw_slider_track(self, p: QPainter) -> None:
         opt = QStyleOptionSlider()
         self.initStyleOption(opt)
-        groove = QRectF(self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self))
+        groove = QRectF(self._qt_style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self))
         horiz = self.orientation() == Qt.Orientation.Horizontal
         tokens = _tokens_of(self)
         track_c = _tok_color(tokens.track)
@@ -851,8 +865,8 @@ class LiquidSlider(LiquidGlassMixin, QSlider):
     def _draw_slider_live(self, p: QPainter) -> None:
         opt = QStyleOptionSlider()
         self.initStyleOption(opt)
-        groove = QRectF(self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self))
-        handle = QRectF(self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self))
+        groove = QRectF(self._qt_style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self))
+        handle = QRectF(self._qt_style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self))
         horiz = self.orientation() == Qt.Orientation.Horizontal
         if not getattr(self, "_gl_assisted", False):
             fill_end = handle.center().x() if horiz else handle.center().y()
@@ -937,7 +951,7 @@ class LiquidCheckBox(LiquidGlassMixin, QCheckBox):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
-        ind = QRectF(self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, opt, self))
+        ind = QRectF(self._qt_style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, opt, self))
         side = min(ind.width(), ind.height())
         box = QRectF(ind.center().x() - side / 2, ind.center().y() - side / 2, side, side)
         checked = self.checkState() == Qt.CheckState.Checked
@@ -953,7 +967,7 @@ class LiquidCheckBox(LiquidGlassMixin, QCheckBox):
             p.drawRoundedRect(box, side * 0.28, side * 0.28)
             if checked or partial:
                 _draw_check(p, box, QColor("#ffffff"), partial)
-        contents = QRectF(self.style().subElementRect(QStyle.SubElement.SE_CheckBoxContents, opt, self))
+        contents = QRectF(self._qt_style().subElementRect(QStyle.SubElement.SE_CheckBoxContents, opt, self))
         if self.text():
             p.setFont(self.font())
             p.setPen(self._text_color())
@@ -965,7 +979,7 @@ class LiquidCheckBox(LiquidGlassMixin, QCheckBox):
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
         p.setFont(self.font())
-        contents = QRectF(self.style().subElementRect(QStyle.SubElement.SE_CheckBoxContents, opt, self))
+        contents = QRectF(self._qt_style().subElementRect(QStyle.SubElement.SE_CheckBoxContents, opt, self))
         if self.text():
             p.setPen(self._text_color())
             p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
@@ -989,7 +1003,7 @@ class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
-        ind = QRectF(self.style().subElementRect(QStyle.SubElement.SE_RadioButtonIndicator, opt, self))
+        ind = QRectF(self._qt_style().subElementRect(QStyle.SubElement.SE_RadioButtonIndicator, opt, self))
         side = min(ind.width(), ind.height())
         box = QRectF(ind.center().x() - side / 2, ind.center().y() - side / 2, side, side)
         if not getattr(self, "_gl_assisted", False):
@@ -999,7 +1013,7 @@ class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor("#ffffff") if not getattr(self, "_gl_assisted", False) else _accent_of(self))
             p.drawEllipse(dot)
-        contents = QRectF(self.style().subElementRect(QStyle.SubElement.SE_RadioButtonContents, opt, self))
+        contents = QRectF(self._qt_style().subElementRect(QStyle.SubElement.SE_RadioButtonContents, opt, self))
         if self.text():
             p.setFont(self.font())
             p.setPen(self._text_color())
@@ -1009,7 +1023,7 @@ class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
     def _gl_draw_content(self, p: QPainter) -> None:
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
-        contents = QRectF(self.style().subElementRect(QStyle.SubElement.SE_RadioButtonContents, opt, self))
+        contents = QRectF(self._qt_style().subElementRect(QStyle.SubElement.SE_RadioButtonContents, opt, self))
         if self.text():
             p.setFont(self.font())
             p.setPen(self._text_color())
@@ -1038,7 +1052,7 @@ class LiquidSwitch(LiquidGlassMixin, QCheckBox):
         if not self.accessibleName():
             self.setAccessibleName(self.text() or "Switch")
 
-    def setText(self, text: str) -> None:
+    def setText(self, text: str | None) -> None:
         old = self.text()
         super().setText(text)
         if not self.accessibleName() or self.accessibleName() == old:
@@ -1328,7 +1342,7 @@ class LiquidLabel(LiquidGlassMixin, QLabel):
             flags |= int(Qt.TextFlag.TextWordWrap)
         if self.pixmap() is not None and not self.pixmap().isNull():
             pm = self.pixmap()
-            x = 0
+            x: float = 0.0
             if self.alignment() & Qt.AlignmentFlag.AlignHCenter:
                 x = (self.width() - pm.width() / max(self.devicePixelRatioF(), 1.0)) / 2
             elif self.alignment() & Qt.AlignmentFlag.AlignRight:
@@ -1353,7 +1367,7 @@ class LiquidBadge(LiquidLabel):
         if not self.accessibleName():
             self.setAccessibleName(self.text() or "Badge")
 
-    def setText(self, text: str) -> None:
+    def setText(self, text: str | None) -> None:
         old = self.text()
         super().setText(text)
         if not self.accessibleName() or self.accessibleName() == old:
@@ -1595,7 +1609,7 @@ LiquidMainWindow = _make_rim_class("LiquidMainWindow", QMainWindow, "Glass main 
 LiquidDialogButtonBox = _make_rim_class("LiquidDialogButtonBox", QDialogButtonBox, "Glass dialog button box.")
 
 
-class LiquidFileDialog(_make_rim_class("LiquidFileDialogBase", QFileDialog, "Glass file dialog (non-native, portable).")):
+class LiquidFileDialog(_make_rim_class("LiquidFileDialogBase", QFileDialog, "Glass file dialog (non-native, portable).")):  # type: ignore[misc]
     """Non-native file dialog so GlassStyle/QSS fully apply (and application
     style hooks such as a ``folderPathEdit`` selector keep working)."""
 
@@ -1604,7 +1618,7 @@ class LiquidFileDialog(_make_rim_class("LiquidFileDialogBase", QFileDialog, "Gla
         self.setOption(QFileDialog.Option.DontUseNativeDialog, True)
 
 
-class LiquidColorDialog(_make_rim_class("LiquidColorDialogBase", QColorDialog, "Glass colour dialog.")):
+class LiquidColorDialog(_make_rim_class("LiquidColorDialogBase", QColorDialog, "Glass colour dialog.")):  # type: ignore[misc]
     """Glass colour dialog (non-native, so GlassStyle/QSS fully apply)."""
 
     def __init__(self, *args, **kwargs) -> None:
@@ -1789,7 +1803,7 @@ class GlassOverlay(QOpenGLWidget):
         def front(p: QPainter, w=widget, m=margin) -> None:
             p.save()
             p.translate(m, m)
-            w._gl_draw_content(p)  # type: ignore[attr-defined]
+            w._gl_draw_content(p)
             p.restore()
 
         view = LensView(

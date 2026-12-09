@@ -214,12 +214,14 @@ class GlassTextEdit(GlassInput):
 
         if key == Qt.Key.Key_A:
             return True
+        _board = QApplication.clipboard()
         if key == Qt.Key.Key_C:
-            QApplication.clipboard().setText(self.text)
+            if _board is not None:
+                _board.setText(self.text)
             return True
         if key == Qt.Key.Key_V:
             if not self.read_only:
-                clip = QApplication.clipboard().text()
+                clip = _board.text() if _board is not None else ""
                 if clip:
                     self._insert(clip)
             return True
