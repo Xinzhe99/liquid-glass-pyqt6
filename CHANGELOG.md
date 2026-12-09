@@ -6,7 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Native `Liquid*` QWidget controls (`liquid_glass/qt_widgets.py`, re-exported from
+  `liquid_glass.widgets` and the package root): drop-in replacements for the full PyQt6
+  widget set (P0/P1/P2) keeping Qt bases, signals, `objectName` and `controlId`, plus
+  `GlassHost`/`GlassOverlay` — one transparent GL overlay per window that can refract a
+  supplied or captured backdrop behind assisted widgets (floating HUDs over canvases).
+- `liquid_glass.compat.install_liquid_glass(...)`: one-call glass skin + Inter→CJK font
+  fallback chain + host creation for existing apps (see `docs/OPENFOCUS_MIGRATION.md`,
+  based on `tools/audit_openfocus.py` over the OpenFocus repo); `upgrade_widget()` and
+  `WIDGET_UPGRADE_MAP` for progressive in-place upgrades.
+- `liquid_glass.core` re-export package; `GlassControl.set_geometry()` and precise
+  `GlassScene.wake(control)`; `GlassRuntime.dispose()` and `vram_bytes()`.
+- Regression suites: `tests/test_occlusion.py`, `tests/test_perf_budget.py`,
+  `tests/test_api_contract.py`, `tests/test_widgets.py`; visual QA harness
+  `tools/visual_qa.py` (gallery pages, widget states, occlusion page, OpenFocus mock
+  workbench, `--verify-occlusion` pixel gate); `SPEC.md` records the refactor.
+
 ### Changed
+
+- Occlusion root-cause fix: the page is now sampled from one shared texture (`uPage` +
+  `uPageUvRect`) instead of being baked into every control's back texture, and the lens
+  shader emits only the control's own layers plus its soft shadow outside the lens
+  (100% transparent elsewhere). Overlay surfaces (dialogs, popups) capture the live
+  framebuffer beneath them and refract what is actually there. Controls that paint no
+  back/front layer bind a shared 1×1 dummy texture and allocate nothing.
+- Faster shader: 3 SDF evaluations instead of 6, full early-out outside the lens,
+  single-sample path when dispersion is off, one back sample composited over the three
+  dispersion channels. Bench (`examples/bench.py 120 1.5`, now printing VRAM):
+  0.36–0.58 ms/frame at 1800×1500 on the dev machine (was 0.8).
+- `glass_qss`/`apply_glass` accept `font_fallbacks`; the default font rule is now the
+  Inter + platform CJK fallback chain. `examples/bench.py` prints VRAM after settle.
+- Fixed visual bugs: `GlassSlideToConfirm` derives its unit/centre from the live box
+  (stale pinned unit after resize), `GlassProgressBar` label sits above the track
+  (plus a busy shimmer mode), `GlassDateReel` reserves a footer strip and clips the
+  wheels to it, `GlassScrollBar` drops the misleading progress fill and swells on hover.
+- `GlassMenuBar` was imported but missing from `liquid_glass.__all__`; it is now exported.
 
 - `request_glass_surface_format()` no longer requests multisampling by default. Every edge
   is analytic (the lens SDF) or pre-antialiased in a layer texture, and 4x MSAA was verified

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 
 from PyQt6.QtCore import QElapsedTimer, QPointF, Qt, QTimer
 from PyQt6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QSurfaceFormat
@@ -46,7 +47,7 @@ class GlassScene(QOpenGLWidget):
         self.paint_page = paint_page
         self.controls = controls
         for c in controls:
-            c.wake = self.wake
+            c.wake = partial(self.wake, c)
         self.theme = theme
         self.surface = surface or QColor("#101216")
         self._page: Page | None = None
@@ -81,10 +82,41 @@ class GlassScene(QOpenGLWidget):
         self._gl = G.make_current()
         self._runtime = GlassRuntime(self._gl)
         self._runtime.preserve_frame = True
+        ctx = self.context()
+        if ctx is not None:
+            try:
+                ctx.aboutToBeDestroyed.connect(self._dispose_runtime)
+            except TypeError:
+                pass
+
+    def _dispose_runtime(self) -> None:
+        """Release GL objects while the context is still usable (context teardown)."""
+        if self._runtime is None:
+            return
+        runtime, self._runtime = self._runtime, None
+        ctx = self.context()
+        if ctx is None or not ctx.isValid():
+            # The context is already gone; the driver reclaims its objects with it.
+            # Calling ctypes GL without a current context would be unsafe.
+            return
+        try:
+            current = self.makeCurrent()
+        except RuntimeError:
+            return
+        if not current:
+            return
+        try:
+            runtime.dispose()
+        finally:
+            self.doneCurrent()
+
+    def dispose(self) -> None:
+        """Release this scene's GL objects now (context must be current or creatable)."""
+        self._dispose_runtime()
 
     # -- composition ----------------------------------------------------------------------
     def add_control(self, c: GlassControl) -> None:
-        c.wake = self.wake
+        c.wake = partial(self.wake, c)
         self.controls.append(c)
         if c.focusable:
             self._focus.append(c)
@@ -104,7 +136,7 @@ class GlassScene(QOpenGLWidget):
         self.paint_page = paint_page
         self.controls = controls
         for c in controls:
-            c.wake = self.wake
+            c.wake = partial(self.wake, c)
         self._focus = [c for c in controls if c.focusable]
         self._focus_index = -1
         self._pressed = None
@@ -180,9 +212,16 @@ class GlassScene(QOpenGLWidget):
         self.wake()
 
     # -- animation ------------------------------------------------------------------------
-    def wake(self) -> None:
-        # Anything can have changed: let every control step once more.
-        self._moving.update(self.controls)
+    def wake(self, control: GlassControl | None = None) -> None:
+        """Arm one control for stepping, or every control when called with no argument.
+
+        Controls bind their own ``wake`` to ``partial(scene.wake, control)``, so a
+        refresh from one control no longer re-arms the whole page.
+        """
+        if control is not None:
+            self._moving.add(control)
+        else:
+            self._moving.update(self.controls)
         if not self._timer.isActive():
             self._clock.restart()
             self._timer.start()
@@ -227,9 +266,16 @@ class GlassScene(QOpenGLWidget):
         self._pointer_active = True
         pressed = e.buttons() & Qt.MouseButton.LeftButton
         modal = self._modal()
-        for c in ([modal] if modal is not None else self.controls):
+        pool = [modal] if modal is not None else self.controls
+        before = {id(c): (c.hovered, c.pressed) for c in pool}
+        for c in pool:
             c.pointer_move(self._pointer, bool(pressed))
-        self.wake()
+        # Precise wake: only controls whose hover/press (or cursor light) can change.
+        for c in pool:
+            if before[id(c)] != (c.hovered, c.pressed) or c.hovered or c.pressed:
+                self.wake(c)
+        if modal is not None:
+            self.update()
 
     def mousePressEvent(self, e: QMouseEvent) -> None:
         if e.button() != Qt.MouseButton.LeftButton:

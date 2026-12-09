@@ -40,6 +40,17 @@ class LaterControlsTest(unittest.TestCase):
         key(r, Qt.Key.Key_Left)
         self.assertLess(r.high, 80)
 
+    def test_range_value_formatting(self) -> None:
+        plain = GlassRangeSlider(QRectF(0, 0, 380, 48), low=20, high=68)
+        self.assertEqual(plain._format_value(26.8199), "26.8199", "default keeps %g")
+        fixed = GlassRangeSlider(QRectF(0, 0, 380, 48), low=20, high=68, decimals=2)
+        self.assertEqual(fixed._format_value(26.8199), "26.82")
+        ints = GlassRangeSlider(QRectF(0, 0, 380, 48), low=20, high=68, decimals=0)
+        self.assertEqual(ints._format_value(26.8199), "27")
+        spec = GlassRangeSlider(QRectF(0, 0, 380, 48), low=20, high=68, value_format=",.0f")
+        self.assertEqual(spec._format_value(1234.56), "1,235")
+        self.assertEqual(spec.low, 20, "formatting is display-only; values stay float")
+
     def test_double_spin_rounds_and_steps(self) -> None:
         s = GlassDoubleSpinBox(QRectF(0, 0, 170, 44), value=3.5, maximum=10, step=0.25, decimals=2)
         s.set_value(3.14159)

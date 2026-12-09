@@ -244,9 +244,15 @@ class GlassScrollBar(GlassControl):
         self.refresh()
 
     # -- geometry ------------------------------------------------------------------------
+    def unit(self) -> float:
+        return max(self._thickness(), 1.0) / 32.0
+
     def _thickness(self) -> float:
         cross = self.rect.width() if self.orientation == Qt.Orientation.Vertical else self.rect.height()
-        return max(1.0, min(cross, 14.0))
+        base = min(cross, 12.0)
+        if self.hovered:  # the thumb swells a little under the pointer, within its rect
+            base = min(cross, base + 3.0)
+        return max(1.0, base)
 
     def _track_length(self) -> float:
         return self.rect.height() if self.orientation == Qt.Orientation.Vertical else self.rect.width()
@@ -304,13 +310,15 @@ class GlassScrollBar(GlassControl):
             hx=hx,
             hy=hy,
             radius=max(1.0, small - 1),
-            bevel=max(2.0, min(62.0, small * 0.9)),
-            refract=7.0,
+            bevel=max(2.0, min(62.0, small * 0.45)),
+            refract=5.0,
             mag=0.0,
             disp=0.1,
-            blur_center=0.6,
+            blur_center=0.35,
             blur_edge=3.0,
-            frost=0.35,
+            # A bright white-glass thumb (like the slider thumb): at low frost the
+            # small thumb read as a dull grey pill on dark tracks.
+            frost=0.88,
             rim=0.55,
             caustic=0.08,
             inner=0.1,
@@ -388,14 +396,5 @@ class GlassScrollBar(GlassControl):
         track_color = QColor(t.track)
         track_color.setAlpha(110)
         P.fill_round(p, track, th / 2, track_color)
-        frac = self._fraction()
-        if frac <= 0:
-            return
-        accent = QColor(t.accent)
-        accent.setAlpha(150)
-        thumb = self._thumb_in(box)
-        if self.orientation == Qt.Orientation.Vertical:
-            fill = QRectF(track.x(), track.y(), th, max(th, thumb.center().y() - track.y()))
-        else:
-            fill = QRectF(track.x(), track.y(), max(th, thumb.center().x() - track.x()), th)
-        P.fill_round(p, fill, th / 2, accent)
+        # No "filled up to the thumb" bar: that reads as a progress bar. The glass
+        # thumb (the lens) is the only affordance, as in a native scrollbar.

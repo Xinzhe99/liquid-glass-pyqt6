@@ -5,10 +5,14 @@
 ![License](https://img.shields.io/badge/license-MIT-blue)
 [![CI](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml/badge.svg)](https://github.com/Xinzhe99/liquid-glass-pyqt6/actions/workflows/ci.yml)
 
-Glass controls for PyQt6, in two layers: a set of real lens controls (bevel, chromatic
-dispersion, rim light, caustic, drop shadow) drawn by **one shared OpenGL 3.3 context**, and a
-skin that gives the ordinary Qt widget set the same look. The shader, springs and optics are
+Glass controls for PyQt6, in three layers: a set of real lens controls (bevel, chromatic
+dispersion, rim light, caustic, drop shadow) drawn by **one shared OpenGL 3.3 context**; native
+`Liquid*` `QWidget` replacements (same Qt bases, signals and `objectName`/`controlId` — drop-in
+for existing widget trees, with one `GlassHost` GL overlay per window); and a skin that gives
+the ordinary Qt widget set the same look. The shader, springs and optics are
 ported from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT).
+Migrating an existing app (e.g. OpenFocus)? `install_liquid_glass(app)` skins everything in one
+call — see [docs/OPENFOCUS_MIGRATION.md](docs/OPENFOCUS_MIGRATION.md) and [SPEC.md](SPEC.md).
 
 Migrating an existing app? See [docs/MIGRATION.md](docs/MIGRATION.md) - `apply_glass(app)` skins
 every standard widget in one call. [docs/COOKBOOK.md](docs/COOKBOOK.md) has copy-paste recipes
@@ -161,12 +165,20 @@ flowchart LR
 
 ## Performance
 
-Measured with `python examples/bench.py 120 1.5` (gallery, one slider animating):
+Measured with `python examples/bench.py 120 1.5` (gallery, one slider animating; the bench now
+also prints the runtime's VRAM estimate):
 
 | Device pixels | Cached layers | Re-upload every layer |
 | --- | --- | --- |
-| 1800 × 1500 | **0.8 ms/frame**, 1 upload/frame | 5.0 ms/frame, 30 uploads/frame |
-| 2400 × 2000 | **1.0 ms/frame**, 1 upload/frame | 10.3 ms/frame, 30 uploads/frame |
+| 1800 × 1500 | **0.36–0.58 ms/frame** (post-refactor runs on this machine) | 5.0 ms/frame, 30 uploads/frame |
+| 2400 × 2000 | **1.0 ms/frame**, 1 upload/frame (pre-refactor baseline) | 10.3 ms/frame, 30 uploads/frame |
+
+The shader now early-outs outside the lens (no sampling, normals or highlights there),
+evaluates its SDF 3 times instead of 6, samples the shared page texture instead of a
+per-control baked copy (controls that paint no back layer allocate no back texture at all),
+and captures the live framebuffer beneath overlay surfaces (dialogs, popups) so they refract
+what is actually under them. Nothing outside a lens — except the control's own layers and its
+soft shadow — is ever emitted, so controls can no longer occlude their siblings.
 
 The saves come from the kit's cost model: back and front layers have their own version stamps
 (only the animating control re-uploads), the page texture is cached, QImage rows are uploaded
@@ -206,6 +218,9 @@ completely, which is where a glass UI spends most of its time.
 | `liquid_glass/tables.py` | `GlassTable` |
 | `liquid_glass/prompts.py` | `GlassMessageBox`, `GlassProgressDialog` |
 | `liquid_glass/widgets.py` | `GlassCard` |
+| `liquid_glass/qt_widgets.py` | `Liquid*` native QWidget controls + `GlassHost`/`GlassOverlay` |
+| `liquid_glass/compat.py` | `install_liquid_glass`, `upgrade_widget`: one-call migration for existing apps |
+| `liquid_glass/core/` | re-export package for the core engine modules |
 | `liquid_glass/style.py` | `apply_glass`, `glass_qss`, `glass_palette`: the standard-widget skin |
 | `liquid_glass/scene.py` | `GlassScene`, event routing, focus, modal routing, page sweep |
 | `liquid_glass/offscreen.py` | render a page to a `QImage` without a window |

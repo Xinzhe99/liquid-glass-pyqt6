@@ -619,7 +619,7 @@ class GlassSlideToConfirm(GlassControl):
 
     def __init__(self, rect: QRectF, *, label: str = "Slide to confirm", done_label: str = "Confirmed", on_confirmed_changed=None) -> None:
         super().__init__(rect, radius=None, cursor_light=True, pull=False)
-        self._unit = self.host_height() / 120.0
+        self._unit = self.host_height() / 120.0  # kept in sync for external callers; unit() is authoritative
         self.label = label
         self.done_label = done_label
         self.on_confirmed_changed = on_confirmed_changed
@@ -627,8 +627,17 @@ class GlassSlideToConfirm(GlassControl):
         self.confirmed = False
         self._drag_id = -1
 
+    def unit(self) -> float:
+        # Derived from the current height every time: pinning it at construction made
+        # lens()/paint_back() disagree with the track after a resize (the old offset bug).
+        return max(self.host_height(), 1.0) / 120.0
+
+    def set_geometry(self, rect: QRectF) -> None:
+        super().set_geometry(rect)
+        self._unit = self.host_height() / 120.0
+
     def travel(self) -> float:
-        return self.host_width() / self._unit - self.THUMB - self.PAD * 2
+        return self.host_width() / self.unit() - self.THUMB - self.PAD * 2
 
     def thumb_x(self) -> float:
         return self.PAD + self.THUMB / 2 + self.pos.x * self.travel()
@@ -645,9 +654,9 @@ class GlassSlideToConfirm(GlassControl):
     def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
         if not self.contains(point):
             return False
-        u = self._unit
+        u = self.unit()
         tx = self.rect.x() + self.thumb_x() * u
-        ty = self.rect.y() + 60 * u
+        ty = self.rect.center().y()
         if abs(point.x() - tx) > self.THUMB * u * 0.8 or abs(point.y() - ty) > 60 * u:
             return False
         super().pointer_press(point, button_id)
@@ -660,7 +669,7 @@ class GlassSlideToConfirm(GlassControl):
         if self._drag_id < 0:
             return
         dx = point.x() - self._drag_from[0]
-        self.pos.x = saturate(self._drag_from[1] + dx / max(self.travel() * self._unit, 1))
+        self.pos.x = saturate(self._drag_from[1] + dx / max(self.travel() * self.unit(), 1))
         self.version += 1
 
     def pointer_release(self, point: QPointF, button_id: int = 0) -> None:
@@ -688,14 +697,16 @@ class GlassSlideToConfirm(GlassControl):
         o = scaled(SLIDER_OPTICS, (self.THUMB * 1.2) / 120.0)
         o.corner_radius = 999.0
         lens = pressed_lens(self.press.x, (self.THUMB, self.THUMB), (self.THUMB_PRESSED, self.THUMB_PRESSED), 1.0, o)
-        ml = self.margins()[0] / self._unit
-        mt = self.margins()[1] / self._unit
+        u = self.unit()
+        # Centre from the host box itself (canvas coords / unit), so lens, track and
+        # hit-testing all share one vertical centre at any size.
+        center = self.box().center()
         # A swollen thumb still ends inside the track.
-        track_w = self.host_width() / self._unit
+        track_w = self.host_width() / u
         x = min(max(self.thumb_x(), self.PAD + lens["hx"]), track_w - self.PAD - lens["hx"])
         return LensState(
-            x=ml + x,
-            y=mt + 60.0,
+            x=center.x() / u - self.host_width() / u / 2 + x,
+            y=center.y() / u,
             frost_center=int(QColor(WHITE_FROST_CENTER).rgba()),
             frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()),
             **lens,
@@ -703,9 +714,9 @@ class GlassSlideToConfirm(GlassControl):
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
-        u = self._unit
+        u = self.unit()
         w, h = self.host_width(), self.host_height()
-        ml, mt = self.margins()[:2]
+        ml, mt = box.x(), box.y()
         track = QRectF(ml, mt, w, h)
         P.fill_round(p, track, h / 2, QColor(255, 255, 255, 26))
         if self.pos.x > 0.01:
@@ -1025,7 +1036,7 @@ class GlassDialog(GlassControl):
     rejected = pyqtSignal()
 
     def __init__(self, page_rect: QRectF, *, title: str = "Open a dialog", message: str = "The page behind it dims and waits.", confirm: str = "OK", cancel: str = "Cancel", dim: float = 0.0) -> None:
-        super().__init__(page_rect, radius=0, swell=False, cursor_light=False, focusable=False, pull=False)
+        super().__init__(page_rect, radius=0, swell=False, cursor_light=False, focusable=False, pull=False, overlay=True)
         self.title = title
         self.message = message
         self.confirm = confirm
@@ -1041,6 +1052,9 @@ class GlassDialog(GlassControl):
         self._pane_w = min(480.0, page_rect.width() - 80)
         self._pane_h = 280.0
         self._down = ""
+
+    def _overlay_active(self) -> bool:
+        return bool(getattr(self, "is_open", False))
 
     # The glass is the pane; the dim is its own full-page overlay view.
     def canvas_rect(self) -> QRectF:

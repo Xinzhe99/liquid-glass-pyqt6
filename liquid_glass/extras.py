@@ -276,7 +276,7 @@ class GlassToaster(GlassControl):
     dismissed = pyqtSignal(str)
 
     def __init__(self, rect: QRectF, *, width: float = 280.0, on_shown=None, on_dismissed=None) -> None:
-        super().__init__(QRectF(rect.x(), rect.y(), width, 54), radius=None, cursor_light=True, pull=False)
+        super().__init__(QRectF(rect.x(), rect.y(), width, 54), radius=None, cursor_light=True, pull=False, overlay=True)
         self.message = ""
         self.on_shown = on_shown
         self.on_dismissed = on_dismissed
@@ -285,6 +285,9 @@ class GlassToaster(GlassControl):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.dismiss)
+
+    def _overlay_active(self) -> bool:
+        return bool(getattr(self, "visible", False) and getattr(self, "shown_spring", None) is not None and self.shown_spring.x > 0.01)
 
     def toast(self, message: str, seconds: float = 3.0) -> None:
         self.message = message
@@ -379,6 +382,7 @@ class GlassDateReel(GlassControl):
 
     ROW = 34.0
     HEADER = 34.0
+    FOOTER = 28.0
 
     def __init__(self, rect: QRectF, date: QDate | None = None, *, on_date_changed=None) -> None:
         super().__init__(rect, radius=22, swell=False, pull=False, focusable=True)
@@ -394,7 +398,9 @@ class GlassDateReel(GlassControl):
         return 1.0
 
     def wheel_rect(self) -> QRectF:
-        return QRectF(8, self.HEADER, self.host_width() - 16, self.host_height() - self.HEADER - 8)
+        # The bottom FOOTER px are reserved for the date summary, so the lowest wheel
+        # row can never run into it (columns are clipped to this rect when painting).
+        return QRectF(8, self.HEADER, self.host_width() - 16, self.host_height() - self.HEADER - self.FOOTER)
 
     def column_rect(self, i: int) -> QRectF:
         wr = self.wheel_rect()
@@ -542,6 +548,7 @@ class GlassDateReel(GlassControl):
             col = self.column_rect(i)
             P.text(p, name, QRectF(col.x(), 4, col.width(), 22), 10.5, QColor(t.text_muted), weight=P.QFont.Weight.Medium)
         p.restore()
+        # Footer occupies its own reserved strip below the clipped wheel area.
         d = self.value()
-        P.text(p, d.toString("yyyy-MM-dd"), QRectF(box.x(), box.bottom() - 22, box.width(), 18), 10.5, QColor(t.text_muted))
+        P.text(p, d.toString("yyyy-MM-dd"), QRectF(box.x(), box.bottom() - self.FOOTER + 2, box.width(), self.FOOTER - 4), 11, QColor(t.text_muted), weight=P.QFont.Weight.Medium)
         super().paint_front(p, box, ctx)

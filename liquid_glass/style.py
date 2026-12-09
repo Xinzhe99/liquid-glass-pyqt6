@@ -22,6 +22,7 @@ from PyQt6.QtGui import QColor, QPainter, QPalette, QPen, QPolygonF
 from PyQt6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOption, QWidget
 
 from .painter import FONT_FAMILY, load_fonts
+from .painter import font_fallbacks as _platform_font_fallbacks
 from .tokens import GLASS_TOKENS, GlassTokens
 
 
@@ -851,6 +852,7 @@ def glass_qss(
     font_family: str | None = None,
     font_size: float | None = None,
     tokens: GlassTokens | None = None,
+    font_fallbacks: tuple[str, ...] | list[str] | None = None,
 ) -> str:
     """The glass stylesheet for ``theme`` (``"light"`` or ``"dark"``).
 
@@ -909,8 +911,15 @@ def glass_qss(
     }
     sheet = _QSS % values
     font_rules = []
-    if font_family is not None:
-        font_rules.append(f'font-family: "{font_family}";')
+    if font_family is None:
+        font_family = FONT_FAMILY
+    # A quoted comma chain: Inter first, then the CJK/platform fallbacks, so
+    # glyphs Inter lacks (Chinese/Japanese/Korean text in a 12-locale app)
+    # render from a native face instead of as boxes.
+    chain = [font_family, *(font_fallbacks if font_fallbacks is not None else ())]
+    if font_fallbacks is None and font_family == FONT_FAMILY:
+        chain += _platform_font_fallbacks()
+    font_rules.append("font-family: " + ", ".join(f'"{name}"' for name in dict.fromkeys(chain)) + ";")
     if font_size is not None:
         font_rules.append(f"font-size: {font_size:g}pt;")
     if font_rules:
@@ -985,6 +994,7 @@ def apply_glass(
     font_family: str | None = None,
     font_size: float | None = None,
     tokens: GlassTokens | None = None,
+    font_fallbacks: tuple[str, ...] | list[str] | None = None,
 ) -> None:
     """Apply the glass palette and stylesheet to an application or a widget tree.
 
@@ -1005,8 +1015,9 @@ def apply_glass(
         font_family=font_family,
         font_size=font_size,
         tokens=tokens,
+        font_fallbacks=font_fallbacks,
     )
-    args = (theme, accent, extra_qss, font_family, font_size, tokens)
+    args = (theme, accent, extra_qss, font_family, font_size, tokens, tuple(font_fallbacks or ()))
     if (
         target.property(_ARGS_PROPERTY) == args
         and target.palette() == palette

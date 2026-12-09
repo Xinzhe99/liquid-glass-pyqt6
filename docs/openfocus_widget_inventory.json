@@ -1,0 +1,2227 @@
+{
+  "root": "OpenFocus",
+  "files_scanned": 692,
+  "parse_errors": [],
+  "qt_widgets": [
+    {
+      "class": "QWidget",
+      "priority": "base",
+      "count": 407,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:148",
+        "controllers/label_manager.py:817",
+        "controllers/label_manager.py:892",
+        "controllers/render_manager.py:11",
+        "core/app.py:10",
+        "dialogs/_community_layout.py:8",
+        "dialogs/_community_layout.py:70"
+      ]
+    },
+    {
+      "class": "QLabel",
+      "priority": "P0",
+      "count": 372,
+      "sites": [
+        "controllers/client_governance.py:9",
+        "controllers/client_governance.py:321",
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:112",
+        "controllers/label_manager.py:122",
+        "controllers/label_manager.py:957",
+        "controllers/label_manager.py:834",
+        "controllers/label_manager.py:850"
+      ]
+    },
+    {
+      "class": "QDialog",
+      "priority": "P0",
+      "count": 104,
+      "sites": [
+        "controllers/client_governance.py:9",
+        "controllers/client_governance.py:316",
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:770",
+        "controllers/render_manager.py:11",
+        "controllers/source_manager.py:11",
+        "core/control/server.py:1417",
+        "dialogs/about.py:13"
+      ]
+    },
+    {
+      "class": "QPushButton",
+      "priority": "P0",
+      "count": 100,
+      "sites": [
+        "controllers/client_governance.py:9",
+        "controllers/client_governance.py:37",
+        "controllers/gallery_controller.py:20",
+        "controllers/gallery_controller.py:1012",
+        "controllers/label_manager.py:23",
+        "controllers/source_manager.py:11",
+        "controllers/source_manager.py:1065",
+        "core/control/server.py:1417"
+      ]
+    },
+    {
+      "class": "QComboBox",
+      "priority": "P0",
+      "count": 97,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:823",
+        "controllers/label_manager.py:830",
+        "controllers/label_manager.py:910",
+        "core/app.py:10",
+        "dialogs/advanced_settings.py:10",
+        "dialogs/advanced_settings.py:285",
+        "dialogs/batch.py:11"
+      ]
+    },
+    {
+      "class": "QMessageBox",
+      "priority": "P0",
+      "count": 91,
+      "sites": [
+        "controllers/_manager_common.py:39",
+        "controllers/batch_manager.py:9",
+        "controllers/batch_manager.py:343",
+        "controllers/export_manager.py:12",
+        "controllers/export_manager.py:1439",
+        "controllers/output_manager.py:20",
+        "controllers/output_manager.py:1791",
+        "controllers/render_manager.py:11"
+      ]
+    },
+    {
+      "class": "QLineEdit",
+      "priority": "P0",
+      "count": 89,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:839",
+        "controllers/label_manager.py:915",
+        "controllers/source_manager.py:11",
+        "core/control/server.py:21",
+        "dialogs/account.py:9",
+        "dialogs/account.py:186",
+        "dialogs/account_center.py:16"
+      ]
+    },
+    {
+      "class": "QListWidget",
+      "priority": "P0",
+      "count": 85,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:799",
+        "dialogs/account_center.py:16",
+        "dialogs/account_center.py:232",
+        "dialogs/batch.py:11",
+        "dialogs/batch.py:273",
+        "dialogs/batch_converter.py:10",
+        "dialogs/batch_converter.py:180"
+      ]
+    },
+    {
+      "class": "QCheckBox",
+      "priority": "P0",
+      "count": 79,
+      "sites": [
+        "controllers/_manager_common.py:47",
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:846",
+        "controllers/label_manager.py:872",
+        "dialogs/account.py:9",
+        "dialogs/account.py:196",
+        "dialogs/account_center.py:16",
+        "dialogs/account_center.py:503"
+      ]
+    },
+    {
+      "class": "QScrollArea",
+      "priority": "P0",
+      "count": 70,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:141",
+        "dialogs/_community_layout.py:8",
+        "dialogs/_community_layout.py:66",
+        "dialogs/account_center.py:16",
+        "dialogs/account_center.py:438",
+        "dialogs/account_center.py:908",
+        "dialogs/advanced_settings.py:10"
+      ]
+    },
+    {
+      "class": "QSlider",
+      "priority": "P0",
+      "count": 66,
+      "sites": [
+        "dialogs/batch.py:11",
+        "dialogs/batch.py:124",
+        "dialogs/compare.py:8",
+        "dialogs/compare.py:389",
+        "dialogs/compare.py:407",
+        "dialogs/depthmap.py:17",
+        "dialogs/depthmap.py:1204",
+        "dialogs/depthmap.py:1250"
+      ]
+    },
+    {
+      "class": "QFrame",
+      "priority": "P1",
+      "count": 48,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:938",
+        "dialogs/_community_layout.py:8",
+        "dialogs/about.py:13",
+        "dialogs/about.py:503",
+        "dialogs/account_center.py:16",
+        "dialogs/advanced_settings.py:10",
+        "dialogs/advanced_settings.py:834"
+      ]
+    },
+    {
+      "class": "QMainWindow",
+      "priority": "P0",
+      "count": 48,
+      "sites": [
+        "main.py:205",
+        "tests/test_activity_logging.py:23",
+        "tests/test_activity_logging.py:32",
+        "tests/test_client_governance.py:7",
+        "tests/test_gui_units.py:1546",
+        "tests/test_gui_units.py:1917",
+        "tests/test_gui_units.py:1943",
+        "tests/test_label_filename_time_and_source_paths.py:436"
+      ]
+    },
+    {
+      "class": "QSpinBox",
+      "priority": "P0",
+      "count": 46,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:948",
+        "dialogs/batch.py:11",
+        "dialogs/batch.py:110",
+        "dialogs/batch_converter.py:10",
+        "dialogs/batch_converter.py:235",
+        "dialogs/html_animation.py:9",
+        "dialogs/html_animation.py:182"
+      ]
+    },
+    {
+      "class": "QProgressBar",
+      "priority": "P0",
+      "count": 40,
+      "sites": [
+        "controllers/render_manager.py:11",
+        "controllers/render_manager.py:2409",
+        "controllers/source_manager.py:11",
+        "controllers/source_manager.py:1062",
+        "dialogs/batch_converter.py:10",
+        "dialogs/batch_converter.py:247",
+        "dialogs/compare.py:8",
+        "dialogs/compare.py:481"
+      ]
+    },
+    {
+      "class": "QDialogButtonBox",
+      "priority": "P0",
+      "count": 38,
+      "sites": [
+        "controllers/client_governance.py:9",
+        "controllers/client_governance.py:324",
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:991",
+        "core/control/server.py:1417",
+        "dialogs/advanced_settings.py:10",
+        "dialogs/advanced_settings.py:236",
+        "dialogs/font_size.py:2"
+      ]
+    },
+    {
+      "class": "QMenu",
+      "priority": "P0",
+      "count": 35,
+      "sites": [
+        "controllers/gallery_controller.py:20",
+        "controllers/gallery_controller.py:632",
+        "controllers/output_manager.py:20",
+        "controllers/output_manager.py:1568",
+        "controllers/source_manager.py:11",
+        "controllers/source_manager.py:1840",
+        "controllers/source_manager.py:1906",
+        "core/app.py:10"
+      ]
+    },
+    {
+      "class": "QSplitter",
+      "priority": "P0",
+      "count": 31,
+      "sites": [
+        "dialogs/batch.py:11",
+        "dialogs/compare.py:8",
+        "dialogs/compare.py:371",
+        "dialogs/mosaic.py:12",
+        "dialogs/mosaic.py:320",
+        "dialogs/mosaic_control_points.py:9",
+        "dialogs/mosaic_control_points.py:214",
+        "dialogs/raw_develop.py:12"
+      ]
+    },
+    {
+      "class": "QRadioButton",
+      "priority": "P0",
+      "count": 29,
+      "sites": [
+        "dialogs/batch.py:11",
+        "dialogs/batch.py:1486",
+        "dialogs/batch.py:1489",
+        "dialogs/dustmap.py:9",
+        "dialogs/dustmap.py:154",
+        "dialogs/dustmap.py:155",
+        "dialogs/feedback.py:7",
+        "dialogs/feedback.py:86"
+      ]
+    },
+    {
+      "class": "QTabWidget",
+      "priority": "P0",
+      "count": 24,
+      "sites": [
+        "dialogs/account_center.py:16",
+        "dialogs/account_center.py:596",
+        "dialogs/advanced_settings.py:10",
+        "dialogs/advanced_settings.py:176",
+        "dialogs/batch.py:11",
+        "dialogs/batch.py:247",
+        "dialogs/depthmap.py:17",
+        "dialogs/depthmap.py:1124"
+      ]
+    },
+    {
+      "class": "QGroupBox",
+      "priority": "P0",
+      "count": 19,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:130",
+        "dialogs/depthmap.py:17",
+        "dialogs/depthmap.py:1233",
+        "dialogs/raw_develop.py:12",
+        "dialogs/raw_develop.py:295",
+        "dialogs/scalebar.py:10",
+        "dialogs/scalebar.py:145"
+      ]
+    },
+    {
+      "class": "QAbstractItemView",
+      "priority": "base",
+      "count": 19,
+      "sites": [
+        "dialogs/batch.py:11",
+        "dialogs/mosaic.py:12",
+        "dialogs/mosaic_control_points.py:9",
+        "dialogs/render_substacks.py:7",
+        "dialogs/retouch.py:28",
+        "dialogs/watch_folder.py:11",
+        "tests/test_gui_units.py:1329",
+        "tests/test_output_list.py:13"
+      ]
+    },
+    {
+      "class": "QDoubleSpinBox",
+      "priority": "P0",
+      "count": 16,
+      "sites": [
+        "dialogs/depthmap.py:17",
+        "dialogs/depthmap.py:1011",
+        "dialogs/mosaic.py:12",
+        "dialogs/mosaic_mask.py:9",
+        "dialogs/mosaic_mask.py:103",
+        "dialogs/stack_video_export.py:9",
+        "dialogs/stack_video_export.py:96",
+        "dialogs/stack_video_export.py:177"
+      ]
+    },
+    {
+      "class": "QToolButton",
+      "priority": "P0",
+      "count": 15,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:885",
+        "dialogs/advanced_settings.py:10",
+        "dialogs/advanced_settings.py:125",
+        "dialogs/depthmap.py:17",
+        "dialogs/depthmap.py:1223",
+        "dialogs/gallery_hub.py:26",
+        "dialogs/gallery_hub.py:2752"
+      ]
+    },
+    {
+      "class": "QPlainTextEdit",
+      "priority": "P1",
+      "count": 15,
+      "sites": [
+        "controllers/source_manager.py:11",
+        "dialogs/feedback.py:7",
+        "dialogs/feedback.py:96",
+        "dialogs/feedback.py:96",
+        "dialogs/gallery_hub.py:26",
+        "dialogs/gallery_hub.py:1222",
+        "dialogs/gallery_hub.py:1249",
+        "dialogs/report_review.py:8"
+      ]
+    },
+    {
+      "class": "QFileDialog",
+      "priority": "P1",
+      "count": 12,
+      "sites": [
+        "core/control/server.py:21",
+        "tests/test_batch_drag_drop.py:959",
+        "tests/test_control_channel.py:22",
+        "tests/test_control_channel.py:859",
+        "tests/test_control_channel.py:863",
+        "tests/test_control_channel.py:874",
+        "tests/test_html_3d_export.py:237",
+        "tests/test_ui_layout.py:929"
+      ]
+    },
+    {
+      "class": "QProgressDialog",
+      "priority": "P0",
+      "count": 11,
+      "sites": [
+        "controllers/export_manager.py:12",
+        "controllers/export_manager.py:343",
+        "controllers/output_manager.py:20",
+        "controllers/output_manager.py:1693",
+        "main.py:205",
+        "main.py:2350",
+        "tests/test_progress_waiting.py:3",
+        "tests/test_progress_waiting.py:21"
+      ]
+    },
+    {
+      "class": "QStackedWidget",
+      "priority": "P1",
+      "count": 11,
+      "sites": [
+        "dialogs/account_center.py:16",
+        "dialogs/account_center.py:236",
+        "dialogs/compare.py:8",
+        "dialogs/compare.py:435",
+        "dialogs/feedback.py:7",
+        "dialogs/feedback.py:95",
+        "tests/test_client_maintainability.py:665",
+        "tests/test_client_maintainability.py:707"
+      ]
+    },
+    {
+      "class": "QFontComboBox",
+      "priority": "P2",
+      "count": 8,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "controllers/label_manager.py:869",
+        "dialogs/scalebar.py:10",
+        "dialogs/scalebar.py:113",
+        "dialogs/watermark.py:13",
+        "dialogs/watermark.py:139",
+        "tests/test_annotation_removal.py:5",
+        "tests/test_annotation_removal.py:50"
+      ]
+    },
+    {
+      "class": "QToolTip",
+      "priority": "P0",
+      "count": 8,
+      "sites": [
+        "controllers/source_hover.py:8",
+        "dialogs/compare.py:8",
+        "dialogs/retouch.py:28",
+        "tests/test_experimental_features.py:5",
+        "tests/test_source_hover.py:8",
+        "ui/algorithm_combo.py:6",
+        "ui/status_bar.py:219",
+        "widgets/danmaku_overlay.py:17"
+      ]
+    },
+    {
+      "class": "QAbstractSpinBox",
+      "priority": "base",
+      "count": 8,
+      "sites": [
+        "controllers/source_manager.py:11",
+        "core/app.py:10",
+        "dialogs/live_preview.py:20",
+        "dialogs/retouch.py:28",
+        "main.py:1035",
+        "ui/activity.py:8",
+        "ui/context_help.py:10",
+        "ui/onboarding_tour.py:10"
+      ]
+    },
+    {
+      "class": "QTextEdit",
+      "priority": "P1",
+      "count": 8,
+      "sites": [
+        "controllers/source_manager.py:11",
+        "dialogs/about.py:13",
+        "dialogs/about.py:63",
+        "dialogs/about.py:463",
+        "main.py:1035",
+        "ui/context_help.py:10",
+        "ui/control_surface.py:5",
+        "ui/onboarding_tour.py:10"
+      ]
+    },
+    {
+      "class": "QColorDialog",
+      "priority": "P1",
+      "count": 6,
+      "sites": [
+        "controllers/label_manager.py:23",
+        "core/control/color_dialogs.py:7",
+        "core/control/server.py:21",
+        "dialogs/depthmap.py:17",
+        "tests/test_control_channel.py:1093",
+        "tests/test_control_channel.py:1095"
+      ]
+    },
+    {
+      "class": "QAbstractButton",
+      "priority": "base",
+      "count": 5,
+      "sites": [
+        "dialogs/advanced_settings_filter.py:4",
+        "tests/test_account_center_dialog.py:15",
+        "ui/activity.py:8",
+        "ui/control_surface.py:5",
+        "ui/onboarding_tour.py:10"
+      ]
+    },
+    {
+      "class": "QTableWidget",
+      "priority": "P1",
+      "count": 5,
+      "sites": [
+        "dialogs/mosaic_control_points.py:9",
+        "dialogs/mosaic_control_points.py:225",
+        "dialogs/watch_folder.py:11",
+        "dialogs/watch_folder.py:190",
+        "dialogs/watch_folder.py:206"
+      ]
+    },
+    {
+      "class": "QInputDialog",
+      "priority": "P2",
+      "count": 3,
+      "sites": [
+        "controllers/export_manager.py:12",
+        "tests/test_sharpness_previews.py:13",
+        "widgets/sharpness_curve.py:12"
+      ]
+    },
+    {
+      "class": "QStatusBar",
+      "priority": "P0",
+      "count": 3,
+      "sites": [
+        "tests/test_menu_translations.py:214",
+        "tests/test_menu_translations.py:224",
+        "ui/status_bar.py:11"
+      ]
+    },
+    {
+      "class": "QTreeWidget",
+      "priority": "P1",
+      "count": 2,
+      "sites": [
+        "dialogs/batch.py:11",
+        "dialogs/batch.py:327"
+      ]
+    },
+    {
+      "class": "QGraphicsView",
+      "priority": "base",
+      "count": 2,
+      "sites": [
+        "dialogs/mosaic.py:12",
+        "dialogs/mosaic_control_points.py:9"
+      ]
+    },
+    {
+      "class": "QTableView",
+      "priority": "P1",
+      "count": 2,
+      "sites": [
+        "dialogs/mosaic_scan.py:3",
+        "dialogs/mosaic_scan.py:75"
+      ]
+    },
+    {
+      "class": "QAbstractScrollArea",
+      "priority": "base",
+      "count": 2,
+      "sites": [
+        "dialogs/stack_video_export.py:9",
+        "ui/control_surface.py:5"
+      ]
+    },
+    {
+      "class": "QTreeView",
+      "priority": "P1",
+      "count": 2,
+      "sites": [
+        "tests/test_file_dialogs.py:8",
+        "utils/file_dialogs.py:12"
+      ]
+    },
+    {
+      "class": "QAbstractSlider",
+      "priority": "base",
+      "count": 2,
+      "sites": [
+        "ui/activity.py:8",
+        "ui/onboarding_tour.py:10"
+      ]
+    },
+    {
+      "class": "QMenuBar",
+      "priority": "P0",
+      "count": 1,
+      "sites": [
+        "ui/activity.py:8"
+      ]
+    },
+    {
+      "class": "QTabBar",
+      "priority": "P0",
+      "count": 1,
+      "sites": [
+        "ui/activity.py:8"
+      ]
+    }
+  ],
+  "other_qt_widgets_module": {
+    "QApplication": 83,
+    "QListWidgetItem": 31,
+    "QSizePolicy": 28,
+    "QVBoxLayout": 21,
+    "QFormLayout": 19,
+    "QStyle": 18,
+    "QGridLayout": 13,
+    "QButtonGroup": 6,
+    "QHBoxLayout": 6,
+    "QListView": 5,
+    "QStyleOptionButton": 5,
+    "QStylePainter": 4,
+    "QLayout": 3,
+    "QTextBrowser": 3,
+    "QStyledItemDelegate": 3,
+    "QStyleOptionViewItem": 3,
+    "QStyleOptionSpinBox": 3,
+    "QSystemTrayIcon": 2,
+    "QGraphicsScene": 2,
+    "QTableWidgetItem": 2,
+    "QHeaderView": 2,
+    "QBoxLayout": 2,
+    "QTreeWidgetItem": 1,
+    "QGraphicsItem": 1,
+    "QGraphicsPixmapItem": 1,
+    "QProxyStyle": 1,
+    "QStyleFactory": 1,
+    "QStyleOptionGroupBox": 1,
+    "QStyleOption": 1,
+    "QGraphicsOpacityEffect": 1
+  },
+  "custom_widgets": [
+    {
+      "class": "AnnouncementBanner",
+      "bases": [
+        "InlineBanner"
+      ],
+      "where": "controllers/client_governance.py:31"
+    },
+    {
+      "class": "_StackFolderPicker",
+      "bases": [
+        "FileDialog"
+      ],
+      "where": "controllers/source_manager.py:92"
+    },
+    {
+      "class": "_QrLabel",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "dialogs/_community_layout.py:125"
+    },
+    {
+      "class": "ContactInfoDialog",
+      "bases": [
+        "_LicenseDialogMixin",
+        "QDialog"
+      ],
+      "where": "dialogs/about.py:258"
+    },
+    {
+      "class": "LicenseTextDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/about.py:453"
+    },
+    {
+      "class": "AboutDialog",
+      "bases": [
+        "_LicenseDialogMixin",
+        "QDialog"
+      ],
+      "where": "dialogs/about.py:476"
+    },
+    {
+      "class": "EnvironmentInfoDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/about.py:49"
+    },
+    {
+      "class": "AccountDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/account.py:91"
+    },
+    {
+      "class": "AccountCenterDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/account_center.py:195"
+    },
+    {
+      "class": "AdvancedSettingsDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/advanced_settings.py:140"
+    },
+    {
+      "class": "FolderImportDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/batch.py:1468"
+    },
+    {
+      "class": "BatchProcessingDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/batch.py:176"
+    },
+    {
+      "class": "BatchConverterDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/batch_converter.py:144"
+    },
+    {
+      "class": "_ActionFlowPanel",
+      "bases": [
+        "FlowPanel"
+      ],
+      "where": "dialogs/compare.py:55"
+    },
+    {
+      "class": "_MethodFlowPanel",
+      "bases": [
+        "FlowPanel"
+      ],
+      "where": "dialogs/compare.py:65"
+    },
+    {
+      "class": "CompareDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/compare.py:75"
+    },
+    {
+      "class": "DepthMeasurementCoordinates",
+      "bases": [
+        "FlowPanel"
+      ],
+      "where": "dialogs/depth_measurement.py:164"
+    },
+    {
+      "class": "DepthProfilePlot",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/depth_measurement.py:226"
+    },
+    {
+      "class": "DepthMeasurementCanvas",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "dialogs/depth_measurement.py:23"
+    },
+    {
+      "class": "DepthMapDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/depthmap.py:1038"
+    },
+    {
+      "class": "_GradientBar",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "dialogs/depthmap.py:906"
+    },
+    {
+      "class": "_CustomSchemeDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/depthmap.py:950"
+    },
+    {
+      "class": "DustMapDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/dustmap.py:129"
+    },
+    {
+      "class": "FeedbackDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/feedback.py:26"
+    },
+    {
+      "class": "FontSizeDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/font_size.py:11"
+    },
+    {
+      "class": "_AuthorAvatarDot",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "dialogs/gallery_hub.py:1040"
+    },
+    {
+      "class": "_GalleryBaseDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:1155"
+    },
+    {
+      "class": "GalleryAgreementDialog",
+      "bases": [
+        "_GalleryBaseDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:1214"
+    },
+    {
+      "class": "ReportContentDialog",
+      "bases": [
+        "_GalleryBaseDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:1231"
+    },
+    {
+      "class": "UploadPromptDialog",
+      "bases": [
+        "_GalleryBaseDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:1271"
+    },
+    {
+      "class": "HonorCardDialog",
+      "bases": [
+        "_GalleryBaseDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:1326"
+    },
+    {
+      "class": "AuthorShowcaseDialog",
+      "bases": [
+        "_GalleryBaseDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:1390"
+    },
+    {
+      "class": "BoostWorkDialog",
+      "bases": [
+        "_GalleryBaseDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:1556"
+    },
+    {
+      "class": "WorkDetailDialog",
+      "bases": [
+        "_GalleryBaseDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:1707"
+    },
+    {
+      "class": "GalleryHubDialog",
+      "bases": [
+        "_GalleryBaseDialog"
+      ],
+      "where": "dialogs/gallery_hub.py:2024"
+    },
+    {
+      "class": "_RoundedCoverButton",
+      "bases": [
+        "QPushButton"
+      ],
+      "where": "dialogs/gallery_hub.py:948"
+    },
+    {
+      "class": "RenderMethodHelpDialog",
+      "bases": [
+        "HelpDialog"
+      ],
+      "where": "dialogs/help.py:100"
+    },
+    {
+      "class": "RegistrationHelpDialog",
+      "bases": [
+        "HelpDialog"
+      ],
+      "where": "dialogs/help.py:114"
+    },
+    {
+      "class": "TileHelpDialog",
+      "bases": [
+        "HelpDialog"
+      ],
+      "where": "dialogs/help.py:132"
+    },
+    {
+      "class": "HelpDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/help.py:53"
+    },
+    {
+      "class": "Html3DExportDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/html_3d_export.py:26"
+    },
+    {
+      "class": "HtmlAnimationDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/html_animation.py:161"
+    },
+    {
+      "class": "LivePreviewCanvas",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/live_preview.py:138"
+    },
+    {
+      "class": "DepthHistogramWidget",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/live_preview.py:413"
+    },
+    {
+      "class": "SubstackRangeSlider",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/live_preview.py:536"
+    },
+    {
+      "class": "_ParamSliderRow",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/live_preview.py:663"
+    },
+    {
+      "class": "LivePreviewDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/live_preview.py:927"
+    },
+    {
+      "class": "_Canvas",
+      "bases": [
+        "QGraphicsView"
+      ],
+      "where": "dialogs/mosaic.py:238"
+    },
+    {
+      "class": "_MosaicList",
+      "bases": [
+        "QListWidget"
+      ],
+      "where": "dialogs/mosaic.py:251"
+    },
+    {
+      "class": "MosaicDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/mosaic.py:276"
+    },
+    {
+      "class": "MosaicControlPointsDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/mosaic_control_points.py:170"
+    },
+    {
+      "class": "_SourcePreview",
+      "bases": [
+        "QGraphicsView"
+      ],
+      "where": "dialogs/mosaic_control_points.py:31"
+    },
+    {
+      "class": "_BrushPreview",
+      "bases": [
+        "_SourcePreview"
+      ],
+      "where": "dialogs/mosaic_mask.py:19"
+    },
+    {
+      "class": "MosaicMaskDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/mosaic_mask.py:63"
+    },
+    {
+      "class": "MosaicSettingsPanel",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/mosaic_panels.py:29"
+    },
+    {
+      "class": "MosaicScanPreview",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/mosaic_scan.py:64"
+    },
+    {
+      "class": "RawDevelopDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/raw_develop.py:117"
+    },
+    {
+      "class": "RenderQueueDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/render_queue.py:253"
+    },
+    {
+      "class": "_QueueItemCard",
+      "bases": [
+        "QFrame"
+      ],
+      "where": "dialogs/render_queue.py:87"
+    },
+    {
+      "class": "_OptionLabel",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "dialogs/render_settings.py:14"
+    },
+    {
+      "class": "RenderSettingsDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/render_settings.py:39"
+    },
+    {
+      "class": "RenderSubstacksDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/render_substacks.py:30"
+    },
+    {
+      "class": "ReportReviewDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/report_review.py:40"
+    },
+    {
+      "class": "_CheckpointDialog",
+      "bases": [
+        "_RetouchProgressDialog"
+      ],
+      "where": "dialogs/retouch.py:1056"
+    },
+    {
+      "class": "RetouchProjectLoadDialog",
+      "bases": [
+        "_RetouchProgressDialog"
+      ],
+      "where": "dialogs/retouch.py:1102"
+    },
+    {
+      "class": "_ToneDialog",
+      "bases": [
+        "_WorkerDialogMixin",
+        "QDialog"
+      ],
+      "where": "dialogs/retouch.py:1113"
+    },
+    {
+      "class": "_AutoBackgroundDialog",
+      "bases": [
+        "_WorkerDialogMixin",
+        "QDialog"
+      ],
+      "where": "dialogs/retouch.py:1314"
+    },
+    {
+      "class": "_RetouchCanvas",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/retouch.py:1551"
+    },
+    {
+      "class": "RetouchDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/retouch.py:1863"
+    },
+    {
+      "class": "_RetouchProgressDialog",
+      "bases": [
+        "_WorkerDialogMixin",
+        "QDialog"
+      ],
+      "where": "dialogs/retouch.py:412"
+    },
+    {
+      "class": "StandaloneRetouchLoadDialog",
+      "bases": [
+        "_RetouchProgressDialog"
+      ],
+      "where": "dialogs/retouch.py:453"
+    },
+    {
+      "class": "_ColorSwatchWidget",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/retouch.py:522"
+    },
+    {
+      "class": "_RetouchIconButton",
+      "bases": [
+        "QPushButton"
+      ],
+      "where": "dialogs/retouch.py:733"
+    },
+    {
+      "class": "_RetouchNumberSpinBox",
+      "bases": [
+        "QSpinBox"
+      ],
+      "where": "dialogs/retouch.py:850"
+    },
+    {
+      "class": "_NumberRow",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/retouch.py:860"
+    },
+    {
+      "class": "MissingDataExportDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/retouch_export.py:120"
+    },
+    {
+      "class": "ROIRenderOptionsDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/roi.py:13"
+    },
+    {
+      "class": "ScaleBarDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/scalebar.py:51"
+    },
+    {
+      "class": "DurationDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/settings.py:110"
+    },
+    {
+      "class": "_DownsamplePercentSpinBox",
+      "bases": [
+        "QSpinBox"
+      ],
+      "where": "dialogs/settings.py:174"
+    },
+    {
+      "class": "_DownsampleSizeDiagram",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "dialogs/settings.py:188"
+    },
+    {
+      "class": "DownsampleDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/settings.py:220"
+    },
+    {
+      "class": "StackVideoExportDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/stack_video_export.py:102"
+    },
+    {
+      "class": "AnaglyphExportDialog",
+      "bases": [
+        "_StereoExportDialog"
+      ],
+      "where": "dialogs/stereo_3d_export.py:178"
+    },
+    {
+      "class": "StereoPairExportDialog",
+      "bases": [
+        "_StereoExportDialog"
+      ],
+      "where": "dialogs/stereo_3d_export.py:184"
+    },
+    {
+      "class": "_DimensionSpinBox",
+      "bases": [
+        "StepperSpinBox"
+      ],
+      "where": "dialogs/stereo_3d_export.py:190"
+    },
+    {
+      "class": "TurntableExportDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/stereo_3d_export.py:203"
+    },
+    {
+      "class": "_StereoExportDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/stereo_3d_export.py:65"
+    },
+    {
+      "class": "SupportUsDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/support.py:14"
+    },
+    {
+      "class": "_SetupProgress",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/video_ffmpeg.py:45"
+    },
+    {
+      "class": "WatchFolderDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/watch_folder.py:53"
+    },
+    {
+      "class": "WatermarkDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/watermark.py:41"
+    },
+    {
+      "class": "WelcomeDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "dialogs/welcome.py:25"
+    },
+    {
+      "class": "OpenFocus",
+      "bases": [
+        "QMainWindow"
+      ],
+      "where": "main.py:670"
+    },
+    {
+      "class": "Host",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_advanced_settings_profile.py:22"
+    },
+    {
+      "class": "Desktop",
+      "bases": [
+        "QMainWindow"
+      ],
+      "where": "tests/test_client_governance.py:71"
+    },
+    {
+      "class": "FakeWindow",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_client_maintainability.py:215"
+    },
+    {
+      "class": "_PaintedSource",
+      "bases": [
+        "SourceCanvas"
+      ],
+      "where": "tests/test_compare_canvas.py:14"
+    },
+    {
+      "class": "_EventProbe",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_control_channel.py:231"
+    },
+    {
+      "class": "_Stub",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_depth_map.py:221"
+    },
+    {
+      "class": "_FailingHonorDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "tests/test_gallery_integration_ctl.py:1202"
+    },
+    {
+      "class": "Window",
+      "bases": [
+        "OpenFocus"
+      ],
+      "where": "tests/test_gui_units.py:1556"
+    },
+    {
+      "class": "Preview",
+      "bases": [
+        "LabelPreview"
+      ],
+      "where": "tests/test_label_native_preview.py:42"
+    },
+    {
+      "class": "Window",
+      "bases": [
+        "QMainWindow"
+      ],
+      "where": "tests/test_menu_translations.py:19"
+    },
+    {
+      "class": "Window",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_output_list.py:225"
+    },
+    {
+      "class": "_DummyHost",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_result_canvas_context_menu.py:51"
+    },
+    {
+      "class": "W",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_retouch.py:871"
+    },
+    {
+      "class": "ROIWindow",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_roi_deferred_consumers.py:224"
+    },
+    {
+      "class": "DummyWindow",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_source_list_interaction.py:95"
+    },
+    {
+      "class": "CountingLabel",
+      "bases": [
+        "MagnifierLabel"
+      ],
+      "where": "tests/test_stable_canvas_fluency.py:80"
+    },
+    {
+      "class": "DummyWindow",
+      "bases": [
+        "QMainWindow"
+      ],
+      "where": "tests/test_stack_video_export.py:853"
+    },
+    {
+      "class": "FakeWindow",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_swarm_ui_polish.py:528"
+    },
+    {
+      "class": "_Host",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_updater.py:583"
+    },
+    {
+      "class": "TrackingList",
+      "bases": [
+        "QListWidget"
+      ],
+      "where": "tests/test_ux_io_progress_drag.py:394"
+    },
+    {
+      "class": "_Watcher",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_ux_pipeline_onboarding.py:375"
+    },
+    {
+      "class": "PaintCountingLabel",
+      "bases": [
+        "MagnifierLabel"
+      ],
+      "where": "tests/test_view_input_regressions.py:103"
+    },
+    {
+      "class": "Host",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_watermark_gui.py:711"
+    },
+    {
+      "class": "_DialogHost",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "tests/test_watermark_gui.py:86"
+    },
+    {
+      "class": "Dialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "tests/test_window_geometry.py:219"
+    },
+    {
+      "class": "Dialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "tests/test_window_geometry.py:264"
+    },
+    {
+      "class": "Widget",
+      "bases": [
+        "WipeCompareWidget"
+      ],
+      "where": "tests/test_wipe_compare.py:673"
+    },
+    {
+      "class": "InlineBanner",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/accelerator_setup.py:145"
+    },
+    {
+      "class": "AcceleratorBanner",
+      "bases": [
+        "InlineBanner"
+      ],
+      "where": "ui/accelerator_setup.py:166"
+    },
+    {
+      "class": "_PackDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "ui/accelerator_setup.py:68"
+    },
+    {
+      "class": "AlgorithmParameterPanel",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/algorithm_parameters.py:120"
+    },
+    {
+      "class": "_WholeLevelEditor",
+      "bases": [
+        "StepperSpinBox"
+      ],
+      "where": "ui/algorithm_parameters.py:40"
+    },
+    {
+      "class": "IllustratedHelpDialog",
+      "bases": [
+        "HelpDialog"
+      ],
+      "where": "ui/context_help.py:195"
+    },
+    {
+      "class": "_HelpTargetOverlay",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/context_help.py:294"
+    },
+    {
+      "class": "ContextHelpBeacon",
+      "bases": [
+        "QPushButton"
+      ],
+      "where": "ui/context_help.py:569"
+    },
+    {
+      "class": "FusionMaskEditor",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/fusion_mask_editor.py:29"
+    },
+    {
+      "class": "ROICoordinatesDialog",
+      "bases": [
+        "QDialog"
+      ],
+      "where": "ui/image_panels.py:113"
+    },
+    {
+      "class": "_LiveFusionPreviewPage",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/image_panels.py:199"
+    },
+    {
+      "class": "_ResultZoomBar",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/image_panels.py:288"
+    },
+    {
+      "class": "_WipeFollowCheckBox",
+      "bases": [
+        "QCheckBox"
+      ],
+      "where": "ui/image_panels.py:426"
+    },
+    {
+      "class": "_WipeBar",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/image_panels.py:454"
+    },
+    {
+      "class": "_ExposureReferenceBadge",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "ui/image_panels.py:471"
+    },
+    {
+      "class": "_SpotlightBackdrop",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/onboarding_tour.py:119"
+    },
+    {
+      "class": "_CoachCard",
+      "bases": [
+        "QFrame"
+      ],
+      "where": "ui/onboarding_tour.py:198"
+    },
+    {
+      "class": "ElidingButton",
+      "bases": [
+        "_ElidingTextMixin",
+        "QPushButton"
+      ],
+      "where": "ui/right_panel.py:131"
+    },
+    {
+      "class": "ElidingLabel",
+      "bases": [
+        "_ElidingTextMixin",
+        "QLabel"
+      ],
+      "where": "ui/right_panel.py:234"
+    },
+    {
+      "class": "_DeviceStatusLabel",
+      "bases": [
+        "ElidingLabel"
+      ],
+      "where": "ui/right_panel.py:283"
+    },
+    {
+      "class": "_ConfigurationContents",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/right_panel.py:288"
+    },
+    {
+      "class": "IconActionButton",
+      "bases": [
+        "ElidingButton"
+      ],
+      "where": "ui/right_panel.py:298"
+    },
+    {
+      "class": "_MethodHelpButton",
+      "bases": [
+        "QPushButton"
+      ],
+      "where": "ui/right_panel.py:403"
+    },
+    {
+      "class": "_WorkspaceParameterPanel",
+      "bases": [
+        "AlgorithmParameterPanel"
+      ],
+      "where": "ui/right_panel.py:424"
+    },
+    {
+      "class": "ElidingCheckBox",
+      "bases": [
+        "QCheckBox"
+      ],
+      "where": "ui/right_panel.py:82"
+    },
+    {
+      "class": "SensorCleanupControls",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "ui/sensor_cleanup.py:51"
+    },
+    {
+      "class": "WorkspaceStatusBar",
+      "bases": [
+        "QStatusBar"
+      ],
+      "where": "ui/status_bar.py:168"
+    },
+    {
+      "class": "SponsorLink",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "ui/status_bar.py:21"
+    },
+    {
+      "class": "FileDialog",
+      "bases": [
+        "QFileDialog"
+      ],
+      "where": "utils/file_dialogs.py:443"
+    },
+    {
+      "class": "_PixelProgress",
+      "bases": [
+        "QProgressDialog"
+      ],
+      "where": "utils/frame_pixels.py:217"
+    },
+    {
+      "class": "_DirectoryPathEdit",
+      "bases": [
+        "QLineEdit"
+      ],
+      "where": "utils/ui_utils.py:48"
+    },
+    {
+      "class": "_Canvas",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/compare_canvas.py:15"
+    },
+    {
+      "class": "DetailCanvas",
+      "bases": [
+        "_Canvas"
+      ],
+      "where": "widgets/compare_canvas.py:339"
+    },
+    {
+      "class": "SourceCanvas",
+      "bases": [
+        "_Canvas"
+      ],
+      "where": "widgets/compare_canvas.py:51"
+    },
+    {
+      "class": "DanmakuActionPopover",
+      "bases": [
+        "QFrame"
+      ],
+      "where": "widgets/danmaku_overlay.py:293"
+    },
+    {
+      "class": "DanmakuComposerBar",
+      "bases": [
+        "QFrame"
+      ],
+      "where": "widgets/danmaku_overlay.py:468"
+    },
+    {
+      "class": "DanmakuOverlay",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/danmaku_overlay.py:660"
+    },
+    {
+      "class": "DepthSurface",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/depth_surface.py:23"
+    },
+    {
+      "class": "ExifMacroChipBar",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/exif_macro_bar.py:51"
+    },
+    {
+      "class": "FlowPanel",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/flow_layout.py:66"
+    },
+    {
+      "class": "GalleryScreensaverWindow",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/gallery_screensaver.py:16"
+    },
+    {
+      "class": "GalleryShowcaseWindow",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/gallery_showcase.py:1150"
+    },
+    {
+      "class": "CommentReplyDrawer",
+      "bases": [
+        "QFrame"
+      ],
+      "where": "widgets/gallery_showcase.py:244"
+    },
+    {
+      "class": "GalleryShowcaseWidget",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/gallery_showcase.py:469"
+    },
+    {
+      "class": "LabelPreview",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "widgets/label_preview.py:42"
+    },
+    {
+      "class": "MagnifierLabel",
+      "bases": [
+        "QLabel"
+      ],
+      "where": "widgets/magnifier_label.py:54"
+    },
+    {
+      "class": "OutputListWidget",
+      "bases": [
+        "QListWidget"
+      ],
+      "where": "widgets/output_list.py:18"
+    },
+    {
+      "class": "PreviewFrameSlider",
+      "bases": [
+        "QSlider"
+      ],
+      "where": "widgets/preview_frame_slider.py:8"
+    },
+    {
+      "class": "SharpnessCurveWidget",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/sharpness_curve.py:24"
+    },
+    {
+      "class": "SourceListWidget",
+      "bases": [
+        "QListWidget"
+      ],
+      "where": "widgets/source_list.py:15"
+    },
+    {
+      "class": "StepperSpinBox",
+      "bases": [
+        "QDoubleSpinBox"
+      ],
+      "where": "widgets/stepper.py:17"
+    },
+    {
+      "class": "UpdateBanner",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/update_banner.py:13"
+    },
+    {
+      "class": "WipeCompareWidget",
+      "bases": [
+        "QWidget"
+      ],
+      "where": "widgets/wipe_compare.py:114"
+    },
+    {
+      "class": "WorkspaceSplitter",
+      "bases": [
+        "QSplitter"
+      ],
+      "where": "widgets/workspace.py:112"
+    }
+  ],
+  "object_names": {
+    "mutedLabel": 30,
+    "primaryButton": 7,
+    "dialogButtonBar": 5,
+    "secondaryButton": 4,
+    "panelControlBar": 4,
+    "errorLabel": 3,
+    "labelPreview": 3,
+    "action_upload_to_gallery": 2,
+    "result_canvas_context_menu": 2,
+    "paramDisclosureButton": 2,
+    "iconActionButton": 2,
+    "duplicate": 2,
+    "btn_gallery_reveal_download": 1,
+    "communityDialog": 1,
+    "communityScroll": 1,
+    "communityContent": 1,
+    "communityLink": 1,
+    "licenseDocumentDialog": 1,
+    "aboutDialog": 1,
+    "contactInstitution": 1,
+    "accountDialog": 1,
+    "accountScrollHost": 1,
+    "sectionTitle": 1,
+    "recommendedPill": 1,
+    "sectionLabel": 1,
+    "hubNavDivider": 1,
+    "livePreviewDialog": 1,
+    "livePreviewOverlay": 1,
+    "mosaicScanPreview": 1,
+    "mosaicScanStart": 1,
+    "rawDevelopDialog": 1,
+    "rawPreviewCard": 1,
+    "rawPreviewTitle": 1,
+    "rawPreviewStage": 1,
+    "rawPreviewCanvas": 1,
+    "rawStatusBadge": 1,
+    "rawControlsScroll": 1,
+    "rawValueLabel": 1,
+    "renderQueueDialog": 1,
+    "renderSubstacksDialog": 1,
+    "retouchZoom": 1,
+    "retouchFilmstrip": 1,
+    "": 1,
+    "depthPreview": 1,
+    "communityNames": 1,
+    "watchFolderDialog": 1,
+    "watchTitleLabel": 1,
+    "watchCountBadge": 1,
+    "watchStatusBadge": 1,
+    "watchConfigScroll": 1,
+    "watchConfigContent": 1,
+    "menuBarHelpCorner": 1,
+    "roi_canvas_context_menu": 1,
+    "action_edit_roi_coordinates": 1,
+    "test_picker_button": 1,
+    "async_probe": 1,
+    "unicode_edit": 1,
+    "hidden_fire": 1,
+    "root": 1,
+    "other": 1,
+    "contextHelpBeacon": 1,
+    "panelRoot": 1,
+    "panelTitleBar": 1,
+    "panelTitleText": 1,
+    "roiCoordinatesDialog": 1,
+    "livePreviewPage": 1,
+    "livePreviewStatus": 1,
+    "resultZoomSlider": 1,
+    "exposureReferenceBadge": 1,
+    "onboardingSpotlightBackdrop": 1,
+    "onboardingCoachCard": 1,
+    "onboardingStepBadge": 1,
+    "rightPanel": 1,
+    "statusPanel": 1,
+    "helpButton": 1,
+    "statusSponsor": 1,
+    "folderPathEdit": 1,
+    "macroPreviewLabel": 1,
+    "gallery_screensaver": 1,
+    "gallery_screensaver_toast": 1,
+    "previewFrameSlider": 1,
+    "updateBanner": 1,
+    "updateBannerText": 1,
+    "updateBannerHint": 1
+  },
+  "dynamic_properties": {
+    "controlId": 98,
+    "primary": 6,
+    "compactSpin": 5,
+    "trans_key": 5,
+    "textRole": 4,
+    "emphasized": 2,
+    "hasSample": 2,
+    "sourceBadge": 2,
+    "hasUnreadDot": 1,
+    "unreadCount": 1,
+    "communityUrl": 1,
+    "recommended": 1,
+    "chip": 1,
+    "settingsFilterLiveStatus": 1,
+    "unavailableReason": 1,
+    "compare_method": 1,
+    "liked": 1,
+    "method_id": 1,
+    "state": 1,
+    "role": 1,
+    "helpTopic": 1,
+    "parameterHelp": 1,
+    "activeIndicator": 1,
+    "confirmationPrimary": 1,
+    "reasonKey": 1
+  },
+  "qss_selectors": {
+    "QPushButton:checked": 1,
+    "QPushButton:focus": 1,
+    "QPushButton:disabled": 1,
+    "QDialog": 1,
+    "QLabel, QCheckBox": 1,
+    "QWidget": 1
+  },
+  "control_id_sites": [
+    "controllers/_manager_common.py:53",
+    "controllers/gallery_controller.py:1014",
+    "controllers/gallery_controller.py:619",
+    "controllers/gallery_controller.py:634",
+    "controllers/label_manager.py:86",
+    "controllers/output_manager.py:1643",
+    "controllers/source_manager.py:1916",
+    "dialogs/account_center.py:959",
+    "dialogs/account_center.py:964",
+    "dialogs/advanced_settings.py:127",
+    "dialogs/advanced_settings.py:167",
+    "dialogs/advanced_settings.py:177",
+    "dialogs/advanced_settings.py:270",
+    "dialogs/advanced_settings.py:287",
+    "dialogs/advanced_settings.py:306",
+    "dialogs/advanced_settings.py:330",
+    "dialogs/advanced_settings.py:344",
+    "dialogs/advanced_settings.py:639",
+    "dialogs/advanced_settings.py:713",
+    "dialogs/advanced_settings.py:723",
+    "dialogs/batch.py:469",
+    "dialogs/compare.py:191",
+    "dialogs/compare.py:193",
+    "dialogs/depthmap.py:1107",
+    "dialogs/gallery_hub.py:82",
+    "dialogs/gallery_hub.py:83",
+    "dialogs/live_preview.py:1074",
+    "dialogs/live_preview.py:1095",
+    "dialogs/live_preview.py:1119",
+    "dialogs/live_preview.py:1152",
+    "dialogs/live_preview.py:1176",
+    "dialogs/live_preview.py:1188",
+    "dialogs/live_preview.py:1200",
+    "dialogs/live_preview.py:1203",
+    "dialogs/live_preview.py:123",
+    "dialogs/raw_develop.py:147",
+    "dialogs/raw_develop.py:181",
+    "dialogs/raw_develop.py:195",
+    "dialogs/raw_develop.py:231",
+    "dialogs/raw_develop.py:242",
+    "dialogs/raw_develop.py:247",
+    "dialogs/raw_develop.py:307",
+    "dialogs/raw_develop.py:325",
+    "dialogs/raw_develop.py:371",
+    "dialogs/raw_develop.py:380",
+    "dialogs/raw_develop.py:398",
+    "dialogs/render_queue.py:109",
+    "dialogs/render_queue.py:270",
+    "dialogs/render_settings.py:121",
+    "dialogs/render_settings.py:129",
+    "dialogs/render_settings.py:42",
+    "dialogs/render_settings.py:72",
+    "dialogs/render_substacks.py:133",
+    "dialogs/render_substacks.py:138",
+    "dialogs/render_substacks.py:26",
+    "dialogs/render_substacks.py:42",
+    "dialogs/render_substacks.py:96",
+    "dialogs/render_substacks.py:98",
+    "dialogs/retouch.py:113",
+    "dialogs/retouch.py:1376",
+    "dialogs/retouch.py:1394",
+    "dialogs/retouch.py:1557",
+    "dialogs/retouch.py:182",
+    "dialogs/retouch.py:1965",
+    "dialogs/retouch.py:1966",
+    "dialogs/retouch.py:2010",
+    "dialogs/retouch.py:2059",
+    "dialogs/retouch.py:2101",
+    "dialogs/retouch.py:2131",
+    "dialogs/retouch.py:2300",
+    "dialogs/retouch.py:2320",
+    "dialogs/retouch.py:2973",
+    "dialogs/retouch.py:99",
+    "dialogs/watch_folder.py:137",
+    "dialogs/watch_folder.py:144",
+    "dialogs/watch_folder.py:149",
+    "dialogs/watch_folder.py:155",
+    "dialogs/watch_folder.py:235",
+    "dialogs/watch_folder.py:244",
+    "dialogs/watch_folder.py:251",
+    "dialogs/welcome.py:93",
+    "main.py:3953",
+    "main.py:881",
+    "tests/test_account_center_dialog.py:217",
+    "tests/test_account_center_dialog.py:250",
+    "tests/test_account_center_dialog.py:583",
+    "tests/test_account_center_dialog.py:585",
+    "tests/test_danmaku_overlay.py:226",
+    "tests/test_fusion_mask_render.py:61",
+    "tests/test_gallery_hub_dialog.py:222",
+    "tests/test_gallery_hub_dialog.py:230",
+    "tests/test_gallery_hub_dialog.py:231",
+    "tests/test_gallery_hub_dialog.py:234",
+    "tests/test_gallery_hub_dialog.py:974",
+    "tests/test_label_filename_time_and_source_paths.py:477",
+    "tests/test_live_preview_dialog.py:246",
+    "tests/test_settings_tools.py:1618",
+    "tests/test_settings_tools.py:1621",
+    "tests/test_settings_tools.py:269",
+    "tests/test_storage_preflight.py:783",
+    "tests/test_storage_preflight.py:794",
+    "tests/test_storage_preflight.py:835",
+    "tests/test_usage_analytics.py:62",
+    "tests/test_usage_analytics.py:95",
+    "ui/_qt_builders.py:78",
+    "ui/accelerator_setup.py:100",
+    "ui/accelerator_setup.py:72",
+    "ui/context_help.py:205",
+    "ui/context_help.py:575",
+    "ui/context_help.py:67",
+    "ui/control_surface.py:64",
+    "ui/fusion_mask_editor.py:70",
+    "ui/image_panels.py:316",
+    "ui/menus.py:115",
+    "ui/right_panel.py:430",
+    "ui/right_panel.py:640",
+    "ui/right_panel.py:757",
+    "widgets/danmaku_overlay.py:106",
+    "widgets/exif_macro_bar.py:43",
+    "widgets/exif_macro_bar.py:66",
+    "widgets/gallery_screensaver.py:30",
+    "widgets/gallery_screensaver.py:45"
+  ],
+  "locales": [
+    "__init__.py",
+    "_catalog.py",
+    "_extra.py",
+    "_retouch_macro.py",
+    "catalog",
+    "context_help_i18n.py",
+    "de.py",
+    "depth_measurement_i18n.py",
+    "en.py",
+    "export_3d_i18n.py",
+    "fr.py",
+    "gallery_i18n.py",
+    "it.py",
+    "ko.py",
+    "live_preview_i18n.py",
+    "nl.py",
+    "pl.py",
+    "pro_exports_i18n.py",
+    "pt.py",
+    "ru.py",
+    "video_ffmpeg_i18n.py",
+    "watch_templates_i18n.py",
+    "zh.py"
+  ],
+  "spec_coverage": {
+    "P0": {
+      "found": [
+        "QCheckBox",
+        "QComboBox",
+        "QDialog",
+        "QDialogButtonBox",
+        "QDoubleSpinBox",
+        "QGroupBox",
+        "QLabel",
+        "QLineEdit",
+        "QListWidget",
+        "QMainWindow",
+        "QMenu",
+        "QMenuBar",
+        "QMessageBox",
+        "QProgressBar",
+        "QProgressDialog",
+        "QPushButton",
+        "QRadioButton",
+        "QScrollArea",
+        "QSlider",
+        "QSpinBox",
+        "QSplitter",
+        "QStatusBar",
+        "QTabBar",
+        "QTabWidget",
+        "QToolButton",
+        "QToolTip"
+      ],
+      "absent": [
+        "QScrollBar",
+        "QToolBar"
+      ]
+    },
+    "P1": {
+      "found": [
+        "QColorDialog",
+        "QFileDialog",
+        "QFrame",
+        "QPlainTextEdit",
+        "QStackedWidget",
+        "QTableView",
+        "QTableWidget",
+        "QTextEdit",
+        "QTreeView",
+        "QTreeWidget"
+      ],
+      "absent": [
+        "QDockWidget"
+      ]
+    },
+    "P2": {
+      "found": [
+        "QFontComboBox",
+        "QInputDialog"
+      ],
+      "absent": [
+        "QCalendarWidget",
+        "QCommandLinkButton",
+        "QDateEdit",
+        "QDateTimeEdit",
+        "QDial",
+        "QFontDialog",
+        "QKeySequenceEdit",
+        "QLCDNumber",
+        "QMdiArea",
+        "QMdiSubWindow",
+        "QRubberBand",
+        "QSizeGrip",
+        "QTimeEdit",
+        "QToolBox",
+        "QWizard"
+      ]
+    },
+    "unbucketed_used": []
+  }
+}

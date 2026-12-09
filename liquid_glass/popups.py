@@ -39,7 +39,7 @@ class GlassPopup(GlassControl):
         side: str = "down",
         icon: str = "",
     ) -> None:
-        super().__init__(rect, radius=None, pull=False)
+        super().__init__(rect, radius=None, pull=False, overlay=True)
         self.items = items or []
         self.index = index
         self.label = label
@@ -54,6 +54,9 @@ class GlassPopup(GlassControl):
         self.hover_item = -1
         self._down_item = -1
         self._down_trigger = False
+
+    def _overlay_active(self) -> bool:
+        return bool(getattr(self, "is_open", False))
 
     # -- geometry -------------------------------------------------------------------------
     def unit(self) -> float:
@@ -591,7 +594,6 @@ class GlassMenuBar(GlassControl):
         )
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
-        t = _tokens(ctx)
         c = self.canvas_rect()
         body = QRectF(self.rect.x() - c.x(), self.rect.y() - c.y(), self.rect.width(), self.rect.height())
         P.fill_round(p, body, body.height() / 2, QColor(255, 255, 255, 22 if ctx.theme == "dark" else 200))

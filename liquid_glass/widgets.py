@@ -1,4 +1,9 @@
-"""Static glass surfaces: Card."""
+"""Static glass surfaces: Card, plus the native-QWidget Liquid* controls.
+
+The Liquid* widgets live in :mod:`liquid_glass.qt_widgets`; they are
+re-exported here so ``from liquid_glass.widgets import LiquidButton`` works
+alongside ``GlassCard``.
+"""
 from __future__ import annotations
 
 from PyQt6.QtCore import QRectF, Qt
@@ -7,6 +12,7 @@ from PyQt6.QtGui import QColor, QPainter
 from . import painter as P
 from .layer import Ctx, GlassControl, SurfaceSpec
 from .physics import GlassOptics
+from .qt_widgets import *
 from .tokens import GlassTokens
 
 

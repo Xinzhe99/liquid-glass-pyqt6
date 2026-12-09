@@ -1,6 +1,7 @@
 """Render a Page to a QImage without a window (for screenshots and tests)."""
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ from PyQt6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLFramebufferObjectFor
 
 from . import gl as G
 from .runtime import GlassRuntime, Page
+
+_logger = logging.getLogger(__name__)
 
 
 def _ensure_app() -> QGuiApplication:
@@ -62,6 +65,8 @@ def offscreen_runtime(width: int, height: int, samples: int = 0) -> Iterator[Off
     ctx.setFormat(fmt)
     if not ctx.create() or not ctx.makeCurrent(surface):
         raise RuntimeError("could not create an OpenGL 3.3 context")
+    runtime: GlassRuntime | None = None
+    fbo: QOpenGLFramebufferObject | None = None
     try:
         fbo_fmt = QOpenGLFramebufferObjectFormat()
         fbo_fmt.setAttachment(QOpenGLFramebufferObject.Attachment.NoAttachment)
@@ -77,6 +82,17 @@ def offscreen_runtime(width: int, height: int, samples: int = 0) -> Iterator[Off
         yield Offscreen(runtime, gl, fbo)
         fbo.release()
     finally:
+        # Release every GL object while the context is still current.
+        if runtime is not None:
+            try:
+                runtime.dispose()
+            except (RuntimeError, AttributeError) as exc:
+                _logger.debug("runtime dispose failed during offscreen teardown: %s", exc)
+        if fbo is not None:
+            try:
+                fbo.release()
+            except (RuntimeError, AttributeError) as exc:
+                _logger.debug("framebuffer release failed during offscreen teardown: %s", exc)
         ctx.doneCurrent()
 
 

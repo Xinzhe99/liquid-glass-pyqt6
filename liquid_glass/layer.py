@@ -49,6 +49,24 @@ class Ctx:
     pointer_active: bool
 
 
+class _LayerPainter:
+    """Reusable paint callback for a LensView (created once per cached view, not per frame)."""
+
+    __slots__ = ("_back", "_box", "_control", "_ctx")
+
+    def __init__(self, control: GlassControl, back: bool, box: QRectF, ctx: Ctx) -> None:
+        self._control = control
+        self._back = back
+        self._box = box
+        self._ctx = ctx
+
+    def __call__(self, p: QPainter) -> None:
+        if self._back:
+            self._control.paint_back(p, self._box, self._ctx)
+        else:
+            self._control.paint_front(p, self._box, self._ctx)
+
+
 @dataclass
 class SurfaceSpec:
     """Per-control optics and material."""
@@ -72,6 +90,7 @@ class GlassControl(QObject):
         focusable: bool = True,
         pull: bool = True,
         spec: SurfaceSpec | None = None,
+        overlay: bool = False,
     ) -> None:
         super().__init__()
         self.rect = QRectF(rect)
@@ -80,6 +99,9 @@ class GlassControl(QObject):
         self.cursor_light = cursor_light
         self.focusable = focusable
         self.pull_enabled = pull and swell
+        # Overlay surfaces float over already-drawn siblings (dialogs, popups, menus):
+        # the runtime captures the live framebuffer beneath them as their backdrop.
+        self.overlay = overlay
         self.spec = spec or SurfaceSpec()
         self.optics = self.spec.optics or GlassOptics()
         self.tint = self.spec.tint
@@ -184,6 +206,32 @@ class GlassControl(QObject):
 
     def contains(self, point: QPointF) -> bool:
         return self.enabled and self.hit_rect().contains(point)
+
+    def set_geometry(self, rect: QRectF) -> None:
+        """Move/resize the host rect (the layout footprint). Shadow/bend margins are
+        never part of this rect: they live only in canvas_rect() for drawing."""
+        self.rect = QRectF(rect)
+        self._unit_h = -1.0
+        self._views_key = ()
+        self._lens_key = ()
+        self._light_key = ()
+        self.version += 1
+        self.front_version += 1
+        self.wake()
+
+    # QWidget-parity aliases (Liquid* widgets / Qt conventions).
+    def geometry(self) -> QRectF:
+        return QRectF(self.rect)
+
+    def setEnabled(self, enabled: bool) -> None:
+        self.set_enabled(enabled)
+
+    def isEnabled(self) -> bool:
+        return self.enabled
+
+    def paints_front(self) -> bool:
+        """Whether paint_front can draw anything: an override, or the focus ring."""
+        return type(self).paint_front is not GlassControl.paint_front or (self.focused and self.focus_visible)
 
     def set_enabled(self, enabled: bool) -> None:
         """A disabled control keeps drawing (you can fade it yourself) but takes no input."""
@@ -428,9 +476,15 @@ class GlassControl(QObject):
         """The glass this control draws: one lens by default, more for a control of several parts."""
         c = self.canvas_rect()
         p = ctx.pointer
+        # The pointer only shapes the view when cursor light can actually show: with
+        # cursor_light off (or the mix settled at 0) mouse motion must not rebuild
+        # every LensView and its paint closures on every move.
+        track_pointer = self.cursor_light and self.light_mix > 0.0
         key = (
             self.version, self.front_version, c.x(), c.y(), c.width(), c.height(),
-            ctx.theme, ctx.surface.rgba(), p.x(), p.y(), ctx.pointer_active,
+            ctx.theme, ctx.surface.rgba(),
+            (p.x(), p.y(), ctx.pointer_active) if track_pointer else None,
+            self.overlay, self.paints_front(),
         )
         if key != self._views_key:
             self._views_key = key
@@ -449,7 +503,10 @@ class GlassControl(QObject):
 
     def _light_cached(self, ctx: Ctx) -> tuple[tuple[float, float], float, tuple[float, float, float, float]]:
         p = ctx.pointer
-        key = (self.version, p.x(), p.y())
+        if self.cursor_light and self.light_mix > 0.0:
+            key = (self.version, p.x(), p.y())
+        else:
+            key = (self.version,)
         if self._light_cache is None or key != self._light_key:
             self._light_cache = self.light(ctx)
             self._light_key = key
@@ -470,15 +527,26 @@ class GlassControl(QObject):
             height=c.height(),
             unit=self.unit(),
             lens=lens,
-            paint_back=lambda p: self.paint_back(p, box, ctx),
-            paint_front=lambda p: self.paint_front(p, box, ctx),
+            paint_back=_LayerPainter(self, True, box, ctx) if self.paints_back else None,
+            paint_front=_LayerPainter(self, False, box, ctx) if self.paints_front() else None,
             surface=(ctx.surface.redF(), ctx.surface.greenF(), ctx.surface.blueF()),
             light_dir=light_dir,
             light_mix=light_mix,
             light=light,
             back_version=self.version if self.paints_back else 0,
             front_version=self.front_version,
+            paints_back=self.paints_back,
+            paints_front=self.paints_front(),
+            overlay=self._overlay_active(),
         )
+
+    def _overlay_active(self) -> bool:
+        """Whether this surface should capture the live framebuffer beneath it now.
+
+        Popup/dialog subclasses narrow this to their open state, so a closed trigger
+        never pays for a backdrop capture.
+        """
+        return self.overlay
 
     def take_dirty(self) -> bool:
         d = self._dirty

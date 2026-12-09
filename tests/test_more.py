@@ -45,6 +45,36 @@ class MoreControlsTest(unittest.TestCase):
         self.assertAlmostEqual(b.value, 50, delta=2)
         self.assertEqual(got[-1], b.value)
 
+    def test_progress_label_tracks_value(self) -> None:
+        b = GlassProgressBar(QRectF(0, 0, 300, 10), value=62, label="62%")
+        self.assertEqual(b._display_text(), ("62%", True))
+        b.set_value(30)
+        self.assertEqual(b._display_text(), ("30%", True), "62% label must not stay frozen while dragging")
+        b.set_value(33.33)
+        self.assertEqual(b._display_text(), ("33.3%", True))
+        static = GlassProgressBar(QRectF(0, 0, 300, 10), value=10, label="Loading")
+        self.assertEqual(static._display_text(), ("Loading", False))
+        b.setFormat("%v of %m (%p%%)")
+        b.set_value(30)
+        self.assertEqual(b._display_text(), ("30 of 70 (30%)", True))
+        # The front layer follows the springing cap, not just set_value calls.
+        b2 = GlassProgressBar(QRectF(0, 0, 300, 10), value=0, label="0%")
+        b2.set_value(80)
+        seen = b2.front_version
+        for _ in range(12):
+            b2.step(1 / 60, False)
+        self.assertGreater(b2.front_version, seen)
+
+    def test_scroll_bar_thumb_is_bright_glass(self) -> None:
+        from PyQt6.QtGui import QColor
+
+        from liquid_glass.layer import Ctx
+        from liquid_glass.tokens import GLASS_TOKENS
+
+        sb = GlassScrollBar(QRectF(0, 0, 260, 12), orientation=Qt.Orientation.Horizontal, maximum=100, page_step=10, value=40)
+        ctx = Ctx(tokens=GLASS_TOKENS["dark"], theme="dark", surface=QColor("#101216"), pointer=QPointF(-1, -1), pointer_active=False)
+        self.assertGreaterEqual(sb.lens(ctx).frost, 0.8, "scrollbar thumb should read as bright glass, not grey")
+
     def test_spin_steps_and_commits(self) -> None:
         s = GlassSpinBox(QRectF(0, 0, 140, 44), value=5, minimum=0, maximum=10)
         s.set_value(99)

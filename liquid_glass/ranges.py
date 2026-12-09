@@ -139,6 +139,8 @@ class GlassRangeSlider(GlassControl):
         thumb_size: float | None = None,
         color: QColor | None = None,
         show_values: bool = True,
+        decimals: int | None = None,
+        value_format: str | None = None,
         on_range_changed=None,
     ) -> None:
         super().__init__(rect, radius=None, cursor_light=True, pull=False)
@@ -149,6 +151,11 @@ class GlassRangeSlider(GlassControl):
         self.thumb_size = thumb_size
         self.color = color or ACCENT
         self.show_values = show_values
+        # Display-only formatting for the thumb value labels (values stay float):
+        # decimals=2 -> "26.82", decimals=0 -> "27"; value_format is a Python
+        # format spec ("`,.1f`", ".2f", ...) and wins when set. None keeps %g.
+        self.decimals = max(0, int(decimals)) if decimals is not None else None
+        self.value_format = value_format
         self.on_range_changed = on_range_changed
         lo, hi = self._quantize(low), self._quantize(high)
         if lo > hi:
@@ -369,6 +376,14 @@ class GlassRangeSlider(GlassControl):
         if hi - lo > 0.5:
             P.fill_round(p, QRectF(lo, cy - th / 2, hi - lo, th), th / 2, self.color)
 
+    def _format_value(self, value: float) -> str:
+        """Thumb label text: ``value_format`` spec wins, then ``decimals``, else %g."""
+        if self.value_format is not None:
+            return format(value, self.value_format)
+        if self.decimals is not None:
+            return f"{value:.{self.decimals}f}"
+        return f"{value:g}"
+
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
         if self.show_values:
@@ -382,7 +397,7 @@ class GlassRangeSlider(GlassControl):
                 x = clamp(cx - 24.0, box.x(), box.right() - 48.0)
                 P.text(
                     p,
-                    f"{value:g}",
+                    self._format_value(value),
                     QRectF(x, y, 48.0, h),
                     11.0,
                     QColor(t.text_muted),

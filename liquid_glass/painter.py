@@ -1,6 +1,7 @@
 """Small QPainter helpers shared by the controls. Coordinates are logical (CSS-like) px."""
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
@@ -9,6 +10,23 @@ from PyQt6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPainterPath, QP
 from .tokens import GlassTokens
 
 FONT_FAMILY = "Inter"
+
+# CJK (and other script) fallbacks for glyphs Inter lacks, per platform. OpenFocus
+# ships 12 locales (en/de/es/fr/it/ja/ko/nl/pl/pt/ru/zh); without this chain any
+# glyph outside Inter's coverage renders as tofu boxes. Qt picks the first
+# installed family that has the glyph, per character.
+FONT_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "win32": ("Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic", "Noto Sans CJK SC", "Segoe UI"),
+    "darwin": ("PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK SC"),
+    "linux": ("Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "DejaVu Sans"),
+}
+
+
+def font_fallbacks(platform: str | None = None) -> tuple[str, ...]:
+    """Fallback families for ``platform`` (default: this platform; unknown -> Linux set)."""
+    return FONT_FALLBACKS.get(platform or sys.platform, FONT_FALLBACKS["linux"])
+
+
 _FONT_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
 _fonts_loaded = False
 
@@ -49,6 +67,8 @@ def font(size: float, weight: QFont.Weight = QFont.Weight.Medium, family: str = 
     f = _FONT_CACHE.get(key)
     if f is None:
         f = QFont(family)
+        if family == FONT_FAMILY:
+            f.setFamilies([family, *font_fallbacks()])
         f.setPixelSize(px)
         f.setWeight(weight)
         f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)

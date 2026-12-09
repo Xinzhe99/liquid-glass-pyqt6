@@ -34,6 +34,9 @@ def main(argv: list[str]) -> int:
                 c.step(1 / 60, False)
         runtime.render(page)
         gl.glFinish()
+        print(f"VRAM after settle: {runtime.vram_bytes() / 1e6:.1f} MB "
+              f"({len(runtime.lens_cache)} cached layers, "
+              f"{sum(1 for c in runtime.lens_cache.values() if c.back_tex)} back textures)")
         slider = next(c for c in controls if hasattr(c, "set_fraction"))
         start = time.perf_counter()
         runtime.uploads = 0

@@ -37,7 +37,7 @@ Issues = "https://github.com/Xinzhe99/liquid-glass-pyqt6/issues"
 dev = ["ruff>=0.5", "build>=1.2"]
 
 [tool.setuptools]
-packages = ["liquid_glass"]
+packages = ["liquid_glass", "liquid_glass.core"]
 
 [tool.setuptools.package-data]
 liquid_glass = ["*.vert", "*.frag", "py.typed", "assets/fonts/*.ttf", "assets/fonts/*.txt"]

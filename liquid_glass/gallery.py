@@ -43,12 +43,12 @@ from .extras import (
 )
 from .fields import GlassScrollBar, GlassSpinBox
 from .layer import Ctx, GlassControl
-from .painter import font as glass_font
 from .more import GlassProgressBar, GlassRadioButton
+from .painter import font as glass_font
 from .popups import (
-    GlassMenuBar,
     GlassDropdownMenu,
     GlassMenu,
+    GlassMenuBar,
     GlassPopover,
     GlassSelect,
     MenuEntry,
@@ -338,7 +338,7 @@ def page_c(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     pd_btn.on_clicked = start_progress
     controls.extend([pd_btn, mb, pd])
 
-    rng = GlassRangeSlider(QRectF(660, 700, 380, 48), low=20, high=68, show_values=True)
+    rng = GlassRangeSlider(QRectF(660, 700, 380, 48), low=20, high=68, show_values=True, decimals=0)
     controls.append(rng)
     labels.append(("Range slider: drag either thumb", 660, 694))
 
