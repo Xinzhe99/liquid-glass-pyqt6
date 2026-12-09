@@ -46,6 +46,7 @@ from .layer import Ctx, GlassControl
 from .painter import font as glass_font
 from .more import GlassProgressBar, GlassRadioButton
 from .popups import (
+    GlassMenuBar,
     GlassDropdownMenu,
     GlassMenu,
     GlassPopover,
@@ -144,7 +145,7 @@ def page_a(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     labels.append(("Buttons: hover / press / pull", x, y - 6))
     y = _settle_row(*buttons) + 20
 
-    group = GlassButtonGroup(QRectF(x, y, 360, 46), ["Day", "Week", "Month"])
+    group = GlassButtonGroup(QRectF(x, y, 360, 46), ["Day", "Week", "Month"], index=0)
     controls.append(group)
     labels.append(("Button group: one body of glass", x, y - 6))
     y = group.canvas_rect().bottom() + 20
@@ -174,6 +175,19 @@ def page_a(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     inp = GlassInput(QRectF(x, y, 360, 52), text="Liquid glass", placeholder="Type here")
     controls.append(inp)
     labels.append(("Input: click it and type", x, y - 6))
+
+    y = inp.canvas_rect().bottom() + 12
+    mbar = GlassMenuBar(
+        QRectF(x, y, 520, 40),
+        [
+            ("File", [MenuEntry("New window", "Ctrl+N"), MenuEntry("Open…", "Ctrl+O"), MenuEntry("Save", "Ctrl+S")]),
+            ("Edit", [MenuEntry("Undo", "Ctrl+Z"), MenuEntry("Redo", "Ctrl+Y"), MenuEntry("Find", "Ctrl+F")]),
+            ("View", [MenuEntry("Zoom in", "Ctrl++"), MenuEntry("Zoom out", "Ctrl+-")]),
+            ("Help", [MenuEntry("About")]),
+        ],
+    )
+    controls.append(mbar)
+    labels.append(("Menu bar: titles open glass panels", x, y - 6))
 
     # Right column.
     rx = 760
@@ -208,16 +222,16 @@ def page_b(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     controls: list[GlassControl] = []
     labels: list[tuple[str, float, float]] = []
 
-    toaster = GlassToaster(QRectF(880, 160, 280, 54))
-    action = GlassActionButton(QRectF(80, 150, 190, 60), "Deploy")
+    toaster = GlassToaster(QRectF(880, 146, 280, 54))
+    action = GlassActionButton(QRectF(80, 140, 190, 60), "Deploy")
     action.on_state_changed = lambda a: a.finish(True)
-    toast_btn = GlassButton(QRectF(300, 156, 160, 48), "Show toast", font_size=12.5)
+    toast_btn = GlassButton(QRectF(300, 146, 160, 48), "Show toast", font_size=12.5)
     toast_btn.on_clicked = lambda: toaster.toast("Installed with shaders")
     controls.extend([toaster, action, toast_btn])
-    labels.append(("Action button: async states", 80, 144))
-    labels.append(("Toast", 880, 154))
-    y = _settle_row(action, toast_btn, toaster) + 22
+    labels.append(("Action button: async states", 80, 132))
+    labels.append(("Toast", 880, 132))
 
+    y = 250
     sel = GlassSelect(QRectF(80, y, 220, 52), ["Overview", "Methods", "Results"])
     dd = GlassDropdownMenu(QRectF(330, y, 180, 52), ["Rename", "Duplicate", "Delete"])
     pop = GlassPopover(
@@ -226,6 +240,8 @@ def page_b(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
             p.drawText(r, 0, "A small surface\nunfolding right here."),
         ),
         label="Popover",
+        panel_width=210,
+        panel_height=84,
     )
     menu = GlassMenu(QRectF(750, y, 180, 52), [MenuEntry("Copy", "Ctrl+C"), MenuEntry("Paste", "Ctrl+V"), MenuEntry("Settings")])
     controls.extend([sel, dd, pop, menu])
@@ -233,14 +249,14 @@ def page_b(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     labels.append(("Dropdown", 330, y - 6))
     labels.append(("Popover", 540, y - 6))
     labels.append(("Menu", 750, y - 6))
-    y = _settle_row(sel, dd, pop, menu) + 40
 
+    y = 470
     search = GlassSearch(QRectF(80, y, 340, 52), ["Liquid glass", "Glass button", "Frosted card", "Spring physics", "OpenGL runtime", "Refraction map"])
     controls.append(search)
     labels.append(("Search: grows into its results", 80, y - 6))
 
     acc = GlassAccordion(
-        QRectF(480, y, 360, 330),
+        QRectF(480, y, 360, 290),
         [
             ("Optics", "SDF bevel, chromatic dispersion, mip-blurred backdrop."),
             ("Springs", "Damped springs, not tweens; the loop sleeps at rest."),
@@ -254,7 +270,7 @@ def page_b(goto: Callable[[str], None]) -> tuple[list[GlassControl], list[tuple[
     controls.append(reel)
     labels.append(("Date reel: drag or scroll a wheel", 880, y - 6))
 
-    ry = 790
+    ry = 800
     radio = GlassRadioButton(QRectF(80, ry, 20, 20), checked=True)
     prog = GlassProgressBar(QRectF(150, ry + 5, 300, 10), value=62, label="62%")
     spin = GlassSpinBox(QRectF(500, ry - 6, 140, 44), value=42)

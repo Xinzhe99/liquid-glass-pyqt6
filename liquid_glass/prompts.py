@@ -15,7 +15,7 @@ from PyQt6.QtGui import QColor, QKeyEvent, QPainter
 from . import painter as P
 from .controls import GlassDialog
 from .layer import Ctx
-from .physics import clamp
+from .physics import clamp, smooth
 from .tokens import GlassTokens
 
 ICON_COLORS = {"info": "#3291FF", "warning": "#F5A623", "question": "#3291FF", "error": "#FF453A"}
@@ -94,12 +94,16 @@ class GlassMessageBox(GlassDialog):
     # -- painting -------------------------------------------------------------------------
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         super().paint_front(p, box, ctx)
-        if self.rise.x < 0.9 or self.icon_kind is None:
+        k = smooth(0.04, 0.55, self.rise.x)
+        if k <= 0.01 or self.icon_kind is None:
             return
         pr = self.pane_rect()
         c = self.canvas_rect()
         local = QRectF(pr.x() - c.x(), pr.y() - c.y(), pr.width(), pr.height())
+        p.save()
+        p.setOpacity(k)
         _paint_glyph(p, QPointF(local.right() - 42, local.y() + 47), self.icon_kind)
+        p.restore()
 
 
 class GlassProgressDialog(GlassDialog):
@@ -162,13 +166,15 @@ class GlassProgressDialog(GlassDialog):
 
     # -- painting -------------------------------------------------------------------------
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
-        if self.rise.x < 0.9:
+        k = smooth(0.04, 0.55, self.rise.x)
+        if k <= 0.01:
             return
         t: GlassTokens = ctx.tokens  # type: ignore[assignment]
         pr = self.pane_rect()
         c = self.canvas_rect()
         local = QRectF(pr.x() - c.x(), pr.y() - c.y(), pr.width(), pr.height())
         p.save()
+        p.setOpacity(k)
         p.setClipRect(local.adjusted(2, 2, -2, -2))
         P.text(p, self.title, QRectF(local.x() + 28, local.y() + 32, local.width() - 56, 30), 18, QColor(t.text), weight=P.QFont.Weight.DemiBold, align=Qt.AlignmentFlag.AlignLeft)
         P.text(

@@ -32,7 +32,7 @@ from .layer import Ctx, GlassControl, SurfaceSpec
 from .more import GlassProgressBar, GlassRadioButton
 from .offscreen import render_offscreen
 from .physics import GlassOptics, LensState, S, clamp, lerp, saturate, step_spring
-from .popups import GlassDropdownMenu, GlassMenu, GlassPopover, GlassSelect, MenuEntry
+from .popups import GlassDropdownMenu, GlassMenu, GlassMenuBar, GlassPopover, GlassSelect, MenuEntry
 from .prompts import GlassMessageBox, GlassProgressDialog
 from .ranges import GlassDoubleSpinBox, GlassRangeSlider
 from .runtime import GlassRuntime, LensView, Page

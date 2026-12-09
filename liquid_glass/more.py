@@ -210,6 +210,13 @@ class GlassProgressBar(GlassControl):
         self.set_value(saturate((point.x() - t.x()) / max(t.width(), 1.0)) * 100.0)
         return True
 
+    def pointer_move(self, point: QPointF, pressed: bool) -> None:
+        super().pointer_move(point, pressed)
+        if not pressed or not self.pressed:
+            return
+        t = self.track_rect()
+        self.set_value(saturate((point.x() - t.x()) / max(t.width(), 1.0)) * 100.0)
+
     def pointer_release(self, point: QPointF, button_id: int = 0) -> None:
         if not self.pressed:
             return

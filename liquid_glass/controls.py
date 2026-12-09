@@ -395,7 +395,6 @@ class GlassSlider(GlassControl):
         if value == self.raw_value:
             return
         self.raw_value = value
-        self.front_version = 0
         self.fraction = saturate((value - self.minimum) / (self.maximum - self.minimum)) if self.maximum > self.minimum else 0.0
         self.version += 1
         self.front_version += 1
@@ -670,12 +669,13 @@ class GlassSlideToConfirm(GlassControl):
         self.pressed = False
         self._drag_id = -1
         self.version += 1
-        if self.pos.x > 0.9:
-            self.confirmed = True
-            self.confirmedChanged.emit(True)
-            if self.on_confirmed_changed:
+        was = self.confirmed
+        self.confirmed = self.pos.x > 0.9
+        if self.confirmed != was:
+            self.confirmedChanged.emit(self.confirmed)
+            if self.confirmed and self.on_confirmed_changed:
                 self.on_confirmed_changed()
-        else:
+        if not self.confirmed:
             self.pos.x = min(self.pos.x, 0.9)
 
     def activate(self) -> None:
@@ -705,34 +705,45 @@ class GlassSlideToConfirm(GlassControl):
         t = _tokens(ctx)
         u = self._unit
         w, h = self.host_width(), self.host_height()
-        P.fill_round(p, QRectF(0, 0, w, h), h / 2, QColor(255, 255, 255, 26))
+        ml, mt = self.margins()[:2]
+        track = QRectF(ml, mt, w, h)
+        P.fill_round(p, track, h / 2, QColor(255, 255, 255, 26))
         if self.pos.x > 0.01:
             p.save()
             p.setOpacity(min(1.0, self.pos.x))
-            P.fill_round(p, QRectF(0, 0, w, h), h / 2, QColor("#2f9e63"))
+            P.fill_round(p, track, h / 2, QColor("#2f9e63"))
             p.restore()
         p.save()
         p.setOpacity(1.0 - saturate(self.pos.x * 1.4))
-        P.text(p, self.label, QRectF(self.THUMB * u + 8, 0, w - self.THUMB * u * 2, h), 13, QColor(t.text), weight=P.QFont.Weight.DemiBold)
+        P.text(p, self.label, QRectF(ml + self.THUMB * u + 8, mt, w - self.THUMB * u * 2, h), 13, QColor(t.text), weight=P.QFont.Weight.DemiBold)
         p.restore()
         p.save()
         p.setOpacity(saturate(self.pos.x * 1.4))
-        P.text(p, self.done_label, QRectF(0, 0, w - self.THUMB * u, h), 13, QColor("#ffffff"), weight=P.QFont.Weight.DemiBold)
+        P.text(p, self.done_label, QRectF(ml, mt, w - self.THUMB * u, h), 13, QColor("#ffffff"), weight=P.QFont.Weight.DemiBold)
         p.restore()
-        P.text(p, "›", QRectF(w - 34, 0, 24, h), 22, QColor(t.text_muted), weight=P.QFont.Weight.Medium)
+        P.text(p, "›", QRectF(ml + w - 34, mt, 24, h), 22, QColor(t.text_muted), weight=P.QFont.Weight.Medium)
 
 
 class GlassButtonGroup(GlassControl):
-    """Related actions in one body of glass, with separators: a toolbar of one tab stop."""
+    """Related actions in one body of glass, with separators: a toolbar of one tab stop.
+
+    With ``index >= 0`` it also keeps a selection: the chosen item wears a travelling
+    pill, clicks and drags move it, and ``currentChanged`` reports it.
+    """
 
     itemClicked = pyqtSignal(int)
+    currentChanged = pyqtSignal(int)
 
-    def __init__(self, rect: QRectF, labels: list[str], *, on_item_clicked=None, font_size: float = 13.0) -> None:
+    def __init__(self, rect: QRectF, labels: list[str], *, on_item_clicked=None, on_current_changed=None, font_size: float = 13.0, index: int = -1) -> None:
         super().__init__(rect, radius=None, pull=False)
         self.labels = labels
         self.on_item_clicked = on_item_clicked
+        self.on_current_changed = on_current_changed
         self.font_size = font_size
         self._down = -1
+        self._hover = -1
+        self.index = max(-1, min(index, len(labels) - 1))
+        self._pill = S(float(self.index))
 
     def item_rects(self) -> list[QRectF]:
         n = max(len(self.labels), 1)
@@ -749,7 +760,27 @@ class GlassButtonGroup(GlassControl):
         if not super().pointer_press(point, button_id):
             return False
         self._down = self._index_at(point)
+        self.front_version += 1
         return True
+
+    def pointer_move(self, point: QPointF, pressed: bool) -> None:
+        super().pointer_move(point, pressed)
+        if pressed and self._down >= 0:
+            i = self._index_at(point)
+            if i != self._down:
+                self._down = i
+                self.front_version += 1
+        elif not pressed:
+            i = self._index_at(point)
+            if i != self._hover:
+                self._hover = i
+                self.front_version += 1
+
+    def pointer_leave(self) -> None:
+        super().pointer_leave()
+        if self._hover >= 0:
+            self._hover = -1
+            self.front_version += 1
 
     def pointer_release(self, point: QPointF, button_id: int = 0) -> None:
         if not self.pressed:
@@ -757,22 +788,62 @@ class GlassButtonGroup(GlassControl):
         i = self._index_at(point) if self.contains(point) else -1
         self.pressed = False
         self.version += 1
+        self.front_version += 1
         if i >= 0 and i == self._down:
+            if self.index >= 0 and i != self.index:
+                self.index = i
+                self.currentChanged.emit(i)
+                if self.on_current_changed:
+                    self.on_current_changed(i)
             self.itemClicked.emit(i)
             if self.on_item_clicked:
                 self.on_item_clicked(i)
         self._down = -1
 
+    def set_index(self, i: int) -> None:
+        """Select an item programmatically; emits currentChanged like a click."""
+        i = max(-1, min(i, len(self.labels) - 1))
+        if i == self.index:
+            return
+        self.index = i
+        self.front_version += 1
+        self.currentChanged.emit(i)
+        if self.on_current_changed:
+            self.on_current_changed(i)
+
+    def activate(self) -> None:
+        pass
+
+    def step_extra(self, dt: float, reduced: bool) -> bool:
+        if self.index < 0:
+            return False
+        if reduced:
+            self._pill = S(float(self.index))
+            return False
+        moving = step_spring(self._pill, float(self.index), 14.0, 0.8, dt)
+        if moving:
+            self.front_version += 1
+        return moving
+
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t: GlassTokens = ctx.tokens  # type: ignore[assignment]
         rs = self.item_rects()
         c = self.canvas_rect()
+        h = self.host_height()
+        if self.index >= 0:
+            n = max(len(rs), 1)
+            item_w = self.host_width() / n
+            cx = self.rect.x() + (self._pill.x + 0.5) * item_w - c.x()
+            local = QRectF(cx - item_w / 2 + 3, self.rect.y() - c.y() + 3, item_w - 6, h - 6)
+            P.fill_round(p, local, local.height() / 2, QColor(255, 255, 255, 30))
         for i, (label, r) in enumerate(zip(self.labels, rs)):
             local = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
+            if i == self._hover and i != self.index and not self.pressed:
+                P.fill_round(p, local.adjusted(3, 3, -3, -3), local.height() / 2, QColor(255, 255, 255, 14))
             if i == self._down and self.pressed:
                 P.fill_round(p, local.adjusted(3, 3, -3, -3), local.height() / 2, QColor(255, 255, 255, 22))
             P.text(p, label, local, self.font_size, QColor(t.text), weight=P.QFont.Weight.DemiBold)
-            if i:
+            if i and not (self.index >= 0 and i - 1 <= self._pill.x <= i):
                 x = local.x()
                 p.setPen(QColor(255, 255, 255, 36))
                 p.drawLine(int(x), int(local.top() + local.height() * 0.28), int(x), int(local.bottom() - local.height() * 0.28))
@@ -953,7 +1024,7 @@ class GlassDialog(GlassControl):
     accepted = pyqtSignal()
     rejected = pyqtSignal()
 
-    def __init__(self, page_rect: QRectF, *, title: str = "Open a dialog", message: str = "The page behind it dims and waits.", confirm: str = "OK", cancel: str = "Cancel") -> None:
+    def __init__(self, page_rect: QRectF, *, title: str = "Open a dialog", message: str = "The page behind it dims and waits.", confirm: str = "OK", cancel: str = "Cancel", dim: float = 0.0) -> None:
         super().__init__(page_rect, radius=0, swell=False, cursor_light=False, focusable=False, pull=False)
         self.title = title
         self.message = message
@@ -961,6 +1032,7 @@ class GlassDialog(GlassControl):
         self.cancel = cancel
         self.is_open = False
         self.rise = S()
+        self.dim_amount = dim
         self.dim = 0.0
         self.visible = False
         self.static_back = True
@@ -973,7 +1045,7 @@ class GlassDialog(GlassControl):
     # The glass is the pane; the dim is its own full-page overlay view.
     def canvas_rect(self) -> QRectF:
         cx, cy = self.rect.center().x(), self.rect.center().y() + 26
-        w, h = self._pane_w + 160, self._pane_h + 186
+        w, h = self._pane_w + 96, self._pane_h + 120
         return QRectF(cx - w / 2, cy - h / 2, w, h)
 
     def build_views(self, ctx: Ctx) -> list[LensView]:
@@ -1005,7 +1077,7 @@ class GlassDialog(GlassControl):
         self.is_open = True
         self.visible = True
         self.modal_active = True
-        self.dim = 0.46
+        self.dim = self.dim_amount
         self._back_stamp += 1
         self.front_version += 1
         self.wake()
@@ -1026,7 +1098,13 @@ class GlassDialog(GlassControl):
             self.rise = S(target)
             self.visible = self.is_open
             return False
-        moving = step_spring(self.rise, target, 14.0, 0.82, dt)
+        moving = step_spring(self.rise, target, 14.0 if self.is_open else 22.0, 0.82, dt)
+        if moving:
+            self.front_version += 1
+        if not self.is_open and self.rise.x < 0.02:
+            self.rise = S(0.0)
+            self.visible = False
+            return False
         if not moving:
             self.visible = self.is_open
             if self.is_open:
@@ -1055,9 +1133,9 @@ class GlassDialog(GlassControl):
             caustic=0.08,
             inner=0.1,
             top_refl=0.35,
-            shadow_opacity=0.3,
-            shadow_softness=d(40.0),
-            shadow_offset=d(24.0),
+            shadow_opacity=0.24,
+            shadow_softness=d(22.0),
+            shadow_offset=d(10.0),
             frost_center=int(QColor("#3a3f4a").rgba()),
             frost_edge=int(QColor("#1b1d23").rgba()),
         )
@@ -1073,13 +1151,15 @@ class GlassDialog(GlassControl):
         )
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
-        if self.rise.x < 0.9:
+        k = smooth(0.04, 0.55, saturate(self.rise.x))
+        if k <= 0.01:
             return
         t: GlassTokens = ctx.tokens  # type: ignore[assignment]
         pr = self.pane_rect()
         c = self.canvas_rect()
         local = QRectF(pr.x() - c.x(), pr.y() - c.y(), pr.width(), pr.height())
         p.save()
+        p.setOpacity(k)
         p.setClipRect(local.adjusted(2, 2, -2, -2))
         P.text(p, self.title, QRectF(local.x() + 28, local.y() + 32, local.width() - 56, 30), 18, QColor(t.text), weight=P.QFont.Weight.DemiBold, align=Qt.AlignmentFlag.AlignLeft)
         P.text(
@@ -1186,6 +1266,12 @@ class GlassSearch(GlassInput):
     def focus_in(self, visible: bool = False) -> None:
         super().focus_in(visible)
         self.wake()
+
+    def dismiss(self) -> None:
+        """A click anywhere else folds the results away."""
+        if self.focused:
+            self.focus_out()
+            self.wake()
 
     def step_extra(self, dt: float, reduced: bool) -> bool:
         target = 1.0 if self.focused and (self.filtered or self.text) else 0.0

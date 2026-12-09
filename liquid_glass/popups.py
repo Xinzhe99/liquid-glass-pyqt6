@@ -162,9 +162,9 @@ class GlassPopup(GlassControl):
             caustic=0.08 * (1 - k),
             inner=0.1 * (1 - k),
             top_refl=0.35 * (1 - k * 0.6),
-            shadow_opacity=lerp(0.16, 0.28, k),
-            shadow_softness=d(lerp(20.0, 38.0, k)),
-            shadow_offset=d(lerp(10.0, 22.0, k)),
+            shadow_opacity=lerp(0.14, 0.2, k),
+            shadow_softness=d(lerp(14.0, 20.0, k)),
+            shadow_offset=d(lerp(6.0, 10.0, k)),
             frost_center=int(QColor("#3a3f4a" if dark else "#f9fafc").rgba()),
             frost_edge=int(QColor("#1b1d23" if dark else "#e2e4e9").rgba()),
         )
@@ -326,7 +326,7 @@ class GlassDropdownMenu(GlassPopup):
     triggered = pyqtSignal(str)
 
     def __init__(self, rect: QRectF, items: list[str], *, label: str = "Actions", on_triggered=None) -> None:
-        super().__init__(rect, items=items, label=label, panel_width=max(rect.width(), 180))
+        super().__init__(rect, items=items, index=-1, label=label, panel_width=max(rect.width(), 180))
         self.on_triggered = on_triggered
 
     def choose(self, i: int) -> None:
@@ -367,6 +367,271 @@ class GlassMenu(GlassPopup):
         self.triggered.emit(self.entries[i].label)
         if self.on_triggered:
             self.on_triggered(self.entries[i].label)
+
+
+class GlassMenuBar(GlassControl):
+    """A window's menu bar as one body of glass: titles open glass panels of entries."""
+
+    triggered = pyqtSignal(int, str)
+
+    def __init__(self, rect: QRectF, menus: list[tuple[str, list[MenuEntry]]], *, on_triggered=None, item_height: float = 30.0) -> None:
+        super().__init__(rect, radius=None, pull=False)
+        self.menus = menus
+        self.item_h = item_height
+        self.on_triggered = on_triggered
+        self.open_index = -1
+        self.hover_title = -1
+        self.hover_item = -1
+        self._down_title = -1
+        self._down_item = -1
+        self.open_spring = S()
+        self.open_amount = 0.0
+
+    # -- geometry -------------------------------------------------------------------------
+    def title_rects(self) -> list[QRectF]:
+        out = []
+        x = self.rect.x()
+        for title, _entries in self.menus:
+            w = 24.0 + len(title) * 8.0
+            out.append(QRectF(x, self.rect.y(), w, self.rect.height()))
+            x += w + 2.0
+        return out
+
+    def panel_rect(self) -> QRectF:
+        if self.open_index < 0:
+            return QRectF()
+        t = self.title_rects()[self.open_index]
+        entries = self.menus[self.open_index][1]
+        w = max(170.0, t.width() + 90.0)
+        h = len(entries) * self.item_h + 12.0
+        return QRectF(t.x(), self.rect.bottom() + 6, w, h)
+
+    def entry_rect(self, i: int) -> QRectF:
+        pr = self.panel_rect()
+        return QRectF(pr.x() + 6, pr.y() + 6 + i * self.item_h, pr.width() - 12, self.item_h)
+
+    def hit_rect(self) -> QRectF:
+        if self.open_amount > 0.001:
+            return self.rect.united(self.panel_rect())
+        return self.rect
+
+    def canvas_rect(self) -> QRectF:
+        r = self.rect
+        if self.open_amount > 0.001:
+            pr = self.panel_rect()
+            r = r.united(pr)
+        return r.adjusted(-14, -14, 14, 30)
+
+    # -- state ----------------------------------------------------------------------------
+    def open_menu(self, i: int) -> None:
+        if i < 0 or i >= len(self.menus) or i == self.open_index:
+            return
+        self.open_index = i
+        self.hover_item = -1
+        self.version += 1
+        self.front_version += 1
+        self.wake()
+
+    def close_menu(self) -> None:
+        if self.open_index < 0:
+            return
+        self.open_index = -1
+        self.hover_item = -1
+        self.version += 1
+        self.front_version += 1
+        self.wake()
+
+    def toggle_menu(self, i: int) -> None:
+        if self.open_index == i:
+            self.close_menu()
+        else:
+            self.open_menu(i)
+
+    def dismiss(self) -> None:
+        self.close_menu()
+
+    def activate(self) -> None:
+        pass
+
+    def step_extra(self, dt: float, reduced: bool) -> bool:
+        target = 1.0 if self.open_index >= 0 else 0.0
+        if reduced:
+            self.open_spring = S(target)
+            self.open_amount = target
+            return False
+        moving = step_spring(self.open_spring, target, 16.0, 0.82, dt)
+        self.open_amount = clamp(self.open_spring.x, 0.0, 1.12)
+        if moving:
+            self.front_version += 1
+        return moving
+
+    # -- input ----------------------------------------------------------------------------
+    def _title_at(self, point: QPointF) -> int:
+        for i, r in enumerate(self.title_rects()):
+            if r.contains(point):
+                return i
+        return -1
+
+    def _entry_at(self, point: QPointF) -> int:
+        if self.open_index < 0:
+            return -1
+        for i in range(len(self.menus[self.open_index][1])):
+            if self.entry_rect(i).contains(point):
+                return i
+        return -1
+
+    def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
+        if not self.contains(point):
+            return False
+        self.pressed = True
+        self._down_title = self._title_at(point)
+        self._down_item = self._entry_at(point)
+        self.version += 1
+        return True
+
+    def pointer_move(self, point: QPointF, pressed: bool) -> None:
+        super().pointer_move(point, pressed)
+        t = self._title_at(point)
+        if t != self.hover_title:
+            self.hover_title = t
+            self.version += 1
+            if self.open_index >= 0 and t >= 0 and t != self.open_index and not pressed:
+                self.open_menu(t)
+        if self.open_index >= 0:
+            i = self._entry_at(point)
+            if i != self.hover_item:
+                self.hover_item = i
+                self.front_version += 1
+
+    def pointer_release(self, point: QPointF, button_id: int = 0) -> None:
+        if not self.pressed:
+            return
+        self.pressed = False
+        self.version += 1
+        t = self._title_at(point)
+        i = self._entry_at(point)
+        if i >= 0 and i == self._down_item:
+            menu = self.open_index
+            label = self.menus[menu][1][i].label
+            self.close_menu()
+            self.triggered.emit(menu, label)
+            if self.on_triggered:
+                self.on_triggered(menu, label)
+        elif t >= 0 and t == self._down_title:
+            self.toggle_menu(t)
+        elif self.open_index >= 0 and not self.hit_rect().contains(point):
+            self.close_menu()
+        self._down_title = -1
+        self._down_item = -1
+
+    def key_press(self, e: QKeyEvent) -> bool:
+        if e.key() == Qt.Key.Key_Escape and self.open_index >= 0:
+            self.close_menu()
+            return True
+        if e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right) and self.open_index >= 0:
+            step = -1 if e.key() == Qt.Key.Key_Left else 1
+            self.open_menu((self.open_index + step) % len(self.menus))
+            return True
+        if e.key() == Qt.Key.Key_Down and self.open_index >= 0:
+            n = len(self.menus[self.open_index][1])
+            self.hover_item = min(n - 1, self.hover_item + 1)
+            self.front_version += 1
+            return True
+        if e.key() == Qt.Key.Key_Up and self.open_index >= 0:
+            self.hover_item = max(0, self.hover_item - 1)
+            self.front_version += 1
+            return True
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.open_index >= 0 and self.hover_item >= 0:
+            menu = self.open_index
+            label = self.menus[menu][1][self.hover_item].label
+            self.close_menu()
+            self.triggered.emit(menu, label)
+            if self.on_triggered:
+                self.on_triggered(menu, label)
+            return True
+        return False
+
+    # -- painting -------------------------------------------------------------------------
+    def lens(self, ctx: Ctx) -> LensState:
+        k = saturate(self.open_amount)
+        a = QRectF(self.rect)
+        if self.open_index >= 0:
+            t = self.title_rects()[self.open_index]
+            a = QRectF(t.x(), self.rect.y(), max(t.width(), 120.0), self.rect.height())
+        pl = self.panel_rect() if self.open_index >= 0 else a
+        c = self.canvas_rect()
+        a = QRectF(a.x() - c.x(), a.y() - c.y(), a.width(), a.height())
+        pl = QRectF(pl.x() - c.x(), pl.y() - c.y(), pl.width(), pl.height())
+        kc = smooth(0.0, 0.65, k)
+        ks = smooth(0.15, 1.0, k)
+        c0, c1 = a.center(), pl.center()
+        d = self.du
+        return LensState(
+            x=d(lerp(c0.x(), c1.x(), kc)),
+            y=d(lerp(c0.y(), c1.y(), kc)),
+            hx=d(lerp(a.width() / 2, pl.width() / 2, ks)),
+            hy=d(lerp(a.height() / 2, pl.height() / 2, ks)),
+            radius=d(lerp(a.height() / 2, 16.0, ks)),
+            bevel=d(lerp(14.0, 26.0, ks)),
+            refract=d(lerp(10.0, 18.0, ks)),
+            mag=0.0,
+            disp=0.12 * (1 - k),
+            blur_center=lerp(0.35, 1.2, k),
+            blur_edge=lerp(2.2, 2.8, k),
+            frost=lerp(0.06, 0.38, k),
+            rim=0.55 * (1 - k * 0.5),
+            caustic=0.08 * (1 - k),
+            inner=0.1 * (1 - k),
+            top_refl=0.35 * (1 - k * 0.6),
+            shadow_opacity=lerp(0.14, 0.2, k),
+            shadow_softness=d(lerp(14.0, 20.0, k)),
+            shadow_offset=d(lerp(6.0, 10.0, k)),
+            frost_center=int(QColor("#3a3f4a" if ctx.theme == "dark" else "#f9fafc").rgba()),
+            frost_edge=int(QColor("#1b1d23" if ctx.theme == "dark" else "#e2e4e9").rgba()),
+        )
+
+    def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        t = _tokens(ctx)
+        c = self.canvas_rect()
+        body = QRectF(self.rect.x() - c.x(), self.rect.y() - c.y(), self.rect.width(), self.rect.height())
+        P.fill_round(p, body, body.height() / 2, QColor(255, 255, 255, 22 if ctx.theme == "dark" else 200))
+        k = saturate(self.open_amount)
+        if k <= 0.01:
+            return
+        pr = self.panel_rect()
+        local = QRectF(pr.x() - c.x(), pr.y() - c.y(), pr.width(), pr.height())
+        visible = QRectF(local.x(), local.y(), local.width(), local.height() * smooth(0.0, 1.0, k))
+        p.save()
+        p.setClipRect(visible)
+        if self.hover_item >= 0:
+            r = self.entry_rect(self.hover_item)
+            hl = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
+            P.fill_round(p, hl.adjusted(0, 2, 0, -2), 10, QColor(255, 255, 255, 30))
+        p.restore()
+
+    def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
+        t = _tokens(ctx)
+        c = self.canvas_rect()
+        for i, (title, _entries) in enumerate(self.menus):
+            r = self.title_rects()[i]
+            local = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
+            lit = i == self.open_index or i == self.hover_title
+            P.text(p, title, local, 13, QColor(t.text if lit else t.text_muted), weight=P.QFont.Weight.DemiBold)
+        k = saturate(self.open_amount)
+        if k <= 0.02:
+            return
+        pr = self.panel_rect()
+        p.save()
+        p.setClipRect(QRectF(pr.x() - c.x(), pr.y() - c.y(), pr.width(), pr.height() * smooth(0.0, 1.0, k)))
+        p.setOpacity(smooth(0.35, 1.0, k))
+        for i, entry in enumerate(self.menus[self.open_index][1]):
+            r = self.entry_rect(i)
+            local = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
+            P.text(p, entry.label, local.adjusted(12, 0, -70, 0), 13, QColor(t.text), align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            if entry.shortcut:
+                P.text(p, entry.shortcut, local.adjusted(70, 0, -12, 0), 11, QColor(t.text_muted), align=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        p.restore()
+        super().paint_front(p, box, ctx)
 
 
 class GlassPopover(GlassPopup):

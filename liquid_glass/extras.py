@@ -84,7 +84,7 @@ class GlassActionButton(GlassButton):
         m = saturate(self.merge.x)
         icon = QRectF(box.right() - 34 + m * 10, box.y(), 22, box.height())
         p.save()
-        p.setOpacity(1 - m * 0.85)
+        p.setOpacity(1 - m)
         P.text(p, "→", icon, 17, c)
         p.restore()
         if self.state == "running":
@@ -94,7 +94,10 @@ class GlassActionButton(GlassButton):
             p.setPen(pen)
             p.drawArc(r, int(-self.spin * 16 * 180 / math.pi), 110 * 16)
         elif self.state == "done":
+            p.save()
+            p.setOpacity(m)
             P.text(p, "✓", QRectF(box.right() - 32, box.y(), 22, box.height()), 15, c)
+            p.restore()
         _ = t
 
 
@@ -312,8 +315,8 @@ class GlassToaster(GlassControl):
             self.shown_spring = S(target)
             self.visible = target > 0
             return False
-        moving = step_spring(self.shown_spring, target, 14.0, 0.8, dt)
-        if not self._timer.isActive() and not moving and self.shown_spring.x < 0.01:
+        moving = step_spring(self.shown_spring, target, 14.0 if target > 0 else 22.0, 0.8, dt)
+        if not self._timer.isActive() and self.shown_spring.x < 0.05 and not moving:
             self.visible = False
         if moving:
             # The toast's text slides with shown_spring in the front layer.
