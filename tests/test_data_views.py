@@ -143,14 +143,13 @@ class DataViewsTest(unittest.TestCase):
         menu.hide()
 
     def test_header_text_not_covered_by_frost(self) -> None:
-        from PyQt6.QtCore import QRect
-        from PyQt6.QtGui import QColor, QImage, QPainter, QStandardItemModel
+        from liquid_glass._qt import QColor, QImage, QPainter, QRect, QStandardItem, QStandardItemModel
 
         header = LiquidHeaderView(Qt.Orientation.Horizontal)
         self.addCleanup(header.deleteLater)
         model = QStandardItemModel(1, 2)
-        model.setHeaderData(0, Qt.Orientation.Horizontal, "VisibleName")
-        model.setHeaderData(1, Qt.Orientation.Horizontal, "Second")
+        model.setHorizontalHeaderItem(0, QStandardItem("VisibleName"))
+        model.setHorizontalHeaderItem(1, QStandardItem("Second"))
         header.setModel(model)
         header.resize(240, 28)
         img = QImage(240, 28, QImage.Format.Format_ARGB32)
@@ -168,8 +167,7 @@ class DataViewsTest(unittest.TestCase):
         self.assertGreater(bright, 20, "header text pixels should survive the frost fill")
 
     def test_overlay_bar_wakes_at_viewport_edge_without_graphics_effect(self) -> None:
-        from PyQt6.QtCore import QPointF
-        from PyQt6.QtGui import QMouseEvent
+        from liquid_glass._qt import QMouseEvent, QPointF
 
         lst = LiquidListWidget()
         self.addCleanup(lst.deleteLater)
@@ -184,7 +182,6 @@ class DataViewsTest(unittest.TestCase):
         viewport = lst.viewport()
         event = QMouseEvent(
             QMouseEvent.Type.MouseMove,
-            QPointF(viewport.width() - 2, 12),
             QPointF(viewport.width() - 2, 12),
             Qt.MouseButton.NoButton,
             Qt.MouseButton.NoButton,

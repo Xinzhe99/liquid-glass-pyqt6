@@ -151,7 +151,7 @@ class OpticsMicroTest(unittest.TestCase):
         self.assertEqual(poverlay[0], "62%")
         self.assertLessEqual(poverlay[1][3], 13.0)
         # The '%' glyph drawn into the atlas must fit its cell (22px at font 20).
-        from PyQt6.QtGui import QFontMetricsF
+        from liquid_glass._qt import QFontMetricsF
 
         self.assertLessEqual(QFontMetricsF(painter_font(20)).horizontalAdvance("%"), 22.0)
 
