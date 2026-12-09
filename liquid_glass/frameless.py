@@ -13,15 +13,21 @@ from __future__ import annotations
 import ctypes
 import sys
 import weakref
+from collections.abc import Callable
+from typing import Any
 
 from ._qt import (
     QColor,
+    QEvent,
+    QGuiApplication,
     QHBoxLayout,
     QLabel,
     QLinearGradient,
     QMouseEvent,
     QPainter,
+    QPen,
     QPoint,
+    QPointF,
     QPushButton,
     QRect,
     QRectF,
@@ -32,6 +38,7 @@ from .qt_widgets import LiquidMainWindow
 from .tokens import resolve_theme_name, unwatch_system_theme, watch_system_theme
 
 _DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+_DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19  # Win10 1809-1909 fallback
 _DWMWA_WINDOW_CORNER_PREFERENCE = 33
 _DWMWA_SYSTEMBACKDROP_TYPE = 38
 _DWMWCP_ROUND = 2
@@ -52,6 +59,51 @@ WM_NCHITTEST = 0x0084
 SM_CXSIZEFRAME = 32
 SM_CYSIZEFRAME = 33
 
+HTCAPTION = 2
+HTMAXBUTTON = 9
+HTLEFT = 10
+HTRIGHT = 11
+HTTOP = 12
+HTTOPLEFT = 13
+HTTOPRIGHT = 14
+HTBOTTOM = 15
+HTBOTTOMLEFT = 16
+HTBOTTOMRIGHT = 17
+
+_TITLE_BAR_STYLES = ("invisible", "frosted", "solid")
+_SYSTEM_BACKDROPS = ("mica", "acrylic", "tabbed")
+
+
+def _qpa_platform_name() -> str:
+    """Current QPA platform name (``"wayland"``/``"xcb"``/``"offscreen"``...)."""
+    try:
+        app = QGuiApplication.instance()
+        if app is None:
+            return ""
+        name = app.platformName()
+        return str(name) if name else ""
+    except Exception:  # noqa: BLE001 - platform probes must never crash the app
+        return ""
+
+
+def _is_wayland() -> bool:
+    return _qpa_platform_name() == "wayland"
+
+
+def _dwm_set_dark_mode(set_attribute: Callable[[Any, int, Any, int], int], hwnd: int, dark: bool) -> int:
+    """Set immersive dark mode: attribute 20 first, falling back to 19.
+
+    Attribute 20 needs Win10 20H1+/Win11; 19 covers Win10 1809-1909.  A
+    non-zero HRESULT from the first call triggers the legacy attempt.  The
+    setter is injected so the fallback logic is testable without native calls.
+    """
+    dark_val = ctypes.c_int(1 if dark else 0)
+    handle = ctypes.c_void_p(hwnd)
+    hr = set_attribute(handle, _DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(dark_val), 4)
+    if hr != 0:
+        hr = set_attribute(handle, _DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY, ctypes.byref(dark_val), 4)
+    return int(hr)
+
 
 def _enable_win_backdrop(hwnd: int, effect: str, dark: bool) -> bool:
     if sys.platform != "win32" or not hwnd:
@@ -61,8 +113,7 @@ def _enable_win_backdrop(hwnd: int, effect: str, dark: bool) -> bool:
         dwm.DwmSetWindowAttribute.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
         dwm.DwmSetWindowAttribute.restype = ctypes.c_int
         handle = ctypes.c_void_p(hwnd)
-        dark_val = ctypes.c_int(1 if dark else 0)
-        dwm.DwmSetWindowAttribute(handle, _DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(dark_val), 4)
+        _dwm_set_dark_mode(dwm.DwmSetWindowAttribute, hwnd, dark)
         corner = ctypes.c_int(_DWMWCP_ROUND)
         dwm.DwmSetWindowAttribute(handle, _DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(corner), 4)
         btype = ctypes.c_int(_BACKDROP_TYPES.get(effect, _DWMSBT_MAINWINDOW))
@@ -124,14 +175,11 @@ def enable_native_backdrop(window: QWidget, effect: str = "mica", dark: bool = T
         if sys.platform == "darwin":
             return _enable_mac_backdrop(window)
         if sys.platform.startswith("linux"):
-            from ._qt import QGuiApplication
-
-            qpa = ""
-            gui_app = QGuiApplication.instance()
-            if gui_app is not None:
-                qpa = gui_app.platformName()
+            qpa = _qpa_platform_name()
             frameless = bool(window.windowFlags() & Qt.WindowType.FramelessWindowHint)
-            if frameless and qpa != "offscreen":
+            # X11 ("xcb") without a compositor and offscreen must not get a
+            # forced translucent top-level surface (black borders / GL issues).
+            if frameless and qpa not in ("offscreen", "xcb"):
                 window.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
                 return True
             return False
@@ -140,15 +188,114 @@ def enable_native_backdrop(window: QWidget, effect: str = "mica", dark: bool = T
     return False
 
 
-class LiquidTitleBar(QWidget):
-    """38px immersive title bar: three slots plus (off-macOS) window buttons."""
+class _WindowCaptionButton(QPushButton):
+    """Crisp vector-drawn minimize / maximize / restore / close caption button."""
 
-    def __init__(self, parent: QWidget | None = None, *, height: int = 38, title: str = "") -> None:
+    def __init__(self, kind: str, tooltip: str, parent: QWidget | None = None) -> None:
+        super().__init__("", parent)
+        self.kind = kind  # "min" | "max" | "restore" | "close"
+        self._dark = True
+        self._hovered = False
+        self.setFixedSize(44, 30)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setToolTip(tooltip)
+        self.setFlat(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def set_dark(self, dark: bool) -> None:
+        self._dark = dark
+        self.update()
+
+    def set_kind(self, kind: str) -> None:
+        if self.kind != kind:
+            self.kind = kind
+            self.update()
+
+    def enterEvent(self, e) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(2.0, 2.0, -2.0, -2.0)
+        # Only hover/press draws the soft glass capsule background.
+        if self._hovered or self.isDown():
+            if self.kind == "close":
+                bg = QColor(232, 17, 35, 210 if self.isDown() else 185)
+            elif self._dark:
+                bg = QColor(255, 255, 255, 56 if self.isDown() else 34)
+            else:
+                bg = QColor(0, 0, 0, 34 if self.isDown() else 18)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(bg)
+            p.drawRoundedRect(rect, 7.0, 7.0)
+        # Vector 1.25px centred glyph: identical on every platform/DPI.
+        if self.kind == "close" and (self._hovered or self.isDown()):
+            fg = QColor(255, 255, 255, 245)
+        elif self._dark:
+            fg = QColor(245, 245, 247, 220 if self._hovered else 175)
+        else:
+            fg = QColor(29, 29, 31, 225 if self._hovered else 170)
+        pen = QPen(fg, 1.25)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        cx, cy = rect.center().x(), rect.center().y()
+        if self.kind == "min":
+            p.drawLine(QPointF(cx - 5.0, cy), QPointF(cx + 5.0, cy))
+        elif self.kind == "max":
+            p.drawRoundedRect(QRectF(cx - 4.5, cy - 4.5, 9.0, 9.0), 1.5, 1.5)
+        elif self.kind == "restore":
+            p.drawRoundedRect(QRectF(cx - 4.5, cy - 2.5, 7.5, 7.5), 1.2, 1.2)
+            p.drawLine(QPointF(cx - 2.0, cy - 4.5), QPointF(cx + 4.5, cy - 4.5))
+            p.drawLine(QPointF(cx + 4.5, cy - 4.5), QPointF(cx + 4.5, cy + 2.0))
+        elif self.kind == "close":
+            p.drawLine(QPointF(cx - 4.5, cy - 4.5), QPointF(cx + 4.5, cy + 4.5))
+            p.drawLine(QPointF(cx + 4.5, cy - 4.5), QPointF(cx - 4.5, cy + 4.5))
+        p.end()
+
+
+class LiquidTitleBar(QWidget):
+    """38px immersive title bar: three slots plus (off-macOS) window buttons.
+
+    ``style="invisible"`` (default) paints nothing at all: no fill, no
+    gradient, no bottom line, so the content underneath runs seamlessly to
+    ``y = 0``.  ``"frosted"`` keeps a very light frost fill with a soft
+    bottom hairline; ``"solid"`` is the original stronger frost paint.
+    ``show_title=False`` hides the centred title label entirely.
+    """
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        height: int = 38,
+        title: str = "",
+        style: str = "invisible",
+        show_title: bool = True,
+        title_bar_style: str | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setFixedHeight(height)
         self.setAutoFillBackground(False)
         self._dark = True
         self._drag_offset: QPoint | None = None
+        # ``title_bar_style`` is accepted as an alias for ``style`` (the
+        # window-level parameter name); an explicit value wins.
+        if title_bar_style is not None:
+            style = title_bar_style
+        self._style = style if style in _TITLE_BAR_STYLES else "invisible"
+        self.title_bar_style = self._style
+        self._show_title = show_title
+        self.show_title = show_title
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
@@ -170,6 +317,8 @@ class LiquidTitleBar(QWidget):
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._center_layout.addWidget(self.title_label)
+        if not show_title:
+            self.title_label.hide()
         layout.addWidget(self._center, 1)
 
         self._right = QWidget(self)
@@ -178,22 +327,43 @@ class LiquidTitleBar(QWidget):
         self._right_layout.setSpacing(2)
         layout.addWidget(self._right)
 
-        self.min_btn: QPushButton | None = None
-        self.max_btn: QPushButton | None = None
-        self.close_btn: QPushButton | None = None
+        self.min_btn: _WindowCaptionButton | None = None
+        self.max_btn: _WindowCaptionButton | None = None
+        self.close_btn: _WindowCaptionButton | None = None
         if sys.platform != "darwin":
-            self.min_btn = self._window_button("–", "Minimise window", self._on_minimise)
-            self.max_btn = self._window_button("□", "Maximise / restore", self._on_toggle_max)
-            self.close_btn = self._window_button("×", "Close window", self._on_close)
+            self.min_btn = self._caption_button("min", "Minimise window", self._on_minimise)
+            self.max_btn = self._caption_button("max", "Maximise / restore", self._on_toggle_max)
+            self.close_btn = self._caption_button("close", "Close window", self._on_close)
         self.apply_theme(True)
 
     def paintEvent(self, e) -> None:
-        # Translucent frosted-glass fill: the page/desktop behind the bar
-        # shows through (Mica on Windows, the scene itself in overlay mode).
+        # "invisible": paint NOTHING (no fill, no gradient, no bottom line)
+        # so the content underneath runs seamlessly to y = 0.
+        if self._style == "invisible":
+            return
         super().paintEvent(e)
         rect = QRectF(self.rect())
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if self._style == "frosted":
+            # Very light frost fill plus a soft bottom hairline.
+            if self._dark:
+                painter.fillRect(rect, QColor(18, 20, 26, 42))
+                grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+                grad.setColorAt(0.0, QColor(255, 255, 255, 22))
+                grad.setColorAt(1.0, QColor(255, 255, 255, 6))
+                painter.fillRect(rect, grad)
+                painter.fillRect(QRectF(0, rect.bottom() - 1, rect.width(), 1), QColor(255, 255, 255, 36))
+            else:
+                painter.fillRect(rect, QColor(255, 255, 255, 70))
+                grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+                grad.setColorAt(0.0, QColor(255, 255, 255, 50))
+                grad.setColorAt(1.0, QColor(255, 255, 255, 18))
+                painter.fillRect(rect, grad)
+                painter.fillRect(QRectF(0, rect.bottom() - 1, rect.width(), 1), QColor(0, 0, 0, 18))
+            painter.end()
+            return
+        # "solid": the original stronger translucent frosted-glass fill.
         if self._dark:
             painter.fillRect(rect, QColor(14, 16, 22, 110))
             grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
@@ -211,39 +381,43 @@ class LiquidTitleBar(QWidget):
         painter.end()
 
     def apply_theme(self, dark: bool) -> None:
-        """Paint the title/buttons for a dark or light window theme."""
+        """Paint the title/buttons for a dark or light window theme.
+
+        The caption buttons are vector-drawn, so theming only updates their
+        ``_dark`` flag via ``set_dark`` (no QSS).  Invisible bars use a very
+        low-disturbance title alpha of 165; frosted/solid bars are near-opaque.
+        """
         self._dark = dark
-        fg = "#f5f5f7" if dark else "#1d1d1f"
-        hover_bg = "rgba(255,255,255,46)" if dark else "rgba(0,0,0,22)"
-        self.title_label.setStyleSheet(f"QLabel {{ color: {fg}; background: transparent; }}")
-        base_qss = (
-            f"QPushButton {{ color: {fg}; border: none; border-radius: 8px; background: transparent; }}"
-            f"QPushButton:hover {{ background: {hover_bg}; }}"
-        )
-        close_qss = (
-            f"QPushButton {{ color: {fg}; border: none; border-radius: 8px; background: transparent; }}"
-            "QPushButton:hover { background: rgba(232,17,35,185); color: #ffffff; }"
-        )
-        for btn in (self.min_btn, self.max_btn):
+        for btn in (self.min_btn, self.max_btn, self.close_btn):
             if btn is not None:
-                btn.setStyleSheet(base_qss)
-        if self.close_btn is not None:
-            self.close_btn.setStyleSheet(close_qss)
+                btn.set_dark(dark)
+                btn.setStyleSheet("")
+        alpha = 165 if self._style == "invisible" else 235
+        fg = QColor(245, 245, 247, alpha) if dark else QColor(29, 29, 31, alpha)
+        self.title_label.setStyleSheet(
+            f"QLabel {{ color: rgba({fg.red()},{fg.green()},{fg.blue()},{fg.alpha()}); background: transparent; }}"
+        )
+        if not self._show_title:
+            self.title_label.hide()
+
+    def set_style(self, style: str) -> None:
+        """Switch the paint mode (``"invisible"``/``"frosted"``/``"solid"``)."""
+        self._style = style if style in _TITLE_BAR_STYLES else "invisible"
+        self.title_bar_style = self._style
+        self.apply_theme(self._dark)
+        self.update()
 
     # -- slots -------------------------------------------------------------
-    def _window_button(self, text: str, tooltip: str, slot) -> QPushButton:
-        btn = QPushButton(text, self)
-        btn.setFixedSize(44, 30)
-        btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        btn.setToolTip(tooltip)
-        btn.setFlat(True)
-        btn.setStyleSheet(
-            "QPushButton { border: none; border-radius: 8px; background: transparent; }"
-            "QPushButton:hover { background: rgba(255,255,255,46); }"
-        )
+    def _caption_button(self, kind: str, tooltip: str, slot) -> _WindowCaptionButton:
+        btn = _WindowCaptionButton(kind, tooltip, self)
         btn.clicked.connect(slot)
         self._right_layout.addWidget(btn)
         return btn
+
+    def _window_button(self, text: str, tooltip: str, slot) -> _WindowCaptionButton:
+        # Backwards-compatible shim: legacy Unicode labels map to vector kinds.
+        kind = {"–": "min", "-": "min", "□": "max", "×": "close"}.get(text, text)
+        return self._caption_button(kind, tooltip, slot)
 
     def set_title(self, text: str) -> None:
         self.title_label.setText(text)
@@ -301,7 +475,8 @@ class LiquidTitleBar(QWidget):
                     started = bool(handle.startSystemMove())
                 except (RuntimeError, AttributeError, TypeError):
                     started = False
-            if not started and win is not None:  # fallback: plain offset drag
+            # Manual win.move() fallback only off Wayland (protocol forbids it).
+            if not started and win is not None and not _is_wayland():
                 self._drag_offset = e.globalPosition().toPoint() - win.pos()
             e.accept()
             return
@@ -311,6 +486,9 @@ class LiquidTitleBar(QWidget):
         if e is None:
             return
         if self._drag_offset is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            if _is_wayland():
+                e.accept()
+                return
             win = self._target_window()
             if win is not None:
                 win.move(e.globalPosition().toPoint() - self._drag_offset)
@@ -350,10 +528,15 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         backdrop: str = "mica",
         theme: str = "auto",
         use_native_frame_on_macos: bool = True,
-        overlay_title_bar: bool = False,
+        overlay_title_bar: bool = True,
+        title_bar_style: str = "invisible",
+        show_title: bool = True,
         parent: QWidget | None = None,
         **kwargs,
     ) -> None:
+        # Tolerate ``style=`` as an alias for ``title_bar_style=``.
+        if "style" in kwargs and isinstance(kwargs["style"], str):
+            title_bar_style = kwargs.pop("style")
         super().__init__(*args, parent=parent, **kwargs)
         self._backdrop_effect = backdrop
         self._requested_theme = theme
@@ -367,9 +550,15 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
 
         self._overlay_title_bar = overlay_title_bar
-        if sys.platform == "win32":
-            # Let the DWM system backdrop (Mica/Acrylic) show through the
-            # title-bar strip instead of an opaque palette fill.
+        self._title_bar_style = title_bar_style if title_bar_style in _TITLE_BAR_STYLES else "invisible"
+        self.title_bar_style = self._title_bar_style
+        self._show_title = show_title
+        self.show_title = show_title
+        if sys.platform == "win32" and backdrop in _SYSTEM_BACKDROPS and not overlay_title_bar:
+            # Only a non-overlay system-backdrop window needs a translucent
+            # top-level surface.  In overlay mode the (transparent) title bar
+            # floats over an opaque GL canvas, and WA_TranslucentBackground on
+            # the top level breaks DWM/OpenGL compositing on some drivers.
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._central = QWidget(self)
         self._central.setAutoFillBackground(False)
@@ -378,7 +567,12 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         central_layout = QVBoxLayout(self._central)
         central_layout.setContentsMargins(0, 0, 0, 0)
         central_layout.setSpacing(0)
-        self.title_bar = LiquidTitleBar(self._central, title=title)
+        self.title_bar = LiquidTitleBar(
+            self._central,
+            title=title,
+            style=self._title_bar_style,
+            show_title=show_title,
+        )
         if not overlay_title_bar:
             central_layout.addWidget(self.title_bar)
         self._content_host = QWidget(self._central)
@@ -406,6 +600,8 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
     def setCentralWidget(self, widget: QWidget) -> None:
         if widget is self._central:
             super().setCentralWidget(widget)
+            if getattr(self, "_overlay_title_bar", False):
+                self._place_overlay_title_bar()
             return
         while self._content_layout.count():
             item = self._content_layout.takeAt(0)
@@ -418,6 +614,8 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         if widget is not None:
             self._content_layout.addWidget(widget)
         super().setCentralWidget(self._central)
+        if getattr(self, "_overlay_title_bar", False):
+            self._place_overlay_title_bar()
 
     def set_content_widget(self, widget: QWidget) -> None:
         self.setCentralWidget(widget)
@@ -463,6 +661,7 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
     def showEvent(self, e) -> None:
         super().showEvent(e)
         self._sync_backdrop()
+        self._sync_max_button_kind()
         if self._overlay_title_bar:
             self._place_overlay_title_bar()
 
@@ -471,9 +670,38 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         if self._overlay_title_bar:
             self._place_overlay_title_bar()
 
+    def changeEvent(self, e) -> None:
+        super().changeEvent(e)
+        if e is not None and e.type() == QEvent.Type.WindowStateChange:
+            self._sync_max_button_kind()
+
+    def _sync_max_button_kind(self) -> None:
+        """Maximised windows show the restore (double-box) glyph, else max."""
+        title_bar = getattr(self, "title_bar", None)
+        btn = getattr(title_bar, "max_btn", None) if title_bar is not None else None
+        if btn is None:
+            return
+        setter = getattr(btn, "set_kind", None)
+        if not callable(setter):
+            return
+        maximized = False
+        try:
+            maximized = bool(self.isMaximized())
+        except (RuntimeError, AttributeError, TypeError):
+            maximized = False
+        if not maximized:
+            try:
+                maximized = bool(self.windowState() & Qt.WindowState.WindowMaximized)
+            except (RuntimeError, AttributeError, TypeError):
+                maximized = False
+        setter("restore" if maximized else "max")
+
     def _place_overlay_title_bar(self) -> None:
-        self.title_bar.setGeometry(0, 0, self.width(), self.title_bar.height())
-        self.title_bar.raise_()
+        title_bar = getattr(self, "title_bar", None)
+        if title_bar is None:
+            return
+        title_bar.setGeometry(0, 0, self.width(), title_bar.height())
+        title_bar.raise_()
 
     # -- edge resizing ---------------------------------------------------------
     def _resize_edges(self, pos: QPoint) -> Qt.Edge | None:
@@ -528,7 +756,8 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
                     except (RuntimeError, AttributeError, TypeError):
                         started = False
                 self._system_resize = started
-                if not started:
+                # Manual geometry fallback only off Wayland.
+                if not started and not _is_wayland():
                     self._resize_start_pos = e.globalPosition().toPoint()
                     self._resize_start_geom = self.geometry()
                     self._resize_edges_start = edges
@@ -539,7 +768,7 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
     def mouseMoveEvent(self, e: QMouseEvent | None) -> None:
         if e is None:
             return
-        if self._resize_start_pos is not None and self._resize_start_geom is not None:
+        if self._resize_start_pos is not None and self._resize_start_geom is not None and not _is_wayland():
             delta = e.globalPosition().toPoint() - self._resize_start_pos
             edges = self._resize_edges_start
             geom = QRect(self._resize_start_geom)
@@ -597,10 +826,39 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
             pass
         return False, 0
 
+    def _device_pixel_ratio(self) -> float:
+        """Screen DPR if available (mixed-DPI safe), else the widget's own."""
+        screen = None
+        try:
+            screen = self.screen()
+        except Exception:  # noqa: BLE001 - probe must never crash hit-testing
+            screen = None
+        if screen is not None:
+            getter = getattr(screen, "devicePixelRatio", None)
+            if callable(getter):
+                try:
+                    value = float(getter())
+                except (RuntimeError, AttributeError, TypeError, ValueError):
+                    value = 0.0
+                if value > 0:
+                    return value
+        try:
+            fallback = float(self.devicePixelRatioF())
+        except (RuntimeError, AttributeError, TypeError, ValueError):
+            return 1.0
+        return fallback if fallback > 0 else 1.0
+
+    def _local_rect_of(self, widget: QWidget) -> QRect | None:
+        """``widget``'s rect expressed in this window's local coordinates."""
+        try:
+            return QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())
+        except (RuntimeError, AttributeError, TypeError, ValueError):
+            return None
+
     def _win_nc_calc_size(self, params: int) -> tuple[bool, int]:
         """Maximised frameless windows: inset by the frame metrics (no 8px clip)."""
         user32 = ctypes.__dict__["windll"].user32
-        dpr = max(float(self.devicePixelRatioF()), 1.0)
+        dpr = self._device_pixel_ratio()
         dpi = round(96 * dpr)
         try:
             metrics_for_dpi = user32.GetSystemMetricsForDpi
@@ -621,33 +879,66 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         return True, 0
 
     def _win_hit_code(self, lparam: int) -> int:
-        """WM_NCHITTEST lParam (packed screen x/y) -> HT* resize code, or 0."""
+        """WM_NCHITTEST lParam (packed screen x/y) -> HT* code, or 0.
+
+        Priority: the maximise caption button returns ``HTMAXBUTTON`` (9) so
+        Windows 11 Snap Layouts pop up on hover; the 6px resize border keeps
+        its codes (including the top strip/corners inside the title bar);
+        a blank title-bar interior returns ``HTCAPTION`` (2) for native
+        dragging.  Caption buttons and custom title-bar widgets are excluded
+        from the caption area so Qt still receives their clicks.
+        """
         x = ctypes.c_short(lparam & 0xFFFF).value
         y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
-        dpr = max(float(self.devicePixelRatioF()), 1.0)
+        dpr = self._device_pixel_ratio()
         # WM_NCHITTEST coordinates are physical px; mapFromGlobal wants logical.
         local = self.mapFromGlobal(QPoint(round(x / dpr), round(y / dpr)))
+        title_bar = getattr(self, "title_bar", None)
+        if title_bar is not None:
+            max_btn = getattr(title_bar, "max_btn", None)
+            max_rect = self._local_rect_of(max_btn) if max_btn is not None else None
+            if max_rect is not None and max_rect.contains(local):
+                return HTMAXBUTTON
         edges = self._resize_edges(local)
-        if edges is None:
+        if edges is not None:
+            left = bool(edges & Qt.Edge.LeftEdge)
+            right = bool(edges & Qt.Edge.RightEdge)
+            top = bool(edges & Qt.Edge.TopEdge)
+            bottom = bool(edges & Qt.Edge.BottomEdge)
+            if left and top:
+                return HTTOPLEFT
+            if right and top:
+                return HTTOPRIGHT
+            if left and bottom:
+                return HTBOTTOMLEFT
+            if right and bottom:
+                return HTBOTTOMRIGHT
+            if left:
+                return HTLEFT
+            if right:
+                return HTRIGHT
+            if top:
+                return HTTOP
+            if bottom:
+                return HTBOTTOM
             return 0
-        left = bool(edges & Qt.Edge.LeftEdge)
-        right = bool(edges & Qt.Edge.RightEdge)
-        top = bool(edges & Qt.Edge.TopEdge)
-        bottom = bool(edges & Qt.Edge.BottomEdge)
-        if left and top:
-            return 13  # HTTOPLEFT
-        if right and top:
-            return 14  # HTTOPRIGHT
-        if left and bottom:
-            return 16  # HTBOTTOMLEFT
-        if right and bottom:
-            return 17  # HTBOTTOMRIGHT
-        if left:
-            return 10  # HTLEFT
-        if right:
-            return 11  # HTRIGHT
-        if top:
-            return 12  # HTTOP
-        if bottom:
-            return 15  # HTBOTTOM
+        if title_bar is not None:
+            bar_rect = self._local_rect_of(title_bar)
+            if bar_rect is not None and bar_rect.contains(local):
+                for btn in (
+                    getattr(title_bar, "min_btn", None),
+                    getattr(title_bar, "max_btn", None),
+                    getattr(title_bar, "close_btn", None),
+                ):
+                    if btn is None:
+                        continue
+                    btn_rect = self._local_rect_of(btn)
+                    if btn_rect is not None and btn_rect.contains(local):
+                        return 0
+                bar_pos = QPoint(local.x() - bar_rect.x(), local.y() - bar_rect.y())
+                blank_at = getattr(title_bar, "_blank_at", None)
+                if callable(blank_at) and blank_at(bar_pos):
+                    return HTCAPTION
+                if not callable(blank_at):
+                    return HTCAPTION
         return 0

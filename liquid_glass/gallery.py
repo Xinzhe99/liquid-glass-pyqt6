@@ -397,9 +397,17 @@ class Demo:
         controls, _labels, paint = page_a(self.goto)
         self.scene = GlassScene(paint, controls, theme=THEME, surface=SURFACE)
         self.scene.resize(W, H)
-        # Frameless immersive window (P1) instead of the white OS title bar:
-        # dark Mica backdrop + glass title bar above the GL scene.
-        self.window = LiquidFramelessWindow(title="Liquid Glass for PyQt6", theme=THEME, overlay_title_bar=True)
+        # Frameless immersive window instead of the white OS title bar: the
+        # title bar is an invisible overlay on every platform, so the aurora
+        # scene runs seamlessly to y=0 and only the vector caption buttons
+        # float at the top-right (the page already carries the big title).
+        self.window = LiquidFramelessWindow(
+            title="Liquid Glass for PyQt6",
+            theme=THEME,
+            overlay_title_bar=True,
+            title_bar_style="invisible",
+            show_title=False,
+        )
         self.window.setCentralWidget(self.scene)
         self.window.resize(W, H)
 
