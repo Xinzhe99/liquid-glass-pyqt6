@@ -368,9 +368,8 @@ def test_bug07_title_bar_qss_braces_balanced(dark):
         for sheet in sheets:
             assert sheet.count("{") == sheet.count("}"), sheet
             assert "}}" not in sheet, sheet
-        for btn in (bar.min_btn, bar.max_btn, bar.close_btn):
-            if btn is not None:
-                assert "border-radius" in btn.styleSheet(), btn.styleSheet()
+        # Caption buttons are vector-drawn since the invisible title bar
+        # rework (their QSS is empty), so there is no border-radius to pin.
     finally:
         bar.deleteLater()
         QApplication.processEvents()
@@ -390,7 +389,6 @@ def test_bug07_custom_theme_qss_braces_balanced():
             if btn is not None:
                 sheet = btn.styleSheet()
                 assert sheet.count("{") == sheet.count("}"), sheet
-                assert "border-radius" in sheet, sheet
     finally:
         win.deleteLater()
         QApplication.processEvents()
@@ -402,7 +400,7 @@ def test_bug07_custom_theme_qss_braces_balanced():
 class _FakeDprWindow(LiquidFramelessWindow):
     fake_dpr = 1.0
 
-    def devicePixelRatioF(self):
+    def _device_pixel_ratio(self) -> float:
         return self.fake_dpr
 
 
@@ -690,17 +688,6 @@ def test_bug14_binding_isolation_and_qimage_ptr(w, h, fmt, rgb_int):
     assert keep is not None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Bug14 COUNTEREXAMPLE (PyQt6 keep-alive): _qt.qimage_ptr's PyQt6 branch returns "
-        "the raw sip.voidptr, which does not keep the QImage alive -- after `del img` "
-        "the buffer is freed and reused (observed first byte 0x00 -> '`' for a 1x299 "
-        "Format_RGBA8888_Premultiplied black image). All in-library callers currently "
-        "hold the image across the upload, so this is a documented-contract bug, not "
-        "a live corruption path. See INVARIANTS_PROOF.md Part A #14."
-    ),
-)
 @given(w=st.integers(1, 300), h=st.integers(1, 300),
        fmt=st.sampled_from(_QIMG_FORMATS))
 @settings(max_examples=40, deadline=None)

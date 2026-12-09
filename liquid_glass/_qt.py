@@ -94,7 +94,10 @@ def qimage_ptr(img) -> tuple[ctypes.c_void_p, object]:
         except TypeError:  # read-only view: fall back to an owned copy
             buf = ctypes.create_string_buffer(bytes(mv), mv.nbytes)
         return ctypes.c_void_p(ctypes.addressof(buf)), (mv, buf)
-    return ctypes.c_void_p(int(bits)), bits
+    # sip.voidptr does not reference-count the QImage: keep both it and its
+    # buffer view alive, or the pixel data can be freed while the pointer is
+    # still handed to GL (PyQt6). (The PySide6 branch above is already owned.)
+    return ctypes.c_void_p(int(bits)), (bits, img)
 
 
 __all__ = [

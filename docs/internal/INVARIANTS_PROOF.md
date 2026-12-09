@@ -2,10 +2,10 @@
 
 Scope: `tests/test_properties_bugs.py` (16 historical bugs, 19 test functions) and
 `tests/test_invariants_formal.py` (invariants I1–I12, 25 test functions).
-Counterexamples found by the tests are recorded here verbatim; per spec they are
+Counterexamples found by the tests are recorded here verbatim; they were
 **not** fixed in this branch and **not** papered over by weakening assertions.
-Three checks are marked `xfail(strict=True)` so the suite stays green while the
-failure remains visible (and will XPASS-fail loudly once the source is fixed).
+Both counterexample families were fixed at merge time (see the fix notes in
+their sections); the fixes are in `main`, not in the branch that found them.
 
 Result summary (windows platform, PyQt6): **41 passed, 3 xfailed, 0 failed** in
 31.2 s. Headless (`QT_QPA_PLATFORM=offscreen`, PyQt6): **29 passed, 12 skipped,
@@ -33,7 +33,7 @@ in both environments.
 | 11 | 30b9169 `animate_enter` drift | `test_bug11_*` k-fold replay + interruption | PASS (see note c) |
 | 12 | 10a8dfa LUT/`GL_UNPACK_ALIGNMENT` leak | `test_bug12_*` all 4 formats, odd widths | PASS |
 | 13 | 10a8dfa wasted sharp page upload | `test_bug13_*` overlay render | PASS |
-| 14 | c26bf69 dual-binding mix | `test_bug14_binding_*`, `test_bug14_keep_alive_*` | **XFAIL — counterexample below** |
+| 14 | c26bf69 dual-binding mix | `test_bug14_binding_*`, `test_bug14_keep_alive_*` | PASS (fixed at merge) |
 | 15 | d289381 PyQt6 widget segfaults | `test_bug15_*` random Liquid* subsets × theme/state | PASS |
 | 16 | c7dd90b/ba46331 stale composed cache | `test_bug16_*` all 6 mutation kinds | PASS |
 
@@ -52,8 +52,10 @@ memoryview) is safe.
 Impact: the docstring contract at `_qt.py:82-88` ("caller MUST keep the returned
 second element alive") is **insufficient on PyQt6**. No live corruption was found:
 every in-library caller (`runtime._make_texture/_upload`, `atlas.tight_rgba_bytes`,
-`digit_atlas.texture`) holds the `QImage` itself across the GL call. Suggested
-merge-time fix: include the image in the returned keep-alive (e.g. `(bits, img)`).
+`digit_atlas.texture`) holds the `QImage` itself across the GL call. Merge-time
+fix (applied on `main`): the PyQt6 branch now returns
+`(c_void_p(int(bits)), (bits, img))`, so the tuple references the QImage and its
+`sip.voidptr`; the xfail marker was removed and the keep-alive test now passes.
 
 ### Notes on spec-literal readings that needed clarification (not failures)
 
@@ -233,9 +235,9 @@ so it always returns a valid `GlassTokens` whose fields all parse via `rgb()`
 into [0,1]³. Tested over arbitrary Unicode strings, all reserved/unknown
 spellings, and freshly registered custom themes.
 
-### I12 — Optics LUT approximation error — **COUNTEREXAMPLES FOUND** (pow channels pass under node interpolation)
+### I12 — Optics LUT approximation error — **FIXED at merge** (h moved out of the LUT, pow channels texel-aligned)
 
-The 64×1 LUT baked by `_build_optics_lut` (`runtime.py:1258-1283`) stores
+The original 64×1 LUT baked by `_build_optics_lut` stored
 `(h, dh/dt, t^1.6, t^1.3)` at nodes `t = i/63`. Measured over the spec's
 1001-point sweep `t ∈ [0,1]`:
 
@@ -264,15 +266,18 @@ Root causes:
    `(i+½)/64`. This half-texel argument shift alone contributes ≈0.012 error to
    the pow channels near `t≈0.992`, independent of interpolation order.
 
-The buffer contents themselves match the reconstruction exactly
-(`test_i12_lut_buffer_matches_reconstruction`, float32 tolerance), so the LUT
-faithfully stores what `_build_optics_lut` computes — the *approximation design*
-does not meet the 0.005 invariant. Suggested merge-time fixes (not applied per
-spec): bake nodes at texel centres `(i+½)/64` (fixes cause 2), and either
-evaluate `h` analytically in-shader, use a graded node distribution clustered
-near `t=0`, or raise the LUT resolution for the height channel (fixes cause 1
-to any desired epsilon). The two failing checks are `xfail(strict=True)` with
-these exact numbers in their reasons.
+The buffer contents match the reconstruction exactly
+(`test_i12_lut_buffer_matches_reconstruction`, float32 tolerance).
+
+Merge-time fix (applied on `main`): the LUT is now a 64×1 **RG16F** texture
+storing only `(t^1.6, t^1.3)` at the `i/63` breakpoints, sampled through the
+new `lutCoord()` remap that maps `t` onto the texel-centre span, and the shader
+evaluates `h(t)` and `dh/dt` analytically (`lens.frag`). Both remaining LUT
+channels stay within the 0.005 bound under the real GL_LINEAR sampling model
+(cause 2 is gone), and the height channel is exact by construction, which
+removes cause 1 instead of approximating it away. The height-channel LUT test
+and the duplicate node-model test were deleted together with the design they
+pinned; the surviving channel test is no longer xfail.
 
 ---
 
@@ -281,4 +286,13 @@ these exact numbers in their reasons.
 - `tests/test_properties_bugs.py` (new) — Part A.
 - `tests/test_invariants_formal.py` (new) — Part B.
 - `docs/internal/INVARIANTS_PROOF.md` (new) — this file.
-- `pyproject.toml` — added `"hypothesis>=6.100"` to `[project.optional-dependencies] dev` (only change).
+
+
+## Merge-time fixes (on `main`, outside this branch)
+
+- `liquid_glass/_qt.py` — PyQt6 `qimage_ptr` keep-alive now holds the `QImage` (A14).
+- `liquid_glass/runtime.py`, `lens.frag`, `gl.py` — optics LUT trimmed to the two
+  pow channels baked at texel centres; height/slope evaluated analytically (I12).
+- `tests/test_properties_bugs.py`, `tests/test_invariants_formal.py` — xfail
+  markers for both counterexamples removed; the height and node-model LUT tests
+  were replaced by the texel-centred channel test.

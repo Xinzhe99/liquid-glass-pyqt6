@@ -341,8 +341,11 @@ class GlassRuntime:
         self._inst_tried = False
         self._inst_vao = 0
         self._batch_ubo = 0
-        self._batch_buf = bytearray(32 * 432)
-        self._batch_view = (ctypes.c_float * (32 * 108)).from_buffer(self._batch_buf)
+        # Driver-reported std140 block size (verified against the Python pack
+        # by the formal UBO test); allocation uses it, packing uses _LENS_PACK.
+        self._inst_ubo_size = _LENS_PACK.size
+        self._batch_buf = bytearray(BATCH_SIZE * _LENS_PACK.size)
+        self._batch_view = (ctypes.c_float * (BATCH_SIZE * _LENS_PACK.size // 4)).from_buffer(self._batch_buf)
         self.lens_cache: dict[object, _LensCache] = {}
         self._frame = 0
         self._delete_textures = gl.glDeleteTextures
@@ -1215,18 +1218,21 @@ class GlassRuntime:
         cache.front_slot = None
 
     def _build_optics_lut(self) -> int:
-        """64x1 RGBA16F optics LUT: (h, dh/dt, t^1.6, t^1.3) replacing per-pixel pow/sqrt."""
+        """64x1 RG16F optics LUT: (t^1.6, t^1.3) at breakpoints i/63, replacing per-pixel pow.
+
+        Height/slope are NOT tabulated: h(t) has an infinite derivative at t=0
+        (worst-case 64-node linear error ~0.25), so the shader evaluates it
+        analytically and the LUT carries only the smooth pow channels.
+        """
         gl = self.gl
-        p_exp = 1.0 / 1.4
         vals: list[float] = []
         for i in range(64):
+            # Breakpoints at i/63: the shader samples through lutCoord(), which
+            # maps t onto the texel-centre span, so GL_LINEAR interpolates
+            # exactly between these breakpoints (no half-texel shift).
             tt = i / 63.0
-            tp = tt ** p_exp if tt > 0 else 0.0
-            inner = 1.0 - tp
-            h = math.sqrt(max(1.0 - inner * inner, 0.0))
-            dh_dt = (p_exp * inner * (tp / tt) / h) if (0.0 < tt < 1.0 and h > 1e-4) else 0.0
-            vals.extend((h, dh_dt, tt ** 1.6 if tt > 0 else 0.0, tt ** 1.3 if tt > 0 else 0.0))
-        data = struct.pack("<256f", *vals)
+            vals.extend((tt ** 1.6, tt ** 1.3))
+        data = struct.pack("<128f", *vals)
         self._lut_buf = ctypes.create_string_buffer(data, len(data))
         tex = ctypes.c_uint(0)
         gl.glGenTextures(1, ctypes.byref(tex))
@@ -1235,10 +1241,10 @@ class GlassRuntime:
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
         gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR)
-        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA16F, 64, 1, 0, G.GL_RGBA, G.GL_FLOAT,
+        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RG16F, 64, 1, 0, G.GL_RG, G.GL_FLOAT,
                         ctypes.c_void_p(ctypes.addressof(self._lut_buf)))
-        self._tex_size[tex.value] = (64, 1, 8, 0)
-        self._tex_fmt[tex.value] = G.GL_RGBA16F
+        self._tex_size[tex.value] = (64, 1, 4, 0)
+        self._tex_fmt[tex.value] = G.GL_RG16F
         return tex.value
 
     def _atlas_texture(self, kind: str) -> int:
@@ -1347,6 +1353,9 @@ class GlassRuntime:
         block = gl.glGetUniformBlockIndex(prog, b"LensBatch")
         if block != 0xFFFFFFFF:
             gl.glUniformBlockBinding(prog, block, 0)
+            size = ctypes.c_int(0)
+            gl.glGetActiveUniformBlockiv(prog, block, G.GL_UNIFORM_BLOCK_DATA_SIZE, ctypes.byref(size))
+            self._inst_ubo_size = size.value
         gl.glUseProgram(prog)
         for name, unit in (("uPage", 0), ("uMonoAtlas", 1), ("uColorAtlas", 2), ("uDigitAtlas", 3), ("uOpticsLut", 4), ("uBack", 5), ("uFront", 6)):
             loc = gl.glGetUniformLocation(prog, name.encode())
@@ -1357,7 +1366,7 @@ class GlassRuntime:
         gl.glGenBuffers(1, ctypes.byref(ubo))
         self._batch_ubo = ubo.value
         gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self._batch_ubo)
-        gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * 432, None, G.GL_DYNAMIC_DRAW)
+        gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * self._inst_ubo_size, None, G.GL_DYNAMIC_DRAW)
         gl.glBindBufferBase(G.GL_UNIFORM_BUFFER, 0, self._batch_ubo)
         gl.glBindBuffer(G.GL_UNIFORM_BUFFER, 0)
         vao = ctypes.c_uint(0)
@@ -1458,7 +1467,7 @@ class GlassRuntime:
         front_tex = single_cache.front_tex if single_cache is not None and single_cache.front_mode == 3 else 0
         # Orphaning: fresh storage each batch avoids driver sync stalls.
         gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self._batch_ubo)
-        gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * 432, None, G.GL_STREAM_DRAW)
+        gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * self._inst_ubo_size, None, G.GL_STREAM_DRAW)
         dev_w, dev_h = round(page.width * page.dpr), round(page.height * page.dpr)
         gl.glViewport(0, 0, dev_w, dev_h)
         gl.glActiveTexture(G.GL_TEXTURE0)

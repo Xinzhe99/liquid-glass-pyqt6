@@ -265,7 +265,7 @@ def test_i4_ubo_layout_identities_pure():
 
 def test_i4_ubo_size_matches_driver():
     with _gl(64, 64) as off:
-        assert off.runtime._ubo_size == _LENS_PACK.size
+        assert off.runtime._inst_ubo_size == _LENS_PACK.size
         assert len(off.runtime._batch_buf) == BATCH_SIZE * _LENS_PACK.size
 
 
@@ -281,9 +281,9 @@ def test_i4_ubo_size_matches_driver():
     ),
 )
 def test_i5_lru_byte_accounting_property(max_bytes, ops):
-    from liquid_glass.qt_widgets import _ComposedWidgetCache
+    from liquid_glass.qt_widgets import _PixmapLRU
 
-    cache = _ComposedWidgetCache(max_bytes=max_bytes)
+    cache = _PixmapLRU(max_bytes=max_bytes)
     for key_id, w, h in ops:
         cache.put((key_id,), QPixmap(w, h))
         assert 0 <= cache._bytes <= cache.max_bytes
@@ -292,10 +292,10 @@ def test_i5_lru_byte_accounting_property(max_bytes, ops):
 
 def test_i5_lru_500_insert_deterministic():
     """Spec's 500-insert sweep (seeded) incl. single images larger than max_bytes."""
-    from liquid_glass.qt_widgets import _ComposedWidgetCache
+    from liquid_glass.qt_widgets import _PixmapLRU
 
     rng = random.Random(20260214)
-    cache = _ComposedWidgetCache(max_bytes=64 * 1024)
+    cache = _PixmapLRU(max_bytes=64 * 1024)
     for step in range(500):
         w, h = rng.randint(1, 200), rng.randint(1, 200)
         if step % 41 == 0:
@@ -569,43 +569,33 @@ def extend_theme_for_test():
 
 
 def _lut_nodes():
-    """Reconstruction of GlassRuntime._build_optics_lut's baked values."""
-    p_exp = 1.0 / 1.4
+    """Reconstruction of GlassRuntime._build_optics_lut (breakpoints i/63)."""
     nodes = []
     for i in range(64):
         t = i / 63.0
-        tp = t ** p_exp if t > 0 else 0.0
-        inner = 1.0 - tp
-        h = math.sqrt(max(1.0 - inner * inner, 0.0))
-        dh = (p_exp * inner * (tp / t) / h) if (0.0 < t < 1.0 and h > 1e-4) else 0.0
-        nodes.append((h, dh, t ** 1.6 if t > 0 else 0.0, t ** 1.3 if t > 0 else 0.0))
+        nodes.append((t ** 1.6, t ** 1.3))
     return nodes
 
 
 def _analytic(t):
-    p_exp = 1.0 / 1.4
-    tp = t ** p_exp if t > 0 else 0.0
-    inner = 1.0 - tp
-    h = math.sqrt(max(1.0 - inner * inner, 0.0))
-    return (h, t ** 1.6 if t > 0 else 0.0, t ** 1.3 if t > 0 else 0.0)
+    return (t ** 1.6 if t > 0 else 0.0, t ** 1.3 if t > 0 else 0.0)
 
 
-def _interp(nodes, col, t, *, texel_centered: bool):
-    if texel_centered:
-        x = min(max(t * 64.0 - 0.5, 0.0), 63.0)  # GL_LINEAR texel-centre model
-    else:
-        x = min(max(t, 0.0), 1.0) * 63.0  # node-at-i/63 model
+def _interp(nodes, col, t):
+    # The shader samples through lutCoord(), mapping t onto the texel-centre
+    # span, so the hardware's GL_LINEAR interpolation is exactly piecewise
+    # linear between the i/63 breakpoints.
+    x = min(max(t, 0.0), 1.0) * 63.0
     i = min(math.floor(x), 62)
     f = x - i
     return nodes[i][col] * (1.0 - f) + nodes[i + 1][col] * f
 
 
-def _max_err(col, *, texel_centered: bool, analytic_col: int):
-    nodes = _NODES
+def _max_err(col):
     worst, arg = 0.0, None
     for n in range(1001):
         t = n / 1000.0
-        err = abs(_interp(nodes, col, t, texel_centered=texel_centered) - _analytic(t)[analytic_col])
+        err = abs(_interp(_NODES, col, t) - _analytic(t)[col])
         if err > worst:
             worst, arg = err, t
     return worst, arg
@@ -614,47 +604,19 @@ def _max_err(col, *, texel_centered: bool, analytic_col: int):
 _NODES = _lut_nodes()
 
 
-def test_i12_pow_channels_node_interp_within_005():
-    """t^1.6 / t^1.3 channels under node interpolation: max error << 0.005 over
-    the spec's 1000-sample sweep (measured ~2.3e-4 / ~4.4e-4)."""
-    for col, acol in ((2, 1), (3, 2)):
-        err, _arg = _max_err(col, texel_centered=False, analytic_col=acol)
-        assert err < 0.005, (col, err)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "I12 COUNTEREXAMPLE (height channel): node-linear interp of the 64x1 LUT vs "
-        "analytic h(t)=sqrt(1-(1-t^(1/1.4))^2): max err 0.1168 at t=0.003 (>0.005 bound). "
-        "h'(t) is singular at t=0 -- the first LUT interval alone spans h in [0, 0.3178]. "
-        "See INVARIANTS_PROOF.md I12."
-    ),
-)
-def test_i12_height_channel_within_005():
-    err, arg = _max_err(0, texel_centered=False, analytic_col=0)
-    assert err < 0.005, f"max height error {err} at t={arg}"
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "I12 COUNTEREXAMPLE (GPU texel-centred sampling): GL_LINEAR samples texel "
-        "centres (i+1/2)/64 while nodes are baked at i/63; t^1.6 max err 0.0125 and "
-        "t^1.3 max err 0.0101 at t~0.992 (>0.005). See INVARIANTS_PROOF.md I12."
-    ),
-)
-def test_i12_pow_channels_texel_centered_within_005():
-    for col, acol in ((2, 1), (3, 2)):
-        err, arg = _max_err(col, texel_centered=True, analytic_col=acol)
-        assert err < 0.005, f"texel-centred channel {col}: max err {err} at t={arg}"
+def test_i12_pow_channels_within_005():
+    """Both LUT channels under the shader's texel-centre sampling remap:
+    max error << 0.005 over the spec's 1000-sample sweep."""
+    for col in (0, 1):
+        err, arg = _max_err(col)
+        assert err < 0.005, f"channel {col}: max err {err} at t={arg}"
 
 
 def test_i12_lut_buffer_matches_reconstruction():
     with _gl(64, 64) as off:
         raw = bytes(off.runtime._lut_buf)
-    vals = struct.unpack("<256f", raw)
+    vals = struct.unpack("<128f", raw)
     flat = [v for node in _NODES for v in node]
-    assert len(vals) == len(flat) == 256
+    assert len(vals) == len(flat) == 128
     for got, want in zip(vals, flat):
         assert got == pytest.approx(want, rel=1e-6, abs=1e-7)

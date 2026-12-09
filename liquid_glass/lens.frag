@@ -71,6 +71,13 @@ uniform sampler2D uOpticsLut;
 in vec2 vUv;
 out vec4 outColor;
 
+// The 64-texel optics LUT is piecewise linear with breakpoints at i/63; map t
+// onto the texel-centre span so GL_LINEAR interpolates exactly between them
+// (sampling at t directly would clamp t=1 to the last centre, (i+1/2)/64).
+float lutCoord(float t) {
+  return t * (63.0 / 64.0) + (0.5 / 64.0);
+}
+
 float sdfDist(vec2 qq) {
   return length(max(qq, 0.0)) + min(max(qq.x, qq.y), 0.0) - uRadius;
 }
@@ -316,23 +323,24 @@ void main() {
     vec2 sgn = vec2(local.x < 0.0 ? -1.0 : 1.0, local.y < 0.0 ? -1.0 : 1.0);
     vec2 sdfDir = normalize(gradRaw * sgn + vec2(0.00001));
 
-    // Bevel height field and its analytic derivative along sdfDir for the normal:
-    // h(t), t = clamp(-d/uBevel), dh/dd = dh/dt * (-1/uBevel), and t^p is reused
-    // (t^(p-1) = t^p / t) -- one sqrt, two pow total instead of six.
+    // Bevel height field and slope, evaluated analytically: h(t) has an
+    // infinite derivative at t=0, which no 64-node LUT resolves to 5e-3
+    // (measured worst case 0.25), so only the smooth pow channels are tabulated.
     float tH = clamp(-dist / uBevel, 0.0, 1.0);
-    vec4 lutH = textureLod(uOpticsLut, vec2(tH, 0.5), 0.0);
-    float h = lutH.r;
-    float dhDt = lutH.g;
+    float tP = pow(tH, 0.7142857142857143);
+    float inner = 1.0 - tP;
+    float h = sqrt(max(1.0 - inner * inner, 0.0));
+    float dhDt = (tH > 1e-4 && h > 1e-4) ? (0.7142857142857143 * inner * (tP / tH) / h) : 0.0;
     float dhDd = clamp(-dhDt / uBevel, -0.5, 0.5);
     vec3 normal = normalize(vec3(-dhDd * sdfDir * 42.0, 1.0));
     float depth = clamp(1.0 - h, 0.0, 1.0);
     float edge = smoothstep(uBevel * 0.35, 0.0, -dist);
 
-    vec4 lutE = textureLod(uOpticsLut, vec2(edge, 0.5), 0.0);
-    vec2 refr = -(sdfDir * uRefract * lutE.b);
+    vec4 lutE = textureLod(uOpticsLut, vec2(lutCoord(edge), 0.5), 0.0);
+    vec2 refr = -(sdfDir * uRefract * lutE.r);
     vec2 origin = uCenter + uShift;
     vec2 magnified = local / ((uMag * h) + 1.0);
-    float lod = max(mix(uBlurC, uBlurE, lutE.a) + uBlurShift, 0.0);
+    float lod = max(mix(uBlurC, uBlurE, lutE.g) + uBlurShift, 0.0);
 
     vec2 baseCuv = ((origin + magnified) * uUnit) / uSize;
     if (uDisp <= 0.001) {
@@ -365,7 +373,7 @@ void main() {
     // Top reflection (vec3 factor) stays separate: it applies before the frost mix.
     vec3 topF = clamp(vec3(1.0) - vec3(1.0, 1.0, 0.72) * (smoothstep(0.75, -0.05, local.y / uHalf.y) * (nx * -0.12 + 1.0) * uTopRefl * 0.6 + 0.02), vec3(0.0), vec3(1.0));
     glass *= pow(topF, vec3(0.45454545454545453));
-    float depthPow = textureLod(uOpticsLut, vec2(depth, 0.5), 0.0).b;
+    float depthPow = textureLod(uOpticsLut, vec2(lutCoord(depth), 0.5), 0.0).r;
     glass = mix(glass, mix(uFrostCenter, uFrostEdge, depthPow), uFrost);
 
     // Inner shading: the three scalar gamma factors multiply into one pow
