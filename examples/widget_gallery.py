@@ -26,7 +26,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QKeySequenceEdit,
     QLineEdit,
-    QListWidget,
     QMainWindow,
     QPlainTextEdit,
     QProgressBar,
@@ -35,17 +34,16 @@ from PyQt6.QtWidgets import (
     QSlider,
     QSpinBox,
     QStatusBar,
-    QTableWidget,
     QTableWidgetItem,
     QTabWidget,
     QToolBar,
     QToolBox,
-    QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from liquid_glass import LiquidListWidget, LiquidMenu, LiquidTableWidget, LiquidTreeWidget
 from liquid_glass.style import apply_glass
 
 
@@ -123,21 +121,32 @@ def demo_window() -> QMainWindow:
 
     lists = QGroupBox("Views")
     ll = QHBoxLayout(lists)
-    lw = QListWidget()
+    lw = LiquidListWidget()
     lw.addItems(["Liquid glass", "Frosted card", "Spring physics", "One GL context"])
     ll.addWidget(lw)
-    tree = QTreeWidget()
+    tree = LiquidTreeWidget()
     tree.setHeaderLabels(["Name", "Kind"])
     for a, b in (("Button", "control"), ("Dialog", "overlay"), ("Shader", "engine")):
         tree.addTopLevelItem(QTreeWidgetItem([a, b]))
     ll.addWidget(tree)
-    table = QTableWidget(3, 2)
+    table = LiquidTableWidget(3, 2)
     table.setHorizontalHeaderLabels(["Component", "Frames"])
     for row, (a, b) in enumerate((("Button", "2"), ("Slider", "2"), ("Dialog", "3"))):
         table.setItem(row, 0, QTableWidgetItem(a))
         table.setItem(row, 1, QTableWidgetItem(b))
     ll.addWidget(table)
     grid.addWidget(lists, 3, 0, 1, 2)
+
+    def _show_table_menu(pos) -> None:
+        menu = LiquidMenu(table)
+        menu.addAction("Open")
+        menu.addAction("Rename")
+        menu.addSeparator()
+        menu.addAction("Delete")
+        menu.exec(table.viewport().mapToGlobal(pos))
+
+    table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    table.customContextMenuRequested.connect(_show_table_menu)
 
     tabs = QTabWidget()
     tabs.addTab(QPlainTextEdit("A text area inside a tab.\n" * 6), "Text")

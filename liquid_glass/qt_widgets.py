@@ -1577,11 +1577,61 @@ LiquidTimeEdit = _make_rim_class("LiquidTimeEdit", QTimeEdit, "Glass time edit."
 LiquidDateTimeEdit = _make_rim_class("LiquidDateTimeEdit", QDateTimeEdit, "Glass date-time edit.")
 LiquidFontComboBox = _make_rim_class("LiquidFontComboBox", QFontComboBox, "Glass font combo box.")
 LiquidKeySequenceEdit = _make_rim_class("LiquidKeySequenceEdit", QKeySequenceEdit, "Glass key-sequence edit.")
-LiquidListWidget = _make_rim_class("LiquidListWidget", QListWidget, "Glass list widget; native items/selection.")
-LiquidTableWidget = _make_rim_class("LiquidTableWidget", QTableWidget, "Glass table widget; native cells/selection.")
-LiquidTableView = _make_rim_class("LiquidTableView", QTableView, "Glass table view over a model.")
-LiquidTreeWidget = _make_rim_class("LiquidTreeWidget", QTreeWidget, "Glass tree widget; native expand/collapse.")
-LiquidTreeView = _make_rim_class("LiquidTreeView", QTreeView, "Glass tree view over a model.")
+_LiquidListWidgetBase = _make_rim_class("LiquidListWidgetBase", QListWidget, "Glass list widget; native items/selection.")
+_LiquidTableWidgetBase = _make_rim_class("LiquidTableWidgetBase", QTableWidget, "Glass table widget; native cells/selection.")
+_LiquidTableViewBase = _make_rim_class("LiquidTableViewBase", QTableView, "Glass table view over a model.")
+_LiquidTreeWidgetBase = _make_rim_class("LiquidTreeWidgetBase", QTreeWidget, "Glass tree widget; native expand/collapse.")
+_LiquidTreeViewBase = _make_rim_class("LiquidTreeViewBase", QTreeView, "Glass tree view over a model.")
+
+
+class LiquidListWidget(_LiquidListWidgetBase):  # type: ignore[misc,valid-type]
+    """Glass list widget with the P2 delegate/header/overlay treatment."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        from .data_views import polish_data_view
+
+        polish_data_view(self)
+
+
+class LiquidTableWidget(_LiquidTableWidgetBase):  # type: ignore[misc,valid-type]
+    """Glass table widget with the P2 delegate/header/overlay treatment."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        from .data_views import polish_data_view
+
+        polish_data_view(self)
+
+
+class LiquidTableView(_LiquidTableViewBase):  # type: ignore[misc,valid-type]
+    """Glass table view with the P2 delegate/header/overlay treatment."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        from .data_views import polish_data_view
+
+        polish_data_view(self)
+
+
+class LiquidTreeWidget(_LiquidTreeWidgetBase):  # type: ignore[misc,valid-type]
+    """Glass tree widget with the P2 delegate/header/overlay treatment."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        from .data_views import polish_data_view
+
+        polish_data_view(self)
+
+
+class LiquidTreeView(_LiquidTreeViewBase):  # type: ignore[misc,valid-type]
+    """Glass tree view with the P2 delegate/header/overlay treatment."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        from .data_views import polish_data_view
+
+        polish_data_view(self)
 LiquidFrame = _make_rim_class("LiquidFrame", QFrame, "Glass frame container.")
 LiquidScrollArea = _make_rim_class("LiquidScrollArea", QScrollArea, "Glass scroll area.")
 LiquidStackedWidget = _make_rim_class("LiquidStackedWidget", QStackedWidget, "Glass stacked-widget container.")
@@ -1590,7 +1640,23 @@ LiquidLCDNumber = _make_rim_class("LiquidLCDNumber", QLCDNumber, "Glass LCD numb
 LiquidToolBar = _make_rim_class("LiquidToolBar", QToolBar, "Glass tool bar (movable/floatable as usual).")
 LiquidStatusBar = _make_rim_class("LiquidStatusBar", QStatusBar, "Glass status bar.")
 LiquidMenuBar = _make_rim_class("LiquidMenuBar", QMenuBar, "Glass menu bar.")
-LiquidMenu = _make_rim_class("LiquidMenu", QMenu, "Glass menu.")
+_LiquidMenuBase = _make_rim_class("LiquidMenuBase", QMenu, "Glass menu.")
+
+
+class LiquidMenu(_LiquidMenuBase):  # type: ignore[misc,valid-type]
+    """Glass menu with a short fade/slide entrance (skipped if reduced)."""
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        from .data_views import animate_enter
+
+        animate_enter(self, slide=True)
+
+    def hideEvent(self, e) -> None:
+        from .data_views import stop_enter_animation
+
+        stop_enter_animation(self)
+        super().hideEvent(e)
 LiquidTabBar = _make_rim_class("LiquidTabBar", QTabBar, "Glass tab bar.")
 LiquidTabWidget = _make_rim_class("LiquidTabWidget", QTabWidget, "Glass tab widget: frosted pane, native tabs.")
 LiquidGroupBox = _make_rim_class("LiquidGroupBox", QGroupBox, "Glass group box with titled rim.")
@@ -1600,7 +1666,23 @@ LiquidWizard = _make_rim_class("LiquidWizard", QWizard, "Glass wizard.")
 LiquidMdiArea = _make_rim_class("LiquidMdiArea", QMdiArea, "Glass MDI area.")
 LiquidMdiSubWindow = _make_rim_class("LiquidMdiSubWindow", QMdiSubWindow, "Glass MDI sub-window.")
 LiquidScrollBar = _make_rim_class("LiquidScrollBar", QScrollBar, "Native scroll bar with glass rim (styled by glass_qss).")
-LiquidDialog = _make_rim_class("LiquidDialog", QDialog, "Glass dialog (modal behaviour unchanged).")
+_LiquidDialogBase = _make_rim_class("LiquidDialogBase", QDialog, "Glass dialog (modal behaviour unchanged).")
+
+
+class LiquidDialog(_LiquidDialogBase):  # type: ignore[misc,valid-type]
+    """Glass dialog with a short fade entrance (skipped if reduced)."""
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        from .data_views import animate_enter
+
+        animate_enter(self)
+
+    def hideEvent(self, e) -> None:
+        from .data_views import stop_enter_animation
+
+        stop_enter_animation(self)
+        super().hideEvent(e)
 LiquidMessageBox = _make_rim_class("LiquidMessageBox", QMessageBox, "Glass message box; static helpers inherited.")
 LiquidProgressDialog = _make_rim_class("LiquidProgressDialog", QProgressDialog, "Glass progress dialog.")
 LiquidInputDialog = _make_rim_class("LiquidInputDialog", QInputDialog, "Glass input dialog; static helpers inherited.")
@@ -1648,6 +1730,18 @@ class LiquidToolTip(LiquidGlassMixin, QWidget):
     def set_liquid_theme(self, theme: str, accent=None) -> None:
         super().set_liquid_theme(theme, accent)
         self._label.setProperty("liquidTheme", self.liquid_theme())
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        from .data_views import animate_enter
+
+        animate_enter(self, slide=True)
+
+    def hideEvent(self, e) -> None:
+        from .data_views import stop_enter_animation
+
+        stop_enter_animation(self)
+        super().hideEvent(e)
 
     def paintEvent(self, e) -> None:
         self._paint_composed(e, (self._label.text(), self.font().key()), self._paint_tip_fill)

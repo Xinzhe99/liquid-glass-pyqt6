@@ -33,6 +33,7 @@ from .controls import (
     GlassSwitch,
     GlassTabs,
 )
+from .data_views import LiquidHeaderView, LiquidItemDelegate, LiquidOverlayScrollBar
 from .extras import GlassAccordion, GlassActionButton, GlassDateReel, GlassToaster
 from .fields import GlassScrollBar, GlassSpinBox
 from .frameless import LiquidFramelessWindow, LiquidTitleBar, enable_native_backdrop
@@ -228,7 +229,9 @@ __all__ = [
     "LiquidFramelessWindow",
     "LiquidGlassMixin",
     "LiquidGroupBox",
+    "LiquidHeaderView",
     "LiquidInputDialog",
+    "LiquidItemDelegate",
     "LiquidKeySequenceEdit",
     "LiquidLCDNumber",
     "LiquidLabel",
@@ -240,6 +243,7 @@ __all__ = [
     "LiquidMenu",
     "LiquidMenuBar",
     "LiquidMessageBox",
+    "LiquidOverlayScrollBar",
     "LiquidPanel",
     "LiquidPlainTextEdit",
     "LiquidProgressBar",
