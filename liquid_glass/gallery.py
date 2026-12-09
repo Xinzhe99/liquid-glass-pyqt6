@@ -43,6 +43,7 @@ from .extras import (
     GlassToaster,
 )
 from .fields import GlassScrollBar, GlassSpinBox
+from .frameless import LiquidFramelessWindow
 from .layer import Ctx, GlassControl
 from .more import GlassProgressBar, GlassRadioButton
 from .painter import font as glass_font
@@ -396,14 +397,18 @@ class Demo:
         controls, _labels, paint = page_a(self.goto)
         self.scene = GlassScene(paint, controls, theme=THEME, surface=SURFACE)
         self.scene.resize(W, H)
-        self.scene.setWindowTitle("Liquid Glass for PyQt6")
+        # Frameless immersive window (P1) instead of the white OS title bar:
+        # dark Mica backdrop + glass title bar above the GL scene.
+        self.window = LiquidFramelessWindow(title="Liquid Glass for PyQt6", theme=THEME)
+        self.window.setCentralWidget(self.scene)
+        self.window.resize(W, H + 38)
 
     def goto(self, name: str) -> None:
         controls, _labels, paint = PAGES[name](self.goto)
         self.scene.sweep(on_middle=lambda: self.scene.set_content(paint, controls))
 
     def show(self) -> None:
-        self.scene.show()
+        self.window.show()
 
 
 def main(argv: list[str]) -> int:

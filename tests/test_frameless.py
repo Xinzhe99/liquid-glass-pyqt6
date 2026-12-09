@@ -129,6 +129,9 @@ class FramelessTest(unittest.TestCase):
         win.set_theme("dark")
         self.assertEqual(win.property("liquidTheme"), "dark")
         self.assertIn("#f5f5f7", win.title_bar.title_label.styleSheet())
+        from liquid_glass._qt import QPalette
+
+        self.assertEqual(win.palette().color(QPalette.ColorRole.Window).name(), "#17181c")
 
     def test_enable_native_backdrop_never_raises(self) -> None:
         widget = QWidget()

@@ -341,6 +341,7 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         self._content_layout.setSpacing(0)
         central_layout.addWidget(self._content_host, 1)
         super().setCentralWidget(self._central)
+        self._apply_palette()
         self._user_content: QWidget | None = None
         if title:
             self.setWindowTitle(title)
@@ -395,10 +396,21 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
             unwatch_system_theme(self)
         self._sync_backdrop()
 
+    def _apply_palette(self) -> None:
+        """Window background follows the theme (visible behind the title bar
+        wherever the native Mica/Acrylic backdrop is unavailable)."""
+        try:
+            from .style import glass_palette
+
+            self.setPalette(glass_palette(resolve_theme_name(self._requested_theme)))
+        except (ImportError, RuntimeError, AttributeError, TypeError, ValueError):
+            pass
+
     def _sync_backdrop(self) -> bool:
         dark = resolve_theme_name(self._requested_theme) != "light"
         self.title_bar.apply_theme(dark)
         self.setProperty("liquidTheme", "dark" if dark else "light")
+        self._apply_palette()
         return enable_native_backdrop(self, self._backdrop_effect, dark)
 
     def showEvent(self, e) -> None:
