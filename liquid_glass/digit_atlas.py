@@ -45,14 +45,25 @@ class DigitAtlas:
         tex = self._tex.get(dpr)
         if tex:
             return tex
-        cell_w = max(4, round(22 * dpr))  # wide enough that '%' (advance ~20px at this size) is not clipped
+        cell_w = max(4, round(18 * dpr))
         cell_h = max(6, round(24 * dpr))
         img = QImage(cell_w * 16, cell_h, QImage.Format.Format_Grayscale8)
         img.fill(0)
         p = QPainter(img)
         p.setPen(QColor(255, 255, 255))
-        p.setFont(_painter_font(cell_h * 0.82, QFont.Weight.DemiBold))
+        base_px = cell_h * 0.82
+        base_font = _painter_font(base_px, QFont.Weight.DemiBold)
+        from ._qt import QFontMetricsF
+
+        base_fm = QFontMetricsF(base_font)
         for i, ch in enumerate(GLYPHS):
+            # Wide glyphs ('%') shrink to fit the cell instead of clipping;
+            # digits keep the base size so their ink fills the slot evenly.
+            advance = base_fm.horizontalAdvance(ch)
+            if advance > cell_w * 0.86:
+                p.setFont(_painter_font(base_px * (cell_w * 0.86) / advance, QFont.Weight.DemiBold))
+            else:
+                p.setFont(base_font)
             p.drawText(i * cell_w, 0, cell_w, cell_h, 0x84, ch)  # AlignCenter (0x84)
         p.end()
         tex_obj = ctypes.c_uint(0)
