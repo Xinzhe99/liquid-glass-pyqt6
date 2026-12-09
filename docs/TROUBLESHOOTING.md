@@ -11,6 +11,24 @@ python -m liquid_glass.doctor
 liquid-glass-doctor
 ```
 
+## 0. PySide6 users: install with `--no-deps` (avoid double Qt)
+
+The package still declares `PyQt6>=6.6` as its default dependency (it is a
+PyQt6-first package), so PySide6 users should install it **without** pulling
+PyQt6 in alongside:
+
+```sh
+pip install --no-deps liquid-glass-pyqt6
+pip install PySide6
+# optional, if your tooling already loaded the other binding:
+LIQUID_GLASS_QT_API=pyside6 python your_app.py
+```
+
+The binding is auto-detected (an already-loaded binding wins, then PyQt6,
+then PySide6); `LIQUID_GLASS_QT_API=pyqt6|pyside6` forces one. Never import
+both bindings in one process — `liquid_glass._qt` is the single entry point
+and `tests/test_qt_shim.py` guards the isolation.
+
 ## 1. Frozen apps (PyInstaller / Nuitka) lose the shaders and fonts
 
 The library loads `lens.frag`/`lens.vert`/`lens_inst.vert`, the bundled Inter
