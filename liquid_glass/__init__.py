@@ -35,6 +35,7 @@ from .controls import (
 )
 from .extras import GlassAccordion, GlassActionButton, GlassDateReel, GlassToaster
 from .fields import GlassScrollBar, GlassSpinBox
+from .frameless import LiquidFramelessWindow, LiquidTitleBar, enable_native_backdrop
 from .layer import Ctx, GlassControl, SurfaceSpec
 from .more import GlassProgressBar, GlassRadioButton
 from .offscreen import render_offscreen
@@ -224,6 +225,7 @@ __all__ = [
     "LiquidFontComboBox",
     "LiquidFontDialog",
     "LiquidFrame",
+    "LiquidFramelessWindow",
     "LiquidGlassMixin",
     "LiquidGroupBox",
     "LiquidInputDialog",
@@ -261,6 +263,7 @@ __all__ = [
     "LiquidTabs",
     "LiquidTextEdit",
     "LiquidTimeEdit",
+    "LiquidTitleBar",
     "LiquidToolBar",
     "LiquidToolBox",
     "LiquidToolButton",
@@ -277,6 +280,7 @@ __all__ = [
     "__version__",
     "apply_glass",
     "clamp",
+    "enable_native_backdrop",
     "extend_theme",
     "get_active_backend",
     "get_font_families",
