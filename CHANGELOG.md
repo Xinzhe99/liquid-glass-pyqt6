@@ -6,6 +6,57 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.2.0] - 2026-12-09
 
+First feature release of Liquid Glass for PyQt6 & PySide6: real optical
+glass (one shared OpenGL 3.3 lens shader) in three tiers — a one-call reskin
+for existing apps, native `Liquid*` widgets and frameless windows, and the
+full `GlassScene`/`Glass*` shader canvas — with automatic QPainter fallback
+where OpenGL 3.3 is unavailable.
+
+### Highlights
+
+- **Performance ceiling:** instanced/atlas batching (≤3 draw calls/frame for
+  the whole gallery), zero uploads at rest, procedural GPU tracks/digit
+  sprites, the composed-widget pixmap cache, `RenderQuality` tiers
+  (ULTRA/BALANCED/PERFORMANCE) and an optional C99 spring accelerator with a
+  pure-Python fallback.
+- **Public-standards pass:** custom themes (`register_theme`/`extend_theme`),
+  `theme="auto"` system light/dark following, `set_font_families`, reduced
+  motion, full `GlassScene` keyboard navigation, selectable
+  OpenGL/QPainter backends with RDP detection, and `liquid-glass-doctor`
+  diagnostics.
+- **Visual polish:** `LiquidFramelessWindow`/`LiquidTitleBar` with Windows
+  Mica/Acrylic and macOS native transparent title bars, opt-in squircle
+  corners (`set_default_corner_style("squircle")`), cursor specular follow,
+  and the deterministic 60fps showcase/before-after imagery.
+- **PySide6 support:** the whole library (and its tests) run unchanged on
+  PyQt6 or PySide6 via the `liquid_glass._qt` shim, with a dedicated CI job.
+- **Production-proven migration path:** `install_liquid_glass(app)` +
+  `upgrade_widget()` for progressive in-place upgrades, documented end to
+  end in `docs/OPENFOCUS_MIGRATION.md`.
+
+### Breaking changes
+
+None. 0.2.0 is additive over 0.1.0: no public API was removed or renamed,
+and existing 0.1.0 code (constructors, signals, `apply_glass`, `GlassScene`
+usage) keeps working unchanged. The only behaviour change worth knowing:
+`request_glass_surface_format()` no longer requests multisampling by
+default (pass `samples=4` to restore 4× MSAA) — see Changed below.
+
+### Upgrade notes
+
+- `pip install --upgrade liquid-glass-pyqt6` is sufficient for PyQt6 users.
+- PySide6 users: install without the declared PyQt6 dependency, then add
+  PySide6, and force the binding if your environment needs it:
+  `pip install --no-deps liquid-glass-pyqt6 && pip install PySide6`, with
+  `LIQUID_GLASS_QT_API=pyside6` to pin the selection. Install exactly one
+  Qt binding per environment (see `docs/TROUBLESHOOTING.md` §0).
+- New environment switches are all optional and default to previous
+  behaviour: `LIQUID_GLASS_BACKEND`, `LIQUID_GLASS_QT_API`,
+  `LIQUID_GLASS_REDUCED_MOTION`.
+- If you freeze/pack your app (PyInstaller, Nuitka), collect the
+  `liquid_glass` package data (shaders, bundled fonts) as described in
+  `docs/TROUBLESHOOTING.md` §1.
+
 ### Added
 
 - **Phase 2 performance ceiling** (M0–M6): GL timer ring + instanced/atlas

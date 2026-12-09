@@ -60,6 +60,53 @@ button.refresh()                            # after setting attributes yourself
 - `hit_rect()` is what pointer events test; it defaults to `rect` and can be larger
   (a popup includes its open panel).
 
+## Frameless windows and title bars
+
+```python
+LiquidFramelessWindow(
+    title="Studio", theme="auto", backdrop="mica",
+    overlay_title_bar=True, title_bar_style="invisible", show_title=False,
+)
+LiquidTitleBar(parent, height=38, title="Studio")   # the bar itself
+enable_native_backdrop(window, effect="mica", dark=True)  # -> bool
+```
+
+`LiquidFramelessWindow` is a `LiquidMainWindow` with an immersive title bar
+and the platform-native backdrop; `setCentralWidget(w)` still works — your
+widget goes below (or, with the overlay, underneath) the bar inside the
+window's own central container. Platform calls never crash: on
+offscreen/headless/unknown systems they simply return `False` and the window
+is an ordinary frameless `QMainWindow`.
+
+- `overlay_title_bar=True`: the bar is **not** in the layout. It floats over
+  the top of your content (`_place_overlay_title_bar()` repositions/raises it
+  on show and resize), so a canvas or `GlassScene` can run edge-to-edge under
+  it. Default `False`: the bar takes its 38 px in the layout as usual.
+- `title_bar_style="invisible"`: near-invisible bar — the translucent frosted
+  fill and the title text are hidden, leaving the caption buttons, the
+  drag surface and the resize edges. Use it with `overlay_title_bar=True`
+  for a floating, almost-not-there title bar. The default style paints the
+  translucent bar (Mica shows through on Windows).
+- `show_title=False`: hides the title label without changing the window
+  title (`set_title(text)` still updates both). Pairs with the invisible
+  style when the title would only duplicate your in-window heading.
+- `_WindowCaptionButton`: the internal caption-button widget behind
+  minimise / maximise-restore / close on Windows and Linux. It is **not**
+  public API — do not instantiate or subclass it; style or replace the whole
+  button through `LiquidTitleBar` (`min_btn`/`max_btn`/`close_btn`,
+  `add_left_widget`/`add_center_widget`/`add_right_widget`) if you must.
+  macOS creates no caption buttons: the native traffic lights stay visible
+  in the reserved left slot.
+- `backdrop="mica"`: Windows DWM system backdrop (`"mica"`, `"acrylic"`,
+  `"tabbed"`, `"none"`), plus immersive dark mode and rounded corners;
+  macOS makes the native title bar transparent with a full-size content
+  view; Linux gets a translucent background for frameless windows outside
+  offscreen. `theme="auto"` and `set_theme(...)` re-sync it.
+- Dragging uses `windowHandle().startSystemMove()` where the platform
+  supports it (Wayland/X11 system drag), falling back to a plain offset
+  drag; double-clicking blank bar toggles maximise. Edge resizing and the
+  Windows `WM_NCHITTEST`/`WM_NCCALCSIZE` handling are built in.
+
 ## Theming
 
 The scene builds one `Ctx` per frame and passes it to every control:
@@ -84,8 +131,9 @@ when the system scheme changes.
 
 ```python
 from liquid_glass import (
-    RenderQuality, get_active_backend, get_font_families,
-    set_backend, set_font_families, set_reduced_motion,
+    RenderQuality, get_active_backend, get_default_corner_style,
+    get_font_families, set_backend, set_default_corner_style,
+    set_font_families, set_reduced_motion,
 )
 
 set_font_families(["My Sans", "Inter"])      # app-wide default chain (clears font cache)
@@ -98,14 +146,55 @@ set_backend("auto")                            # or "opengl" / "qpainter"; env L
 get_active_backend()                           # -> "opengl" | "qpainter" for new surfaces
 ```
 
-- `RenderQuality` trades texture fidelity for VRAM/bandwidth: `ULTRA` uploads
-  full-resolution page textures, `BALANCED` keeps an RGB8 sharp quad plus a
-  half-resolution refract pyramid, `PERFORMANCE` drops to RGB565 at 0.375× and
-  disables dispersion. `GlassHost.set_quality(...)` does the same for overlays.
+- `RenderQuality` trades texture fidelity for VRAM/bandwidth
+  (`RenderQuality.ULTRA` / `BALANCED` / `PERFORMANCE`, default `BALANCED`):
+
+  | Tier | Sharp page quad | Refract pyramid | Dispersion |
+  | --- | --- | --- | --- |
+  | `ULTRA` | RGB8, full resolution | RGB8, 1.0×, full mip chain | on |
+  | `BALANCED` | RGB8, full resolution | RGB8, 0.5×, mips capped | on |
+  | `PERFORMANCE` | RGB565, full resolution | RGB565, 0.375×, mips capped | off |
+
+  `scene.set_quality(RenderQuality.PERFORMANCE)` switches a `GlassScene`;
+  `GlassHost.set_quality(...)` does the same for overlays. The next frame
+  re-uploads both page textures. (RGB565 at half resolution banded visibly
+  on gradients — SSIM 0.987, below the 0.995 gate — which is why `BALANCED`
+  keeps RGB8.)
+- **Corners:** `set_default_corner_style("squircle")` makes every lens a
+  superellipse app-wide (`"round"` is the default, pixel-identical to the
+  kit; unknown styles raise `ValueError`). Per control, pass
+  `GlassOptics(corner_style="squircle")` or set `optics.corner_style`;
+  `Liquid*` widgets also honour `get_default_corner_style()`.
+- **Specular follow:** the cursor-tracking rim highlight is on by default —
+  `specular_follow = True` on `GlassControl`s and on `Liquid*` widgets
+  (`LiquidGlassMixin`). Set `control.specular_follow = False` per control to
+  opt out; reduced motion disables it everywhere. On `Liquid*` widgets the
+  highlight is painted over the composed-cache entry, so pointer motion does
+  not re-rasterise the widget.
+- **Qt binding:** the binding is auto-detected (an already-loaded binding
+  wins, then PyQt6, then PySide6) and forced with
+  `LIQUID_GLASS_QT_API=pyside6` (or `=pyqt6`). PySide6 installs need
+  `pip install --no-deps liquid-glass-pyqt6 && pip install PySide6` so pip
+  does not pull PyQt6 in alongside — see
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md) §0. Never import both bindings in
+  one process; `liquid_glass._qt` is the single entry point.
+- Environment switches at a glance:
+
+  | Variable | Values | Effect |
+  | --- | --- | --- |
+  | `LIQUID_GLASS_QT_API` | `pyqt6` \| `pyside6` | Force the Qt binding (else auto-detected) |
+  | `LIQUID_GLASS_BACKEND` | `auto` \| `opengl` \| `qpainter` | Rendering backend (`set_backend` wins over env) |
+  | `LIQUID_GLASS_FORCE_GL` | `1` | Honour OpenGL even in a Windows RDP session |
+  | `LIQUID_GLASS_REDUCED_MOTION` | `1` \| `true` \| `yes` | Springs snap; `set_reduced_motion` wins when set |
+  | `LIQUID_GLASS_SHADER_CACHE_DIR` | path | Program-binary disk cache location |
+
 - When OpenGL 3.3 is unavailable (headless CI, RDP, old GPUs), `GlassScene`
   falls back to a QPainter rendering and `GlassOverlay` disables itself so
-  `Liquid*` widgets use their QPainter path. `liquid_glass.doctor.diagnostics()`
-  (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md)) reports the probed state.
+  `Liquid*` widgets use their QPainter path. `set_backend(...)` /
+  `get_active_backend()` select and report the mode for new surfaces, and
+  `liquid_glass.doctor.diagnostics()` (CLI: `liquid-glass-doctor` or
+  `python -m liquid_glass.doctor`; see
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md)) reports the probed state.
 
 ## Keyboard and accessibility
 
