@@ -38,6 +38,7 @@ from .fields import GlassScrollBar, GlassSpinBox
 from .layer import Ctx, GlassControl, SurfaceSpec
 from .more import GlassProgressBar, GlassRadioButton
 from .offscreen import render_offscreen
+from .painter import get_font_families, set_font_families
 from .physics import GlassOptics, LensState, S, clamp, lerp, saturate, step_spring
 from .popups import (
     GlassDropdownMenu,
@@ -124,7 +125,13 @@ from .scene import GlassScene, request_glass_surface_format
 from .style import GlassStyle, apply_glass, glass_palette, glass_qss
 from .tables import GlassTable
 from .text import GlassTextEdit
-from .tokens import GLASS_TOKENS, GlassTokens
+from .tokens import (
+    GLASS_TOKENS,
+    GlassTokens,
+    extend_theme,
+    register_theme,
+    resolve_theme_name,
+)
 from .views import GlassListWidget
 from .widgets import GlassCard
 
@@ -251,14 +258,19 @@ __all__ = [
     "__version__",
     "apply_glass",
     "clamp",
+    "extend_theme",
+    "get_font_families",
     "glass_palette",
     "glass_qss",
     "install_liquid_glass",
     "lerp",
+    "register_theme",
     "render_offscreen",
     "request_glass_surface_format",
+    "resolve_theme_name",
     "saturate",
     "set_animation_clock",
+    "set_font_families",
     "step_spring",
     "upgrade_widget",
 ]

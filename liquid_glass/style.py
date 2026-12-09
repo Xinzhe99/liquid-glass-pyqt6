@@ -15,15 +15,23 @@ Typical use::
 """
 from __future__ import annotations
 
+import weakref
 from typing import ClassVar
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QPainter, QPalette, QPen, QPolygonF
 from PyQt6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOption, QWidget
 
-from .painter import FONT_FAMILY, load_fonts
+from .painter import FONT_FAMILY, get_font_families, load_fonts
 from .painter import font_fallbacks as _platform_font_fallbacks
-from .tokens import GLASS_TOKENS, GlassTokens, bump_theme_version
+from .tokens import (
+    GLASS_TOKENS,
+    GlassTokens,
+    bump_theme_version,
+    resolve_theme_name,
+    unwatch_system_theme,
+    watch_system_theme,
+)
 
 
 def _parse_color(value: str) -> QColor:
@@ -75,7 +83,7 @@ def _resolve(
     tokens: GlassTokens | None = None,
 ) -> tuple[GlassTokens, QColor]:
     if tokens is None:
-        tokens = GLASS_TOKENS.get(theme, GLASS_TOKENS["dark"])
+        tokens = GLASS_TOKENS.get(resolve_theme_name(theme), GLASS_TOKENS["dark"])
     color = QColor(tokens.accent) if accent is None else QColor(accent)
     if not color.isValid():
         color = QColor(tokens.accent)
@@ -113,7 +121,7 @@ class GlassStyle(QProxyStyle):
         accent: QColor | str | None = None,
     ) -> None:
         super().__init__(base)
-        self.theme = theme
+        self.theme = resolve_theme_name(theme)
         self.tokens = tokens
         self.accent = QColor(accent) if accent is not None else None
 
@@ -124,12 +132,12 @@ class GlassStyle(QProxyStyle):
         accent: QColor | str | None = None,
     ) -> None:
         """Use ``theme``'s (or explicit ``tokens``/``accent``) colours for the details."""
-        self.theme = theme
+        self.theme = resolve_theme_name(theme)
         self.tokens = tokens
         self.accent = QColor(accent) if accent is not None else None
 
     def _colours(self) -> tuple[GlassTokens, QColor]:
-        tokens = self.tokens or GLASS_TOKENS.get(self.theme, GLASS_TOKENS["dark"])
+        tokens = self.tokens or GLASS_TOKENS.get(resolve_theme_name(self.theme), GLASS_TOKENS["dark"])
         accent = self.accent if self.accent is not None and self.accent.isValid() else QColor(tokens.accent)
         return tokens, accent
 
@@ -865,6 +873,7 @@ def glass_qss(
     views and headers, tooltips, docks, tool boxes, wizards, calendars, MDI areas and
     common dialogs.
     """
+    theme = resolve_theme_name(theme)
     resolved, accent_color = _resolve(theme, accent, tokens)
     surface = _parse_color(resolved.surface)
     track = _parse_color(resolved.track)
@@ -911,14 +920,17 @@ def glass_qss(
     }
     sheet = _QSS % values
     font_rules = []
+    # A quoted comma chain: the configured families first (Inter by default),
+    # then the CJK/platform fallbacks, so glyphs the primary face lacks render
+    # from a native face instead of as boxes.
     if font_family is None:
-        font_family = FONT_FAMILY
-    # A quoted comma chain: Inter first, then the CJK/platform fallbacks, so
-    # glyphs Inter lacks (Chinese/Japanese/Korean text in a 12-locale app)
-    # render from a native face instead of as boxes.
-    chain = [font_family, *(font_fallbacks if font_fallbacks is not None else ())]
-    if font_fallbacks is None and font_family == FONT_FAMILY:
-        chain += _platform_font_fallbacks()
+        chain = list(get_font_families())
+        if font_fallbacks:
+            chain += list(font_fallbacks)
+    else:
+        chain = [font_family, *(font_fallbacks or ())]
+        if font_fallbacks is None and font_family == FONT_FAMILY:
+            chain += _platform_font_fallbacks()
     font_rules.append("font-family: " + ", ".join(f'"{name}"' for name in dict.fromkeys(chain)) + ";")
     if font_size is not None:
         font_rules.append(f"font-size: {font_size:g}pt;")
@@ -1004,12 +1016,11 @@ def apply_glass(
     widget, and ``tokens`` replaces the theme lookup. Calling it again with the same
     arguments is a no-op, so it is safe to re-apply on theme changes.
     """
-    if font_family is None:
-        font_family = FONT_FAMILY
+    resolved_theme = resolve_theme_name(theme)
     load_fonts()
-    palette = glass_palette(theme, accent, tokens=tokens)
+    palette = glass_palette(resolved_theme, accent, tokens=tokens)
     sheet = glass_qss(
-        theme,
+        resolved_theme,
         accent,
         extra_qss=extra_qss,
         font_family=font_family,
@@ -1026,12 +1037,12 @@ def apply_glass(
         return
     app = QApplication.instance()
     if isinstance(app, QApplication):
-        accent_color = _resolve(theme, accent, tokens)[1]
+        accent_color = _resolve(resolved_theme, accent, tokens)[1]
         style = app.property(_STYLE_PROPERTY)
         if isinstance(style, GlassStyle):
-            style.set_theme(theme, tokens, accent_color)
+            style.set_theme(resolved_theme, tokens, accent_color)
         else:
-            style = GlassStyle(app.style(), theme, tokens, accent_color)
+            style = GlassStyle(app.style(), resolved_theme, tokens, accent_color)
             app.setProperty(_STYLE_PROPERTY, style)
             app.setStyle(style)
     if target.palette() != palette:
@@ -1040,3 +1051,27 @@ def apply_glass(
         target.setStyleSheet(sheet)
     bump_theme_version()  # invalidate QPainter composed caches (qt_widgets)
     target.setProperty(_ARGS_PROPERTY, args)
+    if theme in ("auto", "system"):
+        target_ref = weakref.ref(target)
+
+        def _on_system_theme(
+            _ref=target_ref,
+            _theme=theme,
+            _accent=accent,
+            _extra=extra_qss,
+            _font_family=font_family,
+            _font_size=font_size,
+            _tokens=tokens,
+            _fallbacks=tuple(font_fallbacks or ()),
+        ) -> None:
+            live = _ref()
+            if live is not None:
+                apply_glass(
+                    live, _theme, _accent,
+                    extra_qss=_extra, font_family=_font_family, font_size=_font_size,
+                    tokens=_tokens, font_fallbacks=_fallbacks or None,
+                )
+
+        watch_system_theme(target, _on_system_theme)
+    else:
+        unwatch_system_theme(target)

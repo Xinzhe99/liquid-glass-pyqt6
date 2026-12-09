@@ -7,7 +7,7 @@ from pathlib import Path
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen
 
-from .tokens import GlassTokens
+from .tokens import GlassTokens, bump_theme_version
 
 FONT_FAMILY = "Inter"
 
@@ -25,6 +25,31 @@ FONT_FALLBACKS: dict[str, tuple[str, ...]] = {
 def font_fallbacks(platform: str | None = None) -> tuple[str, ...]:
     """Fallback families for ``platform`` (default: this platform; unknown -> Linux set)."""
     return FONT_FALLBACKS.get(platform or sys.platform, FONT_FALLBACKS["linux"])
+
+
+_FONT_FAMILIES: tuple[str, ...] | None = None
+
+
+def get_font_families() -> tuple[str, ...]:
+    """The active default font chain (custom chain, else Inter + platform fallbacks)."""
+    if _FONT_FAMILIES is not None:
+        return _FONT_FAMILIES
+    return (FONT_FAMILY, *font_fallbacks())
+
+
+def set_font_families(families: list[str] | tuple[str, ...]) -> None:
+    """Replace the default font chain (e.g. ``["My Sans", "Inter"]``) app-wide.
+
+    Clears the QFont cache and bumps the theme version so paint caches derived
+    from text metrics invalidate immediately.
+    """
+    chain = tuple(name.strip() for name in families if name and name.strip())
+    if not chain:
+        raise ValueError("set_font_families needs at least one non-empty family name")
+    global _FONT_FAMILIES
+    _FONT_FAMILIES = chain
+    _FONT_CACHE.clear()
+    bump_theme_version()
 
 
 _FONT_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
@@ -56,19 +81,19 @@ def stroke_round(p: QPainter, rect: QRectF, radius: float, c: QColor, width: flo
     p.drawRoundedRect(rect.adjusted(width / 2, width / 2, -width / 2, -width / 2), radius, radius)
 
 
-_FONT_CACHE: dict[tuple[float, QFont.Weight, str], QFont] = {}
+_FONT_CACHE: dict[tuple[float, QFont.Weight, tuple[str, ...]], QFont] = {}
 
 
 def font(size: float, weight: QFont.Weight = QFont.Weight.Medium, family: str = FONT_FAMILY) -> QFont:
     """A cached QFont; QFont is implicitly shared, so callers may keep the result."""
     load_fonts()
     px = max(1, round(size))
-    key = (px, weight, family)
+    families = get_font_families() if family == FONT_FAMILY else (family,)
+    key = (px, weight, families)
     f = _FONT_CACHE.get(key)
     if f is None:
-        f = QFont(family)
-        if family == FONT_FAMILY:
-            f.setFamilies([family, *font_fallbacks()])
+        f = QFont(families[0])
+        f.setFamilies(list(families))
         f.setPixelSize(px)
         f.setWeight(weight)
         f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)

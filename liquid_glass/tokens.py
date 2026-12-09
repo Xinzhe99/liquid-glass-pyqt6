@@ -1,7 +1,9 @@
 """Theme colors shared by every glass surface (the kit's controls/glass/tokens.ts)."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import weakref
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 _THEME_VER = 0
 
@@ -57,6 +59,105 @@ GLASS_TOKENS = {
         well="#0fffffff",
     ),
 }
+
+RESERVED_THEME_NAMES = frozenset({"auto", "system"})
+
+
+def register_theme(name: str, tokens: GlassTokens) -> None:
+    """Register a custom named theme (``"auto"``/``"system"`` are reserved)."""
+    if not name or not name.strip() or name in RESERVED_THEME_NAMES:
+        raise ValueError(f"Reserved or empty theme name: {name!r}")
+    if not isinstance(tokens, GlassTokens):
+        raise TypeError(f"tokens must be a GlassTokens, got {type(tokens).__name__}")
+    GLASS_TOKENS[name] = tokens
+    bump_theme_version()
+
+
+def extend_theme(base: str = "dark", **overrides: str) -> GlassTokens:
+    """Create a derived GlassTokens by overriding specific fields."""
+    if base not in GLASS_TOKENS:
+        raise KeyError(f"Unknown base theme: {base!r}")
+    return replace(GLASS_TOKENS[base], **overrides)
+
+
+def resolve_theme_name(theme: str) -> str:
+    """Resolve ``'auto'``/``'system'`` via QApplication.styleHints().colorScheme()."""
+    if theme not in RESERVED_THEME_NAMES:
+        return theme
+    try:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        hints = app.styleHints() if app is not None else None
+        if hints is not None and hasattr(hints, "colorScheme"):
+            scheme = hints.colorScheme()
+            if scheme == Qt.ColorScheme.Light:
+                return "light"
+            if scheme == Qt.ColorScheme.Dark:
+                return "dark"
+    except (ImportError, RuntimeError, AttributeError, TypeError, ValueError):
+        pass
+    return "dark"
+
+
+def tokens_for(theme: str) -> GlassTokens:
+    """GlassTokens for ``theme`` (auto/system resolved; unknown -> dark)."""
+    return GLASS_TOKENS.get(resolve_theme_name(theme), GLASS_TOKENS["dark"])
+
+
+# -- system colour-scheme watching (weak owners, one signal connection) -------
+_AUTO_WATCHERS: weakref.WeakKeyDictionary[object, Callable[[], None]] = weakref.WeakKeyDictionary()
+_AUTO_SIGNAL_CONNECTED = False
+
+
+def _notify_system_theme_changed(*_args: object) -> None:
+    for _owner, callback in list(_AUTO_WATCHERS.items()):
+        try:
+            callback()
+        except (RuntimeError, TypeError, ValueError, AttributeError):
+            pass
+
+
+def watch_system_theme(owner: object, callback: Callable[[], None]) -> bool:
+    """Call ``callback`` when the OS colour scheme changes (deduped per owner).
+
+    The owner is held weakly: when it is destroyed its watch disappears with no
+    manual disconnect bookkeeping and no reference cycles through callbacks
+    (callbacks should reference the owner through a weakref themselves).
+    Returns False when no QApplication/style hints signal is available yet.
+    """
+    global _AUTO_SIGNAL_CONNECTED
+    try:
+        from PyQt6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        hints = app.styleHints() if app is not None else None
+    except (ImportError, RuntimeError, AttributeError, TypeError):
+        return False
+    signal = getattr(hints, "colorSchemeChanged", None) if hints is not None else None
+    if signal is None:
+        return False
+    try:
+        _AUTO_WATCHERS[owner] = callback  # type: ignore[arg-type]
+    except TypeError:
+        return False
+    if not _AUTO_SIGNAL_CONNECTED:
+        try:
+            signal.connect(_notify_system_theme_changed)
+            _AUTO_SIGNAL_CONNECTED = True
+        except (RuntimeError, TypeError):
+            return False
+    return True
+
+
+def unwatch_system_theme(owner: object) -> None:
+    """Remove a system-theme watch previously installed with watch_system_theme."""
+    try:
+        _AUTO_WATCHERS.pop(owner, None)  # type: ignore[arg-type]
+    except TypeError:
+        pass
+
 
 # Controls the kit frosts white in both themes (switch knob, slider thumb at rest).
 WHITE_FROST_CENTER = "#ffffff"

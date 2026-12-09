@@ -1,6 +1,7 @@
 """GlassScene: the QOpenGLWidget that draws a page and its glass with one GL context."""
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable
 from functools import partial
 
@@ -11,7 +12,14 @@ from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from . import gl as G
 from .layer import Ctx, GlassControl
 from .runtime import GlassRuntime, Page
-from .tokens import GLASS_TOKENS
+from .tokens import (
+    GLASS_TOKENS,
+    bump_theme_version,
+    resolve_theme_name,
+    tokens_for,
+    unwatch_system_theme,
+    watch_system_theme,
+)
 
 
 def request_glass_surface_format(samples: int = 0) -> QSurfaceFormat:
@@ -48,7 +56,9 @@ class GlassScene(QOpenGLWidget):
         self.controls = controls
         for c in controls:
             c.wake = partial(self.wake, c)
-        self.theme = theme
+        self._requested_theme = theme
+        resolved = resolve_theme_name(theme)
+        self.theme = resolved if resolved in GLASS_TOKENS else "dark"
         self.surface = surface or QColor("#101216")
         self._page: Page | None = None
         self._runtime: GlassRuntime | None = None
@@ -73,6 +83,15 @@ class GlassScene(QOpenGLWidget):
         self._sweep_switched = False
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        if theme in ("auto", "system"):
+            scene_ref = weakref.ref(self)
+
+            def _on_system_theme(_ref=scene_ref) -> None:
+                scene = _ref()
+                if scene is not None:
+                    scene._on_system_theme_changed()
+
+            watch_system_theme(self, _on_system_theme)
         self.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, False)
         # Keep the previous frame so the runtime can redraw only what changed.
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
@@ -148,8 +167,28 @@ class GlassScene(QOpenGLWidget):
             self._runtime.set_quality(quality)
         self.wake()
 
+    def _on_system_theme_changed(self) -> None:
+        if self._requested_theme in ("auto", "system"):
+            resolved = resolve_theme_name(self._requested_theme)
+            if resolved in GLASS_TOKENS and resolved != self.theme:
+                self.set_theme(self._requested_theme)
+
     def set_theme(self, theme: str, surface: QColor | None = None) -> None:
-        self.theme = theme
+        self._requested_theme = theme
+        resolved = resolve_theme_name(theme)
+        self.theme = resolved if resolved in GLASS_TOKENS else "dark"
+        if theme in ("auto", "system"):
+            scene_ref = weakref.ref(self)
+
+            def _on_system_theme(_ref=scene_ref) -> None:
+                scene = _ref()
+                if scene is not None:
+                    scene._on_system_theme_changed()
+
+            watch_system_theme(self, _on_system_theme)
+        else:
+            unwatch_system_theme(self)
+        bump_theme_version()
         if surface is not None:
             self.surface = surface
         if self._page is not None:
@@ -175,7 +214,7 @@ class GlassScene(QOpenGLWidget):
         return None
 
     def _ctx(self) -> Ctx:
-        return Ctx(tokens=GLASS_TOKENS[self.theme], theme=self.theme, surface=self.surface, pointer=self._pointer, pointer_active=self._pointer_active)
+        return Ctx(tokens=tokens_for(self.theme), theme=self.theme, surface=self.surface, pointer=self._pointer, pointer_active=self._pointer_active)
 
     def _page_now(self) -> Page:
         # The kit caps the pixel ratio at 2: above that the glass costs more than it shows.

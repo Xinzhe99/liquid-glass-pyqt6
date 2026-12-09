@@ -126,7 +126,15 @@ from .digit_atlas import can_use_digit_atlas, pack_digits
 from .physics import LensState
 from .runtime import GlassRuntime, LensView, Page
 from .style import _parse_color
-from .tokens import GLASS_TOKENS, GlassTokens, theme_version
+from .tokens import (
+    GLASS_TOKENS,
+    GlassTokens,
+    bump_theme_version,
+    resolve_theme_name,
+    theme_version,
+    unwatch_system_theme,
+    watch_system_theme,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -146,8 +154,10 @@ def set_animation_clock(fn) -> None:
 
 def _tokens_of(widget: QWidget) -> GlassTokens:
     theme = widget.property("liquidTheme")
-    if not isinstance(theme, str) or theme not in GLASS_TOKENS:
+    if not isinstance(theme, str):
         theme = getattr(widget, "_liquid_theme", None)
+    if isinstance(theme, str):
+        theme = resolve_theme_name(theme)
     if not isinstance(theme, str) or theme not in GLASS_TOKENS:
         # No explicit theme: follow the widget palette (apply_glass sets it), so a
         # standalone Liquid widget on a light window gets light glass, not dark.
@@ -1795,7 +1805,9 @@ class GlassHost(QObject):
     def __init__(self, window: QWidget, *, theme: str = "dark", accent: str | QColor | None = None) -> None:
         super().__init__(window)
         self.window = window
-        self.theme = theme if theme in GLASS_TOKENS else "dark"
+        self._requested_theme = theme
+        resolved = resolve_theme_name(theme)
+        self.theme = resolved if resolved in GLASS_TOKENS else "dark"
         self.accent = QColor(accent) if accent is not None else None
         self._widgets: list[QWidget] = []
         self._backdrop: QImage | None = None
@@ -1811,6 +1823,15 @@ class GlassHost(QObject):
         self.overlay.raise_()
         window.installEventFilter(self)
         GlassHost._by_window[window] = self
+        if theme in ("auto", "system"):
+            host_ref = weakref.ref(self)
+
+            def _on_system_theme(_ref=host_ref) -> None:
+                host = _ref()
+                if host is not None:
+                    host._on_system_theme_changed()
+
+            watch_system_theme(self, _on_system_theme)
 
     @classmethod
     def for_window(cls, window: QWidget, **kwargs) -> GlassHost:
@@ -1818,6 +1839,48 @@ class GlassHost(QObject):
         if existing is not None:
             return existing
         return cls(window, **kwargs)
+
+    def _on_system_theme_changed(self) -> None:
+        """Follow an OS colour-scheme change while theme is auto/system."""
+        if self._requested_theme not in ("auto", "system"):
+            unwatch_system_theme(self)
+            return
+        resolved = resolve_theme_name(self._requested_theme)
+        if resolved in GLASS_TOKENS and resolved != self.theme:
+            self.theme = resolved
+            for w in list(self._widgets):
+                try:
+                    w.setProperty("liquidTheme", resolved)
+                    w.update()
+                except (RuntimeError, TypeError):
+                    pass
+            bump_theme_version()
+            self.window.update()
+            self.schedule_update()
+
+    def set_theme(self, theme: str) -> None:
+        """Set the host theme (``"auto"``/``"system"`` follow the OS scheme)."""
+        self._requested_theme = theme
+        resolved = resolve_theme_name(theme)
+        self.theme = resolved if resolved in GLASS_TOKENS else "dark"
+        if theme in ("auto", "system"):
+            host_ref = weakref.ref(self)
+
+            def _on_system_theme(_ref=host_ref) -> None:
+                host = _ref()
+                if host is not None:
+                    host._on_system_theme_changed()
+
+            watch_system_theme(self, _on_system_theme)
+        else:
+            unwatch_system_theme(self)
+        for w in list(self._widgets):
+            try:
+                w.setProperty("liquidTheme", self.theme)
+            except (RuntimeError, TypeError):
+                pass
+        bump_theme_version()
+        self.schedule_update()
 
     # -- registration ----------------------------------------------------------
     def register(self, widget: QWidget) -> None:
