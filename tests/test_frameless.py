@@ -7,6 +7,7 @@ import unittest
 
 from liquid_glass import LiquidFramelessWindow, LiquidTitleBar, enable_native_backdrop
 from liquid_glass._qt import QApplication, QLabel, QMouseEvent, QPoint, QPushButton, Qt, QWidget
+from liquid_glass.frameless import _WindowCaptionButton
 
 
 def mouse_event(kind, pos: QPoint, buttons=Qt.MouseButton.NoButton):
@@ -105,30 +106,51 @@ class FramelessTest(unittest.TestCase):
             min_pos = bar.min_btn.mapTo(bar, bar.min_btn.rect().center())
             self.assertFalse(bar._blank_at(min_pos))
 
-    def test_close_button_qss_valid_and_themed(self) -> None:
+    def test_close_button_is_vector_drawn_and_themed(self) -> None:
         bar = LiquidTitleBar()
         self.addCleanup(bar.deleteLater)
+        # Default bar is invisible: title text is low-alpha (165).
+        self.assertEqual(bar._style, "invisible")
         if bar.close_btn is not None:
-            sheet = bar.close_btn.styleSheet()
-            self.assertEqual(sheet.count("{"), sheet.count("}"))
-            self.assertIn("border-radius", sheet)
-            self.assertIn("border: none", sheet)
-        bar.apply_theme(False)
-        self.assertIn("#1d1d1f", bar.title_label.styleSheet())
+            self.assertIsInstance(bar.close_btn, _WindowCaptionButton)
+            self.assertIsInstance(bar.close_btn, QPushButton)
+            self.assertEqual(bar.close_btn.text(), "")
+            self.assertEqual(bar.close_btn.kind, "close")
+            self.assertEqual(bar.close_btn.styleSheet(), "")
+            self.assertTrue(bar.close_btn.testAttribute(Qt.WidgetAttribute.WA_Hover))
+            self.assertEqual((bar.close_btn.width(), bar.close_btn.height()), (44, 30))
         if bar.min_btn is not None:
-            self.assertIn("rgba(0,0,0,22)", bar.min_btn.styleSheet())
+            self.assertIsInstance(bar.min_btn, _WindowCaptionButton)
+            self.assertEqual(bar.min_btn.kind, "min")
+        if bar.max_btn is not None:
+            self.assertIsInstance(bar.max_btn, _WindowCaptionButton)
+            self.assertEqual(bar.max_btn.kind, "max")
+            bar.max_btn.set_kind("restore")
+            self.assertEqual(bar.max_btn.kind, "restore")
+            bar.max_btn.set_kind("max")
+            self.assertEqual(bar.max_btn.kind, "max")
+        bar.apply_theme(False)
+        self.assertFalse(bar._dark)
+        self.assertIn("rgba(29,29,31,165)", bar.title_label.styleSheet())
+        if bar.min_btn is not None:
+            self.assertFalse(bar.min_btn._dark)
+        if bar.close_btn is not None:
+            self.assertFalse(bar.close_btn._dark)
         bar.apply_theme(True)
-        self.assertIn("#f5f5f7", bar.title_label.styleSheet())
+        self.assertTrue(bar._dark)
+        self.assertIn("rgba(245,245,247,165)", bar.title_label.styleSheet())
+        if bar.close_btn is not None:
+            self.assertTrue(bar.close_btn._dark)
 
     def test_window_set_theme_syncs_title_bar(self) -> None:
         win = LiquidFramelessWindow(theme="dark")
         self.addCleanup(win.deleteLater)
         win.set_theme("light")
         self.assertEqual(win.property("liquidTheme"), "light")
-        self.assertIn("#1d1d1f", win.title_bar.title_label.styleSheet())
+        self.assertIn("rgba(29,29,31,165)", win.title_bar.title_label.styleSheet())
         win.set_theme("dark")
         self.assertEqual(win.property("liquidTheme"), "dark")
-        self.assertIn("#f5f5f7", win.title_bar.title_label.styleSheet())
+        self.assertIn("rgba(245,245,247,165)", win.title_bar.title_label.styleSheet())
         from liquid_glass._qt import QPalette
 
         self.assertEqual(win.palette().color(QPalette.ColorRole.Window).name(), "#17181c")
@@ -145,15 +167,32 @@ class FramelessTest(unittest.TestCase):
         self.assertEqual(win._content_host.height(), 480)  # content runs under the bar
         self.assertEqual(win.title_bar.y(), 0)
 
-    def test_title_bar_fill_is_translucent(self) -> None:
-        bar = LiquidTitleBar(title="Glass")
-        self.addCleanup(bar.deleteLater)
-        bar.resize(320, 38)
-        bar.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        bar.show()
-        self.app.processEvents()
-        img = bar.grab().toImage()
-        self.assertLess(img.pixelColor(6, 6).alpha(), 255)
+    def test_title_bar_paint_modes(self) -> None:
+        alphas: dict[str, tuple[int, int]] = {}
+        for style in ("invisible", "frosted", "solid"):
+            bar = LiquidTitleBar(title="Glass", style=style)
+            self.addCleanup(bar.deleteLater)
+            bar.resize(320, 38)
+            bar.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            bar.show()
+            self.app.processEvents()
+            img = bar.grab().toImage()
+            alphas[style] = (img.pixelColor(6, 6).alpha(), img.pixelColor(6, 37).alpha())
+            bar.close()
+        # Invisible paints nothing at all; the other modes are translucent
+        # frost fills (solid stronger than frosted), never opaque.
+        self.assertEqual(alphas["invisible"], (0, 0))
+        self.assertGreater(alphas["frosted"][0], 0)
+        self.assertLess(alphas["frosted"][0], 255)
+        self.assertGreater(alphas["solid"][0], alphas["frosted"][0])
+        self.assertLess(alphas["solid"][0], 255)
+
+    def test_frameless_window_defaults_to_invisible_overlay(self) -> None:
+        win = LiquidFramelessWindow(title="App", theme="dark")
+        self.addCleanup(win.deleteLater)
+        self.assertTrue(win._overlay_title_bar)
+        self.assertEqual(win.title_bar_style, "invisible")
+        self.assertEqual(win.title_bar._style, "invisible")
 
     def test_enable_native_backdrop_never_raises(self) -> None:
         widget = QWidget()
