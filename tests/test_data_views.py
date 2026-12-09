@@ -142,6 +142,75 @@ class DataViewsTest(unittest.TestCase):
         self.assertEqual(menu.windowOpacity(), 1.0)
         menu.hide()
 
+    def test_header_text_not_covered_by_frost(self) -> None:
+        from PyQt6.QtCore import QRect
+        from PyQt6.QtGui import QColor, QImage, QPainter, QStandardItemModel
+
+        header = LiquidHeaderView(Qt.Orientation.Horizontal)
+        self.addCleanup(header.deleteLater)
+        model = QStandardItemModel(1, 2)
+        model.setHeaderData(0, Qt.Orientation.Horizontal, "VisibleName")
+        model.setHeaderData(1, Qt.Orientation.Horizontal, "Second")
+        header.setModel(model)
+        header.resize(240, 28)
+        img = QImage(240, 28, QImage.Format.Format_ARGB32)
+        img.fill(QColor("#202228"))
+        painter = QPainter(img)
+        try:
+            header.paintSection(painter, QRect(0, 0, 120, 28), 0)
+        finally:
+            painter.end()
+        bright = 0
+        for y in range(img.height()):
+            for x in range(img.width()):
+                if img.pixelColor(x, y).red() > 200:
+                    bright += 1
+        self.assertGreater(bright, 20, "header text pixels should survive the frost fill")
+
+    def test_overlay_bar_wakes_at_viewport_edge_without_graphics_effect(self) -> None:
+        from PyQt6.QtCore import QPointF
+        from PyQt6.QtGui import QMouseEvent
+
+        lst = LiquidListWidget()
+        self.addCleanup(lst.deleteLater)
+        lst.addItems([f"row {i}" for i in range(60)])
+        lst.resize(240, 120)
+        lst.show()
+        self.app.processEvents()
+        bar = lst._liquid_overlay_bars[0]
+        self.assertIsNone(bar.graphicsEffect())
+        bar._apply_opacity(0.0, immediate=True)
+        self.assertFalse(bar.isVisible())
+        viewport = lst.viewport()
+        event = QMouseEvent(
+            QMouseEvent.Type.MouseMove,
+            QPointF(viewport.width() - 2, 12),
+            QPointF(viewport.width() - 2, 12),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        self.app.sendEvent(viewport, event)
+        self.assertTrue(bar.isVisible())
+
+    def test_animate_enter_repeated_calls_do_not_drift(self) -> None:
+        from liquid_glass.data_views import animate_enter, stop_enter_animation
+
+        set_reduced_motion(False)
+        self.addCleanup(set_reduced_motion, None)
+        menu = LiquidMenu()
+        self.addCleanup(menu.deleteLater)
+        menu.addAction("Copy")
+        menu.move(200, 200)
+        menu.show()
+        stop_enter_animation(menu)  # settle the showEvent animation at its target
+        home = menu.pos()
+        for _ in range(3):
+            animate_enter(menu, slide=True)
+        stop_enter_animation(menu)
+        self.assertEqual(menu.pos(), home)
+        menu.hide()
+
     def test_install_liquid_glass_marks_data_view(self) -> None:
         window = QWidget()
         self.addCleanup(window.deleteLater)

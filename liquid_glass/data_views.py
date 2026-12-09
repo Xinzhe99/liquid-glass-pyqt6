@@ -15,8 +15,8 @@ from ._qt import (
     QColor,
     QEasingCurve,
     QEvent,
+    QFontMetricsF,
     QFrame,
-    QGraphicsOpacityEffect,
     QHeaderView,
     QLinearGradient,
     QModelIndex,
@@ -119,7 +119,6 @@ class LiquidHeaderView(QHeaderView):
     def paintSection(self, painter: QPainter | None, rect: QRect, logical_index: int) -> None:
         if painter is None:
             return
-        super().paintSection(painter, rect, logical_index)
         tokens, _accent, dark = _view_tokens(self)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -128,8 +127,13 @@ class LiquidHeaderView(QHeaderView):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(frost)
         painter.fillRect(rect, frost)
+        # Hairlines: bottom rule + faint right column separator.
         painter.setBrush(QColor(255, 255, 255, 46 if dark else 120))
         painter.fillRect(QRect(rect.left(), rect.bottom() - 1, rect.width(), 1), painter.brush())
+        painter.setBrush(QColor(255, 255, 255, 26 if dark else 70))
+        painter.fillRect(QRect(rect.right() - 1, rect.top(), 1, rect.height()), painter.brush())
+        # Header text (reserved room for the single sort triangle at the right).
+        self._draw_section_text(painter, rect, logical_index, tokens)
         if self.isSortIndicatorShown() and logical_index == self.sortIndicatorSection():
             cx = rect.right() - 10
             cy = rect.center().y()
@@ -141,6 +145,28 @@ class LiquidHeaderView(QHeaderView):
             painter.setBrush(QColor(tokens.text_muted))
             painter.drawPolygon(points)
         painter.restore()
+
+    def _draw_section_text(self, painter: QPainter, rect: QRect, logical_index: int, tokens) -> None:
+        model = self.model()
+        if model is None:
+            return
+        text = str(model.headerData(logical_index, self.orientation(), Qt.ItemDataRole.DisplayRole) or "")
+        if not text:
+            return
+        reserve = 18 if (self.isSortIndicatorShown() and logical_index == self.sortIndicatorSection()) else 8
+        align: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        raw_align = model.headerData(logical_index, self.orientation(), Qt.ItemDataRole.TextAlignmentRole)
+        if isinstance(raw_align, int):
+            try:
+                align = Qt.AlignmentFlag(raw_align) | Qt.AlignmentFlag.AlignVCenter
+            except ValueError:
+                pass
+        fm = QFontMetricsF(painter.font())
+        avail = max(0, rect.width() - reserve - 8)
+        shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, avail)
+        text_rect = QRectF(rect.left() + 8, rect.top(), max(0, rect.width() - reserve - 8), rect.height())
+        painter.setPen(QColor(tokens.text))
+        painter.drawText(text_rect, align, shown)
 
 
 class LiquidOverlayScrollBar(QScrollBar):
@@ -160,12 +186,12 @@ class LiquidOverlayScrollBar(QScrollBar):
         self._bar_width = 4.0
         self._dragging = False
         self._drag_offset = 0.0
-        self._effect = QGraphicsOpacityEffect(self)
-        self._effect.setOpacity(float(self.idle_opacity))
-        self.setGraphicsEffect(self._effect)
-        self._fade_anim = QPropertyAnimation(self._effect, b"opacity", self)
+        self._opacity = float(self.idle_opacity)
+        self._fade_anim = QVariantAnimation(self)
         self._fade_anim.setDuration(120)
         self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade_anim.valueChanged.connect(self._on_fade_anim)
+        self._fade_anim.finished.connect(self._on_fade_finished)
         self._width_anim = QVariantAnimation(self)
         self._width_anim.setDuration(120)
         self._width_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -181,6 +207,7 @@ class LiquidOverlayScrollBar(QScrollBar):
             self._bind_native(scroll_area)
             vp = scroll_area.viewport()
             if vp is not None:
+                vp.setMouseTracking(True)
                 vp.installEventFilter(self)
             self.position_overlay()
             self._sync_from_native()
@@ -230,7 +257,7 @@ class LiquidOverlayScrollBar(QScrollBar):
     def _on_native_range(self, minimum: int, maximum: int) -> None:
         self.setRange(minimum, maximum)
         self.position_overlay()
-        self.setVisible(maximum > minimum and self._effect.opacity() > float(self.idle_opacity))
+        self.setVisible(maximum > minimum and self._opacity > float(self.idle_opacity))
         if maximum <= minimum:
             self._hide_timer.stop()
             self._apply_opacity(0.0, immediate=True)
@@ -260,19 +287,38 @@ class LiquidOverlayScrollBar(QScrollBar):
             self.setGeometry(4, int(viewport.height() - w - 2), max(1, viewport.width() - 8), max(1, round(w)))
 
     def eventFilter(self, watched, event) -> bool:
-        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
-            self.position_overlay()
+        if watched is self.parentWidget():
+            if event.type() == QEvent.Type.Resize:
+                self.position_overlay()
+            elif event.type() == QEvent.Type.MouseMove:
+                pos = event.position()
+                if self._vertical:
+                    if pos.x() >= watched.width() - 18:
+                        self._wake()
+                elif pos.y() >= watched.height() - 18:
+                    self._wake()
+            elif event.type() == QEvent.Type.Wheel:
+                self._wake()
         return super().eventFilter(watched, event)
+
+    def _on_fade_anim(self, value) -> None:
+        self._opacity = float(value)
+        self.update()
+
+    def _on_fade_finished(self) -> None:
+        if self._opacity <= 0.01:
+            self.setVisible(False)
 
     def _apply_opacity(self, target: float, *, immediate: bool = False) -> None:
         if immediate or is_reduced_motion():
             self._fade_anim.stop()
-            self._effect.setOpacity(target)
+            self._opacity = target
             self.setVisible(target > 0.0 and self.maximum() > self.minimum())
+            self.update()
             return
         self.setVisible(True)
         self._fade_anim.stop()
-        self._fade_anim.setStartValue(self._effect.opacity())
+        self._fade_anim.setStartValue(self._opacity)
         self._fade_anim.setEndValue(target)
         self._fade_anim.start()
 
@@ -385,6 +431,7 @@ class LiquidOverlayScrollBar(QScrollBar):
         if self.maximum() <= self.minimum():
             return
         painter = QPainter(self)
+        painter.setOpacity(self._opacity)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         _tokens, accent, dark = _view_tokens(self._area) if self._area is not None else _view_tokens(self.parentWidget())
@@ -461,12 +508,7 @@ def animate_enter(widget: QWidget, *, slide: bool = False):
     Returns the running animation (also stored as ``widget._enter_anim`` so it
     cannot be garbage-collected), or None under reduced motion.
     """
-    old = getattr(widget, "_enter_anim", None)
-    if old is not None:
-        try:
-            old.stop()
-        except (RuntimeError, AttributeError):
-            pass
+    _reset_enter(widget)
     if is_reduced_motion():
         try:
             widget.setWindowOpacity(1.0)
@@ -479,14 +521,16 @@ def animate_enter(widget: QWidget, *, slide: bool = False):
     fade.setEasingCurve(QEasingCurve.Type.OutCubic)
     fade.setStartValue(0.0)
     fade.setEndValue(1.0)
+    target_pos = widget.pos()
+    widget._enter_target_pos = target_pos
     animations = [fade]
     if slide:
-        start_pos = widget.pos() + QPoint(0, -6)
+        start_pos = target_pos + QPoint(0, -6)
         slide_anim = QPropertyAnimation(widget, b"pos", widget)
         slide_anim.setDuration(140)
         slide_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         slide_anim.setStartValue(start_pos)
-        slide_anim.setEndValue(widget.pos())
+        slide_anim.setEndValue(target_pos)
         animations.append(slide_anim)
     anim: QPropertyAnimation | QParallelAnimationGroup
     if len(animations) == 1:
@@ -505,13 +549,29 @@ def animate_enter(widget: QWidget, *, slide: bool = False):
     return anim
 
 
-def stop_enter_animation(widget: QWidget) -> None:
+def _reset_enter(widget: QWidget) -> None:
+    """Stop a running entrance and restore its target position/opacity."""
     anim = getattr(widget, "_enter_anim", None)
     if anim is not None:
         try:
             anim.stop()
         except (RuntimeError, AttributeError):
             pass
+    target = getattr(widget, "_enter_target_pos", None)
+    try:
+        if target is not None:
+            widget.move(target)
+        widget.setWindowOpacity(1.0)
+    except (RuntimeError, AttributeError, TypeError):
+        pass
+
+
+def stop_enter_animation(widget: QWidget) -> None:
+    _reset_enter(widget)
+    try:
+        widget._enter_anim = None
+    except (RuntimeError, AttributeError):
+        pass
 
 
 __all__ = [
