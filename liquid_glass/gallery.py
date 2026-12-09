@@ -399,9 +399,9 @@ class Demo:
         self.scene.resize(W, H)
         # Frameless immersive window (P1) instead of the white OS title bar:
         # dark Mica backdrop + glass title bar above the GL scene.
-        self.window = LiquidFramelessWindow(title="Liquid Glass for PyQt6", theme=THEME)
+        self.window = LiquidFramelessWindow(title="Liquid Glass for PyQt6", theme=THEME, overlay_title_bar=True)
         self.window.setCentralWidget(self.scene)
-        self.window.resize(W, H + 38)
+        self.window.resize(W, H)
 
     def goto(self, name: str) -> None:
         controls, _labels, paint = PAGES[name](self.goto)

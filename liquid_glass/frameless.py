@@ -14,7 +14,20 @@ import ctypes
 import sys
 import weakref
 
-from ._qt import QHBoxLayout, QLabel, QMouseEvent, QPoint, QPushButton, QRect, Qt, QWidget
+from ._qt import (
+    QColor,
+    QHBoxLayout,
+    QLabel,
+    QLinearGradient,
+    QMouseEvent,
+    QPainter,
+    QPoint,
+    QPushButton,
+    QRect,
+    QRectF,
+    Qt,
+    QWidget,
+)
 from .qt_widgets import LiquidMainWindow
 from .tokens import resolve_theme_name, unwatch_system_theme, watch_system_theme
 
@@ -134,6 +147,7 @@ class LiquidTitleBar(QWidget):
         super().__init__(parent)
         self.setFixedHeight(height)
         self.setAutoFillBackground(False)
+        self._dark = True
         self._drag_offset: QPoint | None = None
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -173,8 +187,32 @@ class LiquidTitleBar(QWidget):
             self.close_btn = self._window_button("×", "Close window", self._on_close)
         self.apply_theme(True)
 
+    def paintEvent(self, e) -> None:
+        # Translucent frosted-glass fill: the page/desktop behind the bar
+        # shows through (Mica on Windows, the scene itself in overlay mode).
+        super().paintEvent(e)
+        rect = QRectF(self.rect())
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if self._dark:
+            painter.fillRect(rect, QColor(14, 16, 22, 110))
+            grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+            grad.setColorAt(0.0, QColor(255, 255, 255, 38))
+            grad.setColorAt(1.0, QColor(255, 255, 255, 8))
+            painter.fillRect(rect, grad)
+            painter.fillRect(QRectF(0, rect.bottom() - 1, rect.width(), 1), QColor(255, 255, 255, 64))
+        else:
+            painter.fillRect(rect, QColor(255, 255, 255, 150))
+            grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+            grad.setColorAt(0.0, QColor(255, 255, 255, 90))
+            grad.setColorAt(1.0, QColor(255, 255, 255, 30))
+            painter.fillRect(rect, grad)
+            painter.fillRect(QRectF(0, rect.bottom() - 1, rect.width(), 1), QColor(0, 0, 0, 28))
+        painter.end()
+
     def apply_theme(self, dark: bool) -> None:
         """Paint the title/buttons for a dark or light window theme."""
+        self._dark = dark
         fg = "#f5f5f7" if dark else "#1d1d1f"
         hover_bg = "rgba(255,255,255,46)" if dark else "rgba(0,0,0,22)"
         self.title_label.setStyleSheet(f"QLabel {{ color: {fg}; background: transparent; }}")
@@ -312,6 +350,7 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         backdrop: str = "mica",
         theme: str = "auto",
         use_native_frame_on_macos: bool = True,
+        overlay_title_bar: bool = False,
         parent: QWidget | None = None,
         **kwargs,
     ) -> None:
@@ -327,15 +366,23 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         if not on_mac_native:
             self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
 
+        self._overlay_title_bar = overlay_title_bar
+        if sys.platform == "win32":
+            # Let the DWM system backdrop (Mica/Acrylic) show through the
+            # title-bar strip instead of an opaque palette fill.
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._central = QWidget(self)
+        self._central.setAutoFillBackground(False)
         from ._qt import QVBoxLayout
 
         central_layout = QVBoxLayout(self._central)
         central_layout.setContentsMargins(0, 0, 0, 0)
         central_layout.setSpacing(0)
         self.title_bar = LiquidTitleBar(self._central, title=title)
-        central_layout.addWidget(self.title_bar)
+        if not overlay_title_bar:
+            central_layout.addWidget(self.title_bar)
         self._content_host = QWidget(self._central)
+        self._content_host.setAutoFillBackground(False)
         self._content_layout = QVBoxLayout(self._content_host)
         self._content_layout.setContentsMargins(0, 0, 0, 0)
         self._content_layout.setSpacing(0)
@@ -416,6 +463,17 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
     def showEvent(self, e) -> None:
         super().showEvent(e)
         self._sync_backdrop()
+        if self._overlay_title_bar:
+            self._place_overlay_title_bar()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        if self._overlay_title_bar:
+            self._place_overlay_title_bar()
+
+    def _place_overlay_title_bar(self) -> None:
+        self.title_bar.setGeometry(0, 0, self.width(), self.title_bar.height())
+        self.title_bar.raise_()
 
     # -- edge resizing ---------------------------------------------------------
     def _resize_edges(self, pos: QPoint) -> Qt.Edge | None:

@@ -133,6 +133,28 @@ class FramelessTest(unittest.TestCase):
 
         self.assertEqual(win.palette().color(QPalette.ColorRole.Window).name(), "#17181c")
 
+    def test_overlay_title_bar_floats_over_content(self) -> None:
+        win = LiquidFramelessWindow(theme="dark", overlay_title_bar=True)
+        self.addCleanup(win.deleteLater)
+        content = QLabel("body")
+        win.setCentralWidget(content)
+        win.resize(640, 480)
+        win.show()
+        self.app.processEvents()
+        self.assertEqual(win.title_bar.width(), 640)
+        self.assertEqual(win._content_host.height(), 480)  # content runs under the bar
+        self.assertEqual(win.title_bar.y(), 0)
+
+    def test_title_bar_fill_is_translucent(self) -> None:
+        bar = LiquidTitleBar(title="Glass")
+        self.addCleanup(bar.deleteLater)
+        bar.resize(320, 38)
+        bar.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        bar.show()
+        self.app.processEvents()
+        img = bar.grab().toImage()
+        self.assertLess(img.pixelColor(6, 6).alpha(), 255)
+
     def test_enable_native_backdrop_never_raises(self) -> None:
         widget = QWidget()
         self.addCleanup(widget.deleteLater)
