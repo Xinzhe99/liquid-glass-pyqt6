@@ -60,7 +60,7 @@ default (pass `samples=4` to restore 4× MSAA) — see Changed below.
 ### Added
 
 - **Phase 2 performance ceiling** (M0–M6): GL timer ring + instanced/atlas
-  batching (~3 draw calls/frame for the whole gallery), procedural GPU
+  batching (4 draw calls/frame for the whole gallery), procedural GPU
   tracks and digit sprites (zero uploads while sliders/switches animate),
   the whole-widget composed pixmap cache, dual-track page textures with
   `RenderQuality` tiers (ULTRA/BALANCED/PERFORMANCE), a 64x1 optics LUT and
@@ -88,6 +88,20 @@ default (pass `samples=4` to restore 4× MSAA) — see Changed below.
   library (and its tests) run unchanged on PyQt6 or PySide6
   (`pip install --no-deps liquid-glass-pyqt6 && pip install PySide6`), with
   a dedicated CI job.
+- **Unified native-widget styling**: `LiquidGlassMixin.configure(...)` sets theme,
+  accent, radius, corner style, variant, tone, frost/rim multipliers, specular
+  follow, GL assist and per-widget `GlassOptics` in one chainable call, honoured by
+  both the QPainter path and the `GlassOverlay` lens; `set_liquid_theme("auto")`
+  now resolves the OS scheme instead of silently falling back to dark.
+- **Invisible overlay title bar** on `LiquidFramelessWindow`: a transparent caption
+  row with vector minimise/maximise/close buttons floating over the content, plus
+  Windows 10, Snap Layouts and Wayland/X11 drag fixes.
+- **Formal verification suites**: property tests for 16 historical bugs and 12
+  implicit invariants (`tests/test_properties_bugs.py`,
+  `tests/test_invariants_formal.py`), recorded in `docs/internal/INVARIANTS_PROOF.md`;
+  their two counterexamples (PyQt6 `qimage_ptr` keep-alive, optics-LUT accuracy)
+  are fixed in this release.
+
 
 ### Added (pre-0.2.0 groundwork)
 
