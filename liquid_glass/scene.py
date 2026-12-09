@@ -174,7 +174,13 @@ class GlassScene(QOpenGLWidget):
     def _page_now(self) -> Page:
         # The kit caps the pixel ratio at 2: above that the glass costs more than it shows.
         dpr = max(1.0, min(self.devicePixelRatioF(), 2.0))
-        if self._page is None or self._page.width != self.width() or self._page.height != self.height() or self._page.dpr != dpr:
+        if (
+            self._page is None
+            or self._page.width != self.width()
+            or self._page.height != self.height()
+            or self._page.dpr != dpr
+            or self._page.paint is not self.paint_page
+        ):
             self._page = Page(width=float(self.width()), height=float(self.height()), dpr=dpr, theme=self.theme, surface=self.surface, paint=self.paint_page)
         self._page.theme = self.theme
         self._page.surface = self.surface

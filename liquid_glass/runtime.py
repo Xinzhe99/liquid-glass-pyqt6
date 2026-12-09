@@ -229,6 +229,10 @@ class GlassRuntime:
         gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
         self.page_tex = 0
         self.page_key = None
+        # Strong ref to the last rendered Page (slots classes cannot be weakly
+        # referenced on Python 3.10); replaced on the next render, and its CPU
+        # image is normally already released, so retention is cheap.
+        self._last_page: Page | None = None
         self._disposed = False
         # Backdrop-capture resources, created lazily by the first overlay lens.
         self._backdrop_fbo = 0
@@ -302,6 +306,8 @@ class GlassRuntime:
         if self.vao.value:
             gl.glDeleteVertexArrays(1, (ctypes.c_uint * 1)(self.vao.value))
         self.page_tex = 0
+        self._last_page = None
+        self.page_key = None
         self._dummy_tex = 0
         self.lens_cache.clear()
         self._back_scratch = None
@@ -453,9 +459,14 @@ class GlassRuntime:
         # all the shader needs, and a full-window QImage is tens of MB of dead RAM.
         # The stored key switches to the version-only form after release, so later
         # frames recognize the uploaded texture without regenerating the image.
+        # Page identity matters too: a *new* Page object (scene.set_content) starts
+        # at version 0 again, so version+size alone would falsely hit the previous
+        # page's texture and leave its painting ghosted under the new controls.
+        same_page = self._last_page is page
+        self._last_page = page
         if page.image is not None:
             key = (page.version, page.image.cacheKey(), dev_w, dev_h)
-            page_changed = key != self.page_key
+            page_changed = (not same_page) or key != self.page_key
             if page_changed:
                 self.page_tex = self._upload(self.page_tex, page.image, True)
                 if page.keep_image:
@@ -465,7 +476,7 @@ class GlassRuntime:
                     self.page_key = (page.version, None, dev_w, dev_h)
         else:
             key = (page.version, None, dev_w, dev_h)
-            page_changed = key != self.page_key
+            page_changed = (not same_page) or key != self.page_key
             if page_changed:
                 # Version/size changed while the image was released: regenerate once.
                 self.page_key = key

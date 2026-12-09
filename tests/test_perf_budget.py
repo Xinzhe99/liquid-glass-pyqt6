@@ -8,7 +8,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from PyQt6.QtCore import QPointF
+from PyQt6.QtCore import QPointF, QRectF
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QApplication
 
@@ -80,6 +80,33 @@ class RuntimeBudgetTest(unittest.TestCase):
             cache = rt.lens_cache.get(view.key)
             if cache is not None:
                 self.assertEqual(cache.back_tex, 0, "paints_back=False control allocated a back texture")
+
+    def test_new_page_object_reuploads(self) -> None:
+        # Regression: a fresh Page (version back to 0, same size) after releasing
+        # the previous page's CPU image must not reuse the old page texture --
+        # that ghosted the first gallery page under every following page.
+        from liquid_glass.offscreen import offscreen_runtime
+
+        def solid(color: str):
+            return lambda p: p.fillRect(QRectF(0, 0, 320, 200), QColor(color))
+
+        red = Page(width=320, height=200, dpr=1.0, theme="dark", surface=QColor("#101216"), paint=solid("#ff0000"))
+        blue = Page(width=320, height=200, dpr=1.0, theme="dark", surface=QColor("#101216"), paint=solid("#0000ff"))
+        try:
+            with offscreen_runtime(320, 200) as off:
+                off.runtime.render(red)
+                c1 = off.to_image().pixelColor(160, 100)
+                off.runtime.render(blue)
+                c2 = off.to_image().pixelColor(160, 100)
+                off.runtime.render(blue)
+                c3 = off.to_image().pixelColor(160, 100)
+        except RuntimeError as e:  # pragma: no cover
+            self.skipTest(str(e))
+        self.assertGreater(c1.red(), 200)
+        self.assertLess(c1.blue(), 60)
+        self.assertGreater(c2.blue(), 200, "new Page must re-upload its own painting, not ghost the old one")
+        self.assertLess(c2.red(), 60)
+        self.assertGreater(c3.blue(), 200, "re-render of the same Page still draws from its texture")
 
     def test_scene_dispose_releases_gl_objects(self) -> None:
         # Regression: PyQt6 makeCurrent() returns None, so _dispose_runtime used
