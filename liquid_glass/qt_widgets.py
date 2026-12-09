@@ -104,7 +104,6 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QStyle,
     QStyleOptionButton,
-    QStyleOptionProgressBar,
     QStyleOptionSlider,
     QTabBar,
     QTableView,
@@ -126,7 +125,7 @@ from . import gl as _glmod
 from .physics import LensState
 from .runtime import GlassRuntime, LensView, Page
 from .style import _parse_color
-from .tokens import GLASS_TOKENS, GlassTokens
+from .tokens import GLASS_TOKENS, GlassTokens, theme_version
 
 _logger = logging.getLogger(__name__)
 
@@ -218,6 +217,47 @@ class _GlassPixmapCache:
             self._bytes -= evicted.width() * evicted.height() * 4
         self._cache[key] = pix
         self._bytes += size
+
+
+class _ComposedWidgetCache:
+    """Whole-widget composed surface LRU cache (16 MB cap): glass + text + icon
+    + indicators + focus ring rasterized once, then 1 blit per paint."""
+
+    def __init__(self, max_bytes: int = 16 * 1024 * 1024) -> None:
+        from collections import OrderedDict
+
+        self._cache: OrderedDict[tuple, QPixmap] = OrderedDict()
+        self._bytes = 0
+        self.max_bytes = max_bytes
+
+    def get(self, key: tuple) -> QPixmap | None:
+        pix = self._cache.pop(key, None)
+        if pix is not None:
+            self._cache[key] = pix
+        return pix
+
+    def put(self, key: tuple, pix: QPixmap) -> None:
+        old = self._cache.pop(key, None)
+        if old is not None:
+            self._bytes -= old.width() * old.height() * 4
+        size = pix.width() * pix.height() * 4
+        if size <= 0 or size > self.max_bytes:
+            return
+        while self._bytes + size > self.max_bytes and self._cache:
+            _k, evicted = self._cache.popitem(last=False)
+            self._bytes -= evicted.width() * evicted.height() * 4
+        self._cache[key] = pix
+        self._bytes += size
+
+    def clear(self) -> None:
+        self._cache.clear()
+        self._bytes = 0
+
+    def __len__(self) -> int:
+        return len(self._cache)
+
+
+_COMPOSED_WIDGET_CACHE = _ComposedWidgetCache()
 
 
 _GLASS_PIXMAP_CACHE = _GlassPixmapCache()
@@ -431,6 +471,53 @@ class LiquidGlassMixin:
         p.drawRoundedRect(rect.adjusted(1.5, 1.5, -1.5, -1.5), max(2.0, radius), max(2.0, radius))
         p.restore()
 
+    def _theme_cache_version(self) -> tuple:
+        return (theme_version(), self.property("liquidTheme"), self.property("liquidAccent"))
+
+    def _paint_composed(self, e, state_key: tuple, draw_fn) -> None:
+        """Fast-path whole-widget paint: 1 blit on cache hit, rasterize on miss.
+
+        ``draw_fn(painter)`` draws the complete widget (glass + content) in
+        widget-local coordinates. GL-assisted mode draws it live instead
+        (the overlay owns the glass; draw_fn skips its own fill then).
+        """
+        w, h = self.width(), self.height()
+        if w <= 0 or h <= 0:
+            return
+        if getattr(self, "_gl_assisted", False):
+            p = QPainter(self)
+            draw_fn(p)
+            p.end()
+            return
+        dpr = max(self.devicePixelRatioF(), 1.0)
+        full_key = (
+            type(self).__name__,
+            w, h, round(dpr, 2),
+            self._theme_cache_version(),
+            self.isEnabled(),
+            self.hasFocus(),
+            state_key,
+        )
+        if getattr(self, "_composed_key", None) == full_key:
+            pix = getattr(self, "_composed_pix", None)
+        else:
+            pix = _COMPOSED_WIDGET_CACHE.get(full_key)
+            if pix is None:
+                pw, ph = max(1, round(w * dpr)), max(1, round(h * dpr))
+                pix = QPixmap(pw, ph)
+                pix.setDevicePixelRatio(dpr)
+                pix.fill(Qt.GlobalColor.transparent)
+                cp = QPainter(pix)
+                draw_fn(cp)
+                cp.end()
+                _COMPOSED_WIDGET_CACHE.put(full_key, pix)
+            self._composed_key = full_key
+            self._composed_pix = pix
+        if pix is not None:
+            p = QPainter(self)
+            p.drawPixmap(0, 0, pix)
+            p.end()
+
     def _liquid_frame_rect(self) -> QRectF:
         """Rect the rim should hug (frame sub-element for framed widgets)."""
         return QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -459,7 +546,15 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
         return self.objectName() in ("primaryButton",)
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        icon = self.icon()
+        state = (
+            self.text(), 0 if icon.isNull() else icon.cacheKey(), self.iconSize().width(), self.iconSize().height(),
+            self.isDown(), self.isFlat(), self.isCheckable() and self.isChecked(),
+            self._is_accent_fill(), self.underMouse(), self.font().key(),
+        )
+        self._paint_composed(e, state, self._paint_button_full)
+
+    def _paint_button_full(self, p: QPainter) -> None:
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         radius = min(rect.width(), rect.height()) / 2
         if not getattr(self, "_gl_assisted", False):
@@ -471,7 +566,6 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
             )
         self._draw_button_content(p, rect)
         self._paint_focus_rim(p, rect, radius)
-        p.end()
 
     def _draw_button_content(self, p: QPainter, rect: QRectF) -> None:
         p.save()
@@ -554,14 +648,22 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
         return bool(getattr(self, "_liquid_flat", False))
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        icon = self.icon()
+        state = (
+            self.text(), 0 if icon.isNull() else icon.cacheKey(),
+            getattr(self, "_liquid_tool_style", None) is Qt.ToolButtonStyle.ToolButtonTextUnderIcon,
+            self.isDown(), self.isChecked(), getattr(self, "_liquid_flat", False),
+            self.underMouse(), self.font().key(),
+        )
+        self._paint_composed(e, state, self._paint_tool_full)
+
+    def _paint_tool_full(self, p: QPainter) -> None:
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         radius = min(14.0, min(rect.width(), rect.height()) / 2)
         if not getattr(self, "_gl_assisted", False):
             self._paint_glass_fill(p, rect, radius, accent_fill=self.isChecked(), pressed=self.isDown(), flat=self.isFlat())
         self._draw_tool_content(p, rect)
         self._paint_focus_rim(p, rect, radius)
-        p.end()
 
     def _draw_tool_content(self, p: QPainter, rect: QRectF) -> None:
         p.save()
@@ -619,7 +721,14 @@ class LiquidCommandLinkButton(LiquidGlassMixin, QCommandLinkButton):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        icon = self.icon()
+        state = (
+            self.text(), self.description(), 0 if icon.isNull() else icon.cacheKey(),
+            self.isDown(), self.font().key(),
+        )
+        self._paint_composed(e, state, self._paint_link_full)
+
+    def _paint_link_full(self, p: QPainter) -> None:
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if not getattr(self, "_gl_assisted", False):
             self._paint_glass_fill(p, rect, 10.0, pressed=self.isDown(), flat=self.isFlat())
@@ -653,7 +762,6 @@ class LiquidCommandLinkButton(LiquidGlassMixin, QCommandLinkButton):
             p.drawText(QRectF(x, rect.y(), rect.right() - x - 8, rect.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
         p.restore()
         self._paint_focus_rim(p, rect, 10.0)
-        p.end()
 
 
 class LiquidSlider(LiquidGlassMixin, QSlider):
@@ -668,51 +776,65 @@ class LiquidSlider(LiquidGlassMixin, QSlider):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
+        # Layered: static track+ticks come from the composed cache; the fill and
+        # thumb (which move every frame while dragging) draw live on top.
+        state = (
+            self.orientation() is Qt.Orientation.Horizontal,
+            self.tickPosition(), self.tickInterval(), self.invertedAppearance(),
+        )
+        self._paint_composed(e, state, self._draw_slider_track)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        self._draw_slider_live(p)
+        p.end()
+
+    def _draw_slider_track(self, p: QPainter) -> None:
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        groove = QRectF(self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self))
+        horiz = self.orientation() == Qt.Orientation.Horizontal
+        tokens = _tokens_of(self)
+        track_c = _tok_color(tokens.track)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_with_alpha(track_c, 200 if self.isEnabled() else 110))
+        p.drawRoundedRect(groove, groove.height() / 2 if horiz else groove.width() / 2, groove.height() / 2 if horiz else groove.width() / 2)
+        if self.tickPosition() != QSlider.TickPosition.NoTicks and self.tickInterval() > 0:
+            p.setPen(QPen(QColor(_tokens_of(self).text_muted), 1.0))
+            span = self.maximum() - self.minimum()
+            steps = max(1, span // max(self.tickInterval(), 1))
+            for i in range(steps + 1):
+                frac = i / steps
+                if horiz:
+                    cx = groove.x() + frac * groove.width()
+                    y0 = groove.bottom() + 2 if self.tickPosition() in (QSlider.TickPosition.TicksBelow, QSlider.TickPosition.TicksBothSides) else groove.y() - 5
+                    _stroke_line(p, cx, y0, cx, y0 + 3)
+                else:
+                    cy = groove.y() + frac * groove.height()
+                    x0 = groove.right() + 2 if self.tickPosition() in (QSlider.TickPosition.TicksRight, QSlider.TickPosition.TicksBothSides) else groove.x() - 5
+                    _stroke_line(p, x0, cy, x0 + 3, cy)
+
+    def _draw_slider_live(self, p: QPainter) -> None:
         opt = QStyleOptionSlider()
         self.initStyleOption(opt)
         groove = QRectF(self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self))
         handle = QRectF(self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self))
         horiz = self.orientation() == Qt.Orientation.Horizontal
-        tokens = _tokens_of(self)
-        track_c = _tok_color(tokens.track)
         if not getattr(self, "_gl_assisted", False):
-            # Track + fill (not part of the GL lens; the thumb is the glass).
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_with_alpha(track_c, 200 if self.isEnabled() else 110))
-            p.drawRoundedRect(groove, groove.height() / 2 if horiz else groove.width() / 2, groove.height() / 2 if horiz else groove.width() / 2)
             fill_end = handle.center().x() if horiz else handle.center().y()
             if horiz:
-                # Fill from the minimum end (left, or right when inverted) to the thumb.
                 if self.invertedAppearance():
                     fill_rect = QRectF(fill_end, groove.y(), max(0.0, groove.right() - fill_end), groove.height())
                 else:
                     fill_rect = QRectF(groove.x(), groove.y(), max(0.0, fill_end - groove.x()), groove.height())
             else:
-                # Vertical: minimum is at the bottom unless inverted.
                 if self.invertedAppearance():
                     fill_rect = QRectF(groove.x(), groove.y(), groove.width(), max(0.0, fill_end - groove.y()))
                 else:
                     fill_rect = QRectF(groove.x(), fill_end, groove.width(), max(0.0, groove.bottom() - fill_end))
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_accent_of(self) if self.isEnabled() else _with_alpha(_accent_of(self), 120))
             r = (fill_rect.height() if horiz else fill_rect.width()) / 2
             p.drawRoundedRect(fill_rect, r, r)
-            # Ticks.
-            if self.tickPosition() != QSlider.TickPosition.NoTicks and self.tickInterval() > 0:
-                p.setPen(QPen(QColor(_tokens_of(self).text_muted), 1.0))
-                span = self.maximum() - self.minimum()
-                steps = max(1, span // max(self.tickInterval(), 1))
-                for i in range(steps + 1):
-                    frac = i / steps
-                    if horiz:
-                        cx = groove.x() + frac * groove.width()
-                        y0 = groove.bottom() + 2 if self.tickPosition() in (QSlider.TickPosition.TicksBelow, QSlider.TickPosition.TicksBothSides) else groove.y() - 5
-                        _stroke_line(p, cx, y0, cx, y0 + 3)
-                    else:
-                        cy = groove.y() + frac * groove.height()
-                        x0 = groove.right() + 2 if self.tickPosition() in (QSlider.TickPosition.TicksRight, QSlider.TickPosition.TicksBothSides) else groove.x() - 5
-                        _stroke_line(p, x0, cy, x0 + 3, cy)
         # Glass thumb: frosted pill, slightly swollen under the pointer.
         thumb = handle.adjusted(-2, -2, 2, 2)
         if self.underMouse() and self.isEnabled():
@@ -725,7 +847,6 @@ class LiquidSlider(LiquidGlassMixin, QSlider):
                 p.setPen(QPen(QColor(255, 255, 255, 120), 1.0))
                 p.drawRoundedRect(thumb.adjusted(0.5, 0.5, -0.5, -0.5), min(thumb.width(), thumb.height()) / 2, min(thumb.width(), thumb.height()) / 2)
         self._paint_focus_rim(p, QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 8.0)
-        p.end()
 
     def _gl_draw_content(self, p: QPainter) -> None:
         pass  # the thumb fill IS the glass; GL lens replaces it, nothing to redraw
@@ -770,7 +891,14 @@ class LiquidCheckBox(LiquidGlassMixin, QCheckBox):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        state = (
+            self.text(), self.checkState() is Qt.CheckState.Checked,
+            self.checkState() is Qt.CheckState.PartiallyChecked, self.isDown(),
+            self.underMouse(), self.font().key(),
+        )
+        self._paint_composed(e, state, self._paint_check_full)
+
+    def _paint_check_full(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
@@ -797,7 +925,6 @@ class LiquidCheckBox(LiquidGlassMixin, QCheckBox):
             fm = QFontMetricsF(p.font())
             p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, int(contents.width())))
         self._paint_focus_rim(p, box, side * 0.28)
-        p.end()
 
     def _gl_draw_content(self, p: QPainter) -> None:
         opt = QStyleOptionButton()
@@ -820,7 +947,10 @@ class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        state = (self.text(), self.isChecked(), self.isDown(), self.underMouse(), self.font().key())
+        self._paint_composed(e, state, self._paint_radio_full)
+
+    def _paint_radio_full(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
@@ -840,7 +970,6 @@ class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
             p.setPen(self._text_color())
             p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text())
         self._paint_focus_rim(p, box, side / 2)
-        p.end()
 
     def _gl_draw_content(self, p: QPainter) -> None:
         opt = QStyleOptionButton()
@@ -879,7 +1008,10 @@ class LiquidSwitch(LiquidGlassMixin, QCheckBox):
         self.update()
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        state = (self.text(), round(getattr(self, "_switch_pos", 0.0), 2), self.isChecked(), self.font().key())
+        self._paint_composed(e, state, self._paint_switch_full)
+
+    def _paint_switch_full(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         track_h = min(28.0, self.height() * 0.9)
         track_w = track_h * 1.85
@@ -905,7 +1037,6 @@ class LiquidSwitch(LiquidGlassMixin, QCheckBox):
             fm = QFontMetricsF(p.font())
             p.drawText(contents, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), fm.elidedText(self.text(), Qt.TextElideMode.ElideRight, int(contents.width())))
         self._paint_focus_rim(p, track, track_h / 2)
-        p.end()
 
     def _gl_draw_content(self, p: QPainter) -> None:
         if self.text():
@@ -941,16 +1072,62 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
             self._busy_timer.stop()
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        horiz = self.orientation() == Qt.Orientation.Horizontal
+        if self.maximum() == 0:
+            # Busy: static frame is composed; the shimmer segment + text draw live.
+            self._paint_composed(e, ("busyframe", horiz, self.isTextVisible(), self.text()), self._draw_progress_frame)
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            self._draw_progress_busy_live(p)
+            p.end()
+        else:
+            state = (self.value(), self.minimum(), self.maximum(), self.format(), self.isTextVisible(), horiz)
+            self._paint_composed(e, state, self._paint_progress_full)
+
+    def _progress_geom(self):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         horiz = self.orientation() == Qt.Orientation.Horizontal
         radius = (rect.height() if horiz else rect.width()) / 2
-        opt = QStyleOptionProgressBar()
-        self.initStyleOption(opt)
         frac = 0.0
         if self.maximum() > self.minimum():
             frac = max(0.0, min(1.0, (self.value() - self.minimum()) / (self.maximum() - self.minimum())))
+        return rect, horiz, radius, frac
+
+    def _draw_progress_frame(self, p: QPainter) -> None:
+        rect, _horiz, radius, _frac = self._progress_geom()
+        if getattr(self, "_gl_assisted", False):
+            return
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_with_alpha(_tok_color(_tokens_of(self).track), 200))
+        p.drawRoundedRect(rect, radius, radius)
+
+    def _draw_progress_busy_live(self, p: QPainter) -> None:
+        rect, horiz, radius, _frac = self._progress_geom()
+        if not getattr(self, "_gl_assisted", False):
+            p.save()
+            path = QPainterPath()
+            path.addRoundedRect(rect, radius, radius)
+            p.setClipPath(path)
+            accent = _accent_of(self) if self.isEnabled() else _with_alpha(_accent_of(self), 120)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(accent)
+            phase = (_ANIM_CLOCK() / 1.4) % 1.0
+            seg = 0.34
+            start = phase * (1.0 + seg) - seg
+            if horiz:
+                p.drawRoundedRect(QRectF(rect.x() + start * rect.width(), rect.y(), seg * rect.width(), rect.height()), radius, radius)
+            else:
+                p.drawRoundedRect(QRectF(rect.x(), rect.bottom() - (start + seg) * rect.height(), rect.width(), seg * rect.height()), radius, radius)
+            p.restore()
+        if self.isTextVisible() and rect.height() >= 16 and horiz:
+            p.setFont(self.font())
+            p.setPen(self._text_color())
+            p.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), self.text())
+        self._paint_focus_rim(p, rect, radius)
+
+    def _paint_progress_full(self, p: QPainter) -> None:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect, horiz, radius, frac = self._progress_geom()
         if not getattr(self, "_gl_assisted", False):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(_with_alpha(_tok_color(_tokens_of(self).track), 200))
@@ -961,15 +1138,7 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
             p.setClipPath(path)
             accent = _accent_of(self) if self.isEnabled() else _with_alpha(_accent_of(self), 120)
             p.setBrush(accent)
-            if self.maximum() == 0:
-                phase = (_ANIM_CLOCK() / 1.4) % 1.0
-                seg = 0.34
-                start = phase * (1.0 + seg) - seg
-                if horiz:
-                    p.drawRoundedRect(QRectF(rect.x() + start * rect.width(), rect.y(), seg * rect.width(), rect.height()), radius, radius)
-                else:
-                    p.drawRoundedRect(QRectF(rect.x(), rect.bottom() - (start + seg) * rect.height(), rect.width(), seg * rect.height()), radius, radius)
-            elif frac > 0:
+            if frac > 0:
                 if horiz:
                     p.drawRoundedRect(QRectF(rect.x(), rect.y(), frac * rect.width(), rect.height()), radius, radius)
                 else:
@@ -981,7 +1150,6 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
             p.setPen(QColor("#ffffff") if center_in_fill and self.maximum() != 0 else self._text_color())
             p.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), self.text())
         self._paint_focus_rim(p, rect, radius)
-        p.end()
 
     def _gl_draw_content(self, p: QPainter) -> None:
         if self.isTextVisible() and self.orientation() == Qt.Orientation.Horizontal:
@@ -1002,15 +1170,25 @@ class LiquidDial(LiquidGlassMixin, QDial):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
+        if min(self.width(), self.height()) < 8:
+            return
+        # Layered: face + ticks are composed-cached; the needle draws live.
+        state = (self.notchesVisible(), self.minimum(), self.maximum(), float(self.notchTarget() or 0))
+        self._paint_composed(e, state, self._draw_dial_face)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        self._draw_dial_needle(p)
+        p.end()
+
+    def _dial_geom(self):
         side = min(self.width(), self.height())
-        if side < 8:
-            p.end()
-            return
         cx, cy = self.width() / 2, self.height() / 2
         radius = side / 2 - 6
         face = QRectF(cx - radius, cy - radius, radius * 2, radius * 2)
+        return side, cx, cy, radius, face
+
+    def _draw_dial_face(self, p: QPainter) -> None:
+        _side, cx, cy, radius, face = self._dial_geom()
         # Ticks around the sweep Qt uses, with a bounded count (notchTarget can
         # be fractional/zero, which must never spin this loop).
         if self.notchesVisible():
@@ -1026,6 +1204,9 @@ class LiquidDial(LiquidGlassMixin, QDial):
                 _stroke_line(p, x1, y1, x2, y2)
         if not getattr(self, "_gl_assisted", False):
             self._paint_glass_fill(p, face, radius)
+
+    def _draw_dial_needle(self, p: QPainter) -> None:
+        _side, cx, cy, radius, face = self._dial_geom()
         span = max(1, self.maximum() - self.minimum())
         frac = (self.value() - self.minimum()) / span
         ang = math.radians(225 - frac * 270)
@@ -1042,7 +1223,6 @@ class LiquidDial(LiquidGlassMixin, QDial):
         p.setBrush(QColor("#ffffff"))
         p.drawEllipse(cap)
         self._paint_focus_rim(p, face, radius)
-        p.end()
 
     def _gl_draw_content(self, p: QPainter) -> None:
         pass
@@ -1058,7 +1238,14 @@ class LiquidLabel(LiquidGlassMixin, QLabel):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        pm = self.pixmap()
+        state = (
+            self.text(), int(self.alignment()), self.wordWrap(), self.font().key(), self.property("role"),
+            0 if pm is None or pm.isNull() else pm.cacheKey(),
+        )
+        self._paint_composed(e, state, self._paint_label_full)
+
+    def _paint_label_full(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setFont(self.font())
         role = self.property("role")
@@ -1091,7 +1278,6 @@ class LiquidLabel(LiquidGlassMixin, QLabel):
             p.drawPixmap(QRectF(x, y, pm.width() / dpr, pm.height() / dpr), pm, QRectF(pm.rect()))
         elif self.text():
             p.drawText(QRectF(self.rect()), flags, self.text())
-        p.end()
 
 
 class LiquidCard(LiquidGlassMixin, QWidget):
@@ -1123,12 +1309,13 @@ class LiquidCard(LiquidGlassMixin, QWidget):
         self.body_label = body
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        self._paint_composed(e, (self.property("liquidRadius"), self.property("liquidTone")), self._paint_card_fill)
+        super().paintEvent(e)
+
+    def _paint_card_fill(self, p: QPainter) -> None:
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if not getattr(self, "_gl_assisted", False):
             self._paint_glass_fill(p, rect, 18.0)
-        p.end()
-        super().paintEvent(e)
 
 
 class LiquidPanel(LiquidCard):
@@ -1151,12 +1338,13 @@ class LiquidFloatingBar(LiquidGlassMixin, QWidget):
         self._layout = layout
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        self._paint_composed(e, (self.property("liquidRadius"), self.property("liquidTone")), self._paint_bar_fill)
+        super().paintEvent(e)
+
+    def _paint_bar_fill(self, p: QPainter) -> None:
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if not getattr(self, "_gl_assisted", False):
             self._paint_glass_fill(p, rect, rect.height() / 2)
-        p.end()
-        super().paintEvent(e)
 
 
 class LiquidWidget(LiquidGlassMixin, QWidget):
@@ -1168,12 +1356,13 @@ class LiquidWidget(LiquidGlassMixin, QWidget):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        self._paint_composed(e, (self.property("liquidRadius"), self.property("liquidTone")), self._paint_widget_fill)
+        super().paintEvent(e)
+
+    def _paint_widget_fill(self, p: QPainter) -> None:
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if not getattr(self, "_gl_assisted", False):
             self._paint_glass_fill(p, rect, 14.0)
-        p.end()
-        super().paintEvent(e)
 
 
 class LiquidSplitter(LiquidGlassMixin, QSplitter):
@@ -1364,11 +1553,12 @@ class LiquidToolTip(LiquidGlassMixin, QWidget):
         self._label.setProperty("liquidTheme", self.liquid_theme())
 
     def paintEvent(self, e) -> None:
-        p = QPainter(self)
+        self._paint_composed(e, (self._label.text(), self.font().key()), self._paint_tip_fill)
+        super().paintEvent(e)
+
+    def _paint_tip_fill(self, p: QPainter) -> None:
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         self._paint_glass_fill(p, rect, 10.0)
-        p.end()
-        super().paintEvent(e)
 
     def show_tip(self, global_pos, text: str, *, timeout_ms: int = 4000) -> None:
         """Show ``text`` at ``global_pos`` (top-left), hiding after ``timeout_ms``."""

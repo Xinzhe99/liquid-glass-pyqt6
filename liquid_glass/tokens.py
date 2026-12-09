@@ -2,6 +2,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+_THEME_VER = 0
+
+
+def theme_version() -> int:
+    """Monotonic theme-generation counter (bumped on apply_glass / set_font_families /
+    register_theme); widget paint caches key on it to invalidate instantly."""
+    return _THEME_VER
+
+
+def bump_theme_version() -> None:
+    global _THEME_VER
+    _THEME_VER += 1
 from functools import cache
 
 

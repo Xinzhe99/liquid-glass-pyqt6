@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOption, QWi
 
 from .painter import FONT_FAMILY, load_fonts
 from .painter import font_fallbacks as _platform_font_fallbacks
-from .tokens import GLASS_TOKENS, GlassTokens
+from .tokens import GLASS_TOKENS, GlassTokens, bump_theme_version
 
 
 def _parse_color(value: str) -> QColor:
@@ -1038,4 +1038,5 @@ def apply_glass(
         target.setPalette(palette)
     if target.styleSheet() != sheet:
         target.setStyleSheet(sheet)
+    bump_theme_version()  # invalidate QPainter composed caches (qt_widgets)
     target.setProperty(_ARGS_PROPERTY, args)
