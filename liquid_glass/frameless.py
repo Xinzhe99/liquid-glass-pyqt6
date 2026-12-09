@@ -64,35 +64,32 @@ def _enable_mac_backdrop(window: QWidget) -> bool:
         return False
     try:
         objc = ctypes.CDLL("/usr/lib/libobjc.dylib")
-        objc.sel_registerName.argtypes = [ctypes.c_char_p]
-        objc.sel_registerName.restype = ctypes.c_void_p
-        send = objc.objc_msgSend
-        send.restype = ctypes.c_void_p
-        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        sel_register = ctypes.cast(
+            objc.sel_registerName,
+            ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p),
+        )
+        # One typed function pointer per signature: never rewrite the shared
+        # objc_msgSend argtypes, and use c_long (NSInteger) where the ABI
+        # expects it (ARM64 pointers/ints are 64-bit).
+        send_id = ctypes.cast(objc.objc_msgSend, ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p))
+        send_void_bool = ctypes.cast(objc.objc_msgSend, ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool))
+        send_u64 = ctypes.cast(objc.objc_msgSend, ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_void_p, ctypes.c_void_p))
+        send_void_u64 = ctypes.cast(objc.objc_msgSend, ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint64))
+        send_void_long = ctypes.cast(objc.objc_msgSend, ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long))
 
         def sel(name: bytes) -> ctypes.c_void_p:
-            return ctypes.c_void_p(objc.sel_registerName(name))
+            return ctypes.c_void_p(sel_register(name))
 
         ns_view = ctypes.c_void_p(int(window.winId()))
-        ns_window_ptr = send(ns_view, sel(b"window"))
+        ns_window_ptr = send_id(ns_view, sel(b"window"))
         if not ns_window_ptr:
             return False
         ns_window = ctypes.c_void_p(ns_window_ptr)
 
-        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool]
-        send.restype = None
-        send(ns_window, sel(b"setTitlebarAppearsTransparent:"), True)
-
-        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-        send.restype = ctypes.c_uint64
-        mask = send(ns_window, sel(b"styleMask")) or 0
-
-        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint64]
-        send.restype = None
-        send(ns_window, sel(b"setStyleMask:"), mask | (1 << 15))  # NSWindowStyleMaskFullSizeContentView
-
-        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
-        send(ns_window, sel(b"setTitleVisibility:"), 1)  # NSWindowTitleVisibilityHidden
+        send_void_bool(ns_window, sel(b"setTitlebarAppearsTransparent:"), True)
+        mask = send_u64(ns_window, sel(b"styleMask")) or 0
+        send_void_u64(ns_window, sel(b"setStyleMask:"), mask | (1 << 15))  # NSWindowStyleMaskFullSizeContentView
+        send_void_long(ns_window, sel(b"setTitleVisibility:"), 1)  # NSWindowTitleVisibilityHidden
         return True
     except Exception:  # noqa: BLE001 - platform calls must never crash the app
         return False
@@ -157,6 +154,7 @@ class LiquidTitleBar(QWidget):
         self._center_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title_label = QLabel(title, self._center)
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._center_layout.addWidget(self.title_label)
         layout.addWidget(self._center, 1)
 
@@ -173,9 +171,26 @@ class LiquidTitleBar(QWidget):
             self.min_btn = self._window_button("–", "Minimise window", self._on_minimise)
             self.max_btn = self._window_button("□", "Maximise / restore", self._on_toggle_max)
             self.close_btn = self._window_button("×", "Close window", self._on_close)
-            self.close_btn.setStyleSheet(
-                "QPushButton:hover { background: rgba(232,17,35,170); }}"
-            )
+        self.apply_theme(True)
+
+    def apply_theme(self, dark: bool) -> None:
+        """Paint the title/buttons for a dark or light window theme."""
+        fg = "#f5f5f7" if dark else "#1d1d1f"
+        hover_bg = "rgba(255,255,255,46)" if dark else "rgba(0,0,0,22)"
+        self.title_label.setStyleSheet(f"QLabel {{ color: {fg}; background: transparent; }}")
+        base_qss = (
+            f"QPushButton {{ color: {fg}; border: none; border-radius: 8px; background: transparent; }}"
+            f"QPushButton:hover {{ background: {hover_bg}; }}"
+        )
+        close_qss = (
+            f"QPushButton {{ color: {fg}; border: none; border-radius: 8px; background: transparent; }}"
+            "QPushButton:hover { background: rgba(232,17,35,185); color: #ffffff; }"
+        )
+        for btn in (self.min_btn, self.max_btn):
+            if btn is not None:
+                btn.setStyleSheet(base_qss)
+        if self.close_btn is not None:
+            self.close_btn.setStyleSheet(close_qss)
 
     # -- slots -------------------------------------------------------------
     def _window_button(self, text: str, tooltip: str, slot) -> QPushButton:
@@ -234,7 +249,7 @@ class LiquidTitleBar(QWidget):
     # -- dragging ------------------------------------------------------------
     def _blank_at(self, pos: QPoint) -> bool:
         child = self.childAt(pos)
-        return child is None or child is self
+        return child in (None, self, self._left, self._center, self._right, self.title_label)
 
     def mousePressEvent(self, e: QMouseEvent | None) -> None:
         if e is None:
@@ -382,6 +397,8 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
 
     def _sync_backdrop(self) -> bool:
         dark = resolve_theme_name(self._requested_theme) != "light"
+        self.title_bar.apply_theme(dark)
+        self.setProperty("liquidTheme", "dark" if dark else "light")
         return enable_native_backdrop(self, self._backdrop_effect, dark)
 
     def showEvent(self, e) -> None:
@@ -513,8 +530,15 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
     def _win_nc_calc_size(self, params: int) -> tuple[bool, int]:
         """Maximised frameless windows: inset by the frame metrics (no 8px clip)."""
         user32 = ctypes.__dict__["windll"].user32
-        frame_x = int(user32.GetSystemMetrics(SM_CXSIZEFRAME))
-        frame_y = int(user32.GetSystemMetrics(SM_CYSIZEFRAME))
+        dpr = max(float(self.devicePixelRatioF()), 1.0)
+        dpi = round(96 * dpr)
+        try:
+            metrics_for_dpi = user32.GetSystemMetricsForDpi
+            frame_x = int(metrics_for_dpi(SM_CXSIZEFRAME, dpi))
+            frame_y = int(metrics_for_dpi(SM_CYSIZEFRAME, dpi))
+        except (AttributeError, OSError, TypeError):
+            frame_x = round(int(user32.GetSystemMetrics(SM_CXSIZEFRAME)) * dpr)
+            frame_y = round(int(user32.GetSystemMetrics(SM_CYSIZEFRAME)) * dpr)
 
         class RECT(ctypes.Structure):
             _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
@@ -530,7 +554,10 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         """WM_NCHITTEST lParam (packed screen x/y) -> HT* resize code, or 0."""
         x = ctypes.c_short(lparam & 0xFFFF).value
         y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
-        edges = self._resize_edges(self.mapFromGlobal(QPoint(x, y)))
+        dpr = max(float(self.devicePixelRatioF()), 1.0)
+        # WM_NCHITTEST coordinates are physical px; mapFromGlobal wants logical.
+        local = self.mapFromGlobal(QPoint(round(x / dpr), round(y / dpr)))
+        edges = self._resize_edges(local)
         if edges is None:
             return 0
         left = bool(edges & Qt.Edge.LeftEdge)
