@@ -1,18 +1,6 @@
-"""Liquid-glass styling for ordinary Qt widgets.
-
-A compatibility layer over :data:`liquid_glass.tokens.GLASS_TOKENS`: it builds a Qt
-stylesheet and palette so stock widgets (buttons, fields, views, menus, ...) pick up the
-glass look without the OpenGL renderer. Indicators are drawn with QSS borders and
-gradients only, so no image assets are needed.
-
-Typical use::
-
-    from ._qt import QApplication
-    from liquid_glass.style import apply_glass
-
-    app = QApplication([])
-    apply_glass(app, "dark")
-"""
+"""Liquid-glass styling for ordinary Qt widgets: a QSS/palette compatibility layer
+over :data:`liquid_glass.tokens.GLASS_TOKENS` so stock widgets pick up the glass look
+without the OpenGL renderer (indicators are QSS borders/gradients, no image assets)."""
 from __future__ import annotations
 
 import weakref
@@ -77,23 +65,11 @@ def _with_alpha(color: QColor, alpha: int) -> QColor:
 
 def _mix(a: QColor, b: QColor, t: float) -> QColor:
     t = max(0.0, min(1.0, t))
-
-    def channel(x: int, y: int) -> int:
-        return round(x + (y - x) * t)
-
-    return QColor(
-        channel(a.red(), b.red()),
-        channel(a.green(), b.green()),
-        channel(a.blue(), b.blue()),
-        channel(a.alpha(), b.alpha()),
-    )
+    ch = lambda x, y: round(x + (y - x) * t)
+    return QColor(ch(a.red(), b.red()), ch(a.green(), b.green()), ch(a.blue(), b.blue()), ch(a.alpha(), b.alpha()))
 
 
-def _resolve(
-    theme: str,
-    accent: QColor | str | None,
-    tokens: GlassTokens | None = None,
-) -> tuple[GlassTokens, QColor]:
+def _resolve(theme: str, accent: QColor | str | None, tokens: GlassTokens | None = None) -> tuple[GlassTokens, QColor]:
     if tokens is None:
         tokens = GLASS_TOKENS.get(resolve_theme_name(theme), GLASS_TOKENS["dark"])
     color = QColor(tokens.accent) if accent is None else QColor(accent)
@@ -111,18 +87,15 @@ class GlassStyle(QProxyStyle):
     other primitive falls through to the wrapped style.
     """
 
+    _PE = QStyle.PrimitiveElement
     _ARROWS: ClassVar[dict[QStyle.PrimitiveElement, str]] = {
-        QStyle.PrimitiveElement.PE_IndicatorArrowUp: "up",
-        QStyle.PrimitiveElement.PE_IndicatorArrowDown: "down",
-        QStyle.PrimitiveElement.PE_IndicatorArrowLeft: "left",
-        QStyle.PrimitiveElement.PE_IndicatorArrowRight: "right",
-        QStyle.PrimitiveElement.PE_IndicatorSpinUp: "up",
-        QStyle.PrimitiveElement.PE_IndicatorSpinDown: "down",
+        _PE.PE_IndicatorArrowUp: "up", _PE.PE_IndicatorArrowDown: "down",
+        _PE.PE_IndicatorArrowLeft: "left", _PE.PE_IndicatorArrowRight: "right",
+        _PE.PE_IndicatorSpinUp: "up", _PE.PE_IndicatorSpinDown: "down",
     }
     _INDICATORS: ClassVar[dict[QStyle.PrimitiveElement, str]] = {
-        QStyle.PrimitiveElement.PE_IndicatorCheckBox: "check",
-        QStyle.PrimitiveElement.PE_IndicatorItemViewItemCheck: "check",
-        QStyle.PrimitiveElement.PE_IndicatorRadioButton: "radio",
+        _PE.PE_IndicatorCheckBox: "check", _PE.PE_IndicatorItemViewItemCheck: "check",
+        _PE.PE_IndicatorRadioButton: "radio",
     }
 
     def __init__(
@@ -197,12 +170,7 @@ class GlassStyle(QProxyStyle):
         side = float(min(rect.width(), rect.height()))
         if side <= 1:
             return
-        box = QRectF(
-            rect.center().x() - side / 2 + 0.5,
-            rect.center().y() - side / 2 + 0.5,
-            side - 1,
-            side - 1,
-        )
+        box = QRectF(rect.center().x() - side / 2 + 0.5, rect.center().y() - side / 2 + 0.5, side - 1, side - 1)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if kind == "radio":
@@ -229,16 +197,10 @@ class GlassStyle(QProxyStyle):
                 painter.setPen(pen)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 if on:
-                    points = [
-                        QPointF(box.x() + side * 0.26, box.y() + side * 0.52),
-                        QPointF(box.x() + side * 0.43, box.y() + side * 0.69),
-                        QPointF(box.x() + side * 0.75, box.y() + side * 0.32),
-                    ]
+                    pts = ((0.26, 0.52), (0.43, 0.69), (0.75, 0.32))
+                    points = [QPointF(box.x() + side * fx, box.y() + side * fy) for fx, fy in pts]
                 else:
-                    points = [
-                        QPointF(box.x() + side * 0.3, box.center().y()),
-                        QPointF(box.x() + side * 0.7, box.center().y()),
-                    ]
+                    points = [QPointF(box.x() + side * 0.3, box.center().y()), QPointF(box.x() + side * 0.7, box.center().y())]
                 painter.drawPolyline(QPolygonF(points))
             else:
                 painter.setPen(QPen(accent if hover else rim, 1.2))
@@ -259,18 +221,10 @@ class GlassStyle(QProxyStyle):
         cy = rect.center().y() + 0.5
         if direction in ("up", "down"):
             sign = 1.0 if direction == "down" else -1.0
-            points = [
-                QPointF(cx - half, cy - rise * sign),
-                QPointF(cx, cy + rise * sign),
-                QPointF(cx + half, cy - rise * sign),
-            ]
+            points = [QPointF(cx - half, cy - rise * sign), QPointF(cx, cy + rise * sign), QPointF(cx + half, cy - rise * sign)]
         else:
             sign = 1.0 if direction == "right" else -1.0
-            points = [
-                QPointF(cx - rise * sign, cy - half),
-                QPointF(cx + rise * sign, cy),
-                QPointF(cx - rise * sign, cy + half),
-            ]
+            points = [QPointF(cx - rise * sign, cy - half), QPointF(cx + rise * sign, cy), QPointF(cx - rise * sign, cy + half)]
         pen = QPen(color, 1.5)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -283,611 +237,154 @@ class GlassStyle(QProxyStyle):
 
 
 _QSS = """
-/* ---- base surfaces ---------------------------------------------------- */
-QWidget {
-    background-color: %(surface)s;
-    color: %(text)s;
-}
-QMainWindow, QDialog {
-    background-color: %(surface)s;
-}
-QLabel {
-    background: transparent;
-    color: %(text)s;
-}
-QLabel:disabled {
-    color: %(muted)s;
-}
-QScrollArea {
-    background: transparent;
-    border: none;
-}
+/* ---- base surfaces ---- */
+QWidget { background-color: %(surface)s; color: %(text)s; }
+QMainWindow, QDialog { background-color: %(surface)s; }
+QLabel { background: transparent; color: %(text)s; }
+QLabel:disabled { color: %(muted)s; }
+QScrollArea { background: transparent; border: none; }
+/* ---- buttons ---- */
+QPushButton { background-color: %(well)s; border: 1px solid %(rim)s; border-radius: 8px; padding: 5px 14px; color: %(text)s; }
+QPushButton:hover { background-color: %(well_hover)s; }
+QPushButton:pressed { background-color: %(well_pressed)s; }
+QPushButton:checked { background-color: %(accent_soft)s; border-color: %(accent)s; }
+QPushButton:focus { border-color: %(accent)s; }
+QPushButton:default { border-color: %(accent)s; }
+QPushButton:disabled { background-color: %(well)s; border-color: %(rim_soft)s; color: %(muted)s; }
+QToolButton { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 4px; color: %(text)s; }
+QToolButton:hover { background-color: %(well_hover)s; border-color: %(rim_soft)s; }
+QToolButton:pressed, QToolButton:checked { background-color: %(accent_soft)s; border-color: %(accent)s; }
+QToolButton:disabled { color: %(muted)s; }
+/* ---- text entry ---- */
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox { background-color: %(well)s; border: 1px solid %(rim)s; border-radius: 8px; padding: 5px 9px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; }
+QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover { border-color: %(rim_strong)s; }
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: %(accent)s; }
+QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: %(muted)s; }
+QTextEdit, QPlainTextEdit { padding: 7px; }
+/* ---- combo box ---- */
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; }
+QComboBox QAbstractItemView { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 8px; padding: 4px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; }
+QComboBox QAbstractItemView::item { min-height: 22px; padding: 2px 6px; border-radius: 5px; }
+QComboBox QAbstractItemView::item:hover { background-color: %(well_hover)s; }
+QComboBox QAbstractItemView::item:selected { background-color: %(accent)s; color: %(on_accent)s; }
+/* ---- spin boxes ---- */
+QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 18px; }
+QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 18px; }
+/* ---- check boxes and radio buttons ---- */
+QCheckBox, QRadioButton { background: transparent; color: %(text)s; spacing: 6px; }
+/* ---- sliders ---- */
+QSlider { background: transparent; }
+QSlider::groove:horizontal { height: 6px; border-radius: 3px; background: %(track)s; }
+QSlider::sub-page:horizontal { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 %(accent)s, stop: 1 %(accent_deep)s); border-radius: 3px; }
+QSlider::add-page:horizontal { background: %(track)s; border-radius: 3px; }
+QSlider::handle:horizontal { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(frost)s, stop: 1 %(frost_edge)s); border: 1px solid %(rim)s; width: 16px; margin: -6px 0; border-radius: 8px; }
+QSlider::handle:horizontal:hover { border-color: %(accent)s; }
+QSlider::groove:vertical { width: 6px; border-radius: 3px; background: %(track)s; }
+QSlider::sub-page:vertical { background: qlineargradient(x1: 0, y1: 1, x2: 0, y2: 0, stop: 0 %(accent)s, stop: 1 %(accent_deep)s); border-radius: 3px; }
+QSlider::add-page:vertical { background: %(track)s; border-radius: 3px; }
+QSlider::handle:vertical { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 %(frost)s, stop: 1 %(frost_edge)s); border: 1px solid %(rim)s; height: 16px; margin: 0 -6px; border-radius: 8px; }
+QSlider::handle:vertical:hover { border-color: %(accent)s; }
+/* ---- progress ---- */
+QProgressBar { background-color: %(well)s; border: 1px solid %(rim)s; border-radius: 7px; text-align: center; color: %(text)s; padding: 1px; min-height: 18px; }
+QProgressBar::chunk { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 %(accent)s, stop: 1 %(accent_deep)s); border-radius: 6px; }
+/* ---- scroll bars ---- */
+QScrollBar:vertical { background: transparent; width: 12px; margin: 2px; }
+QScrollBar::handle:vertical { background: %(scroll)s; min-height: 24px; border-radius: 4px; }
+QScrollBar::handle:vertical:hover { background: %(scroll_hover)s; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; background: transparent; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar:horizontal { background: transparent; height: 12px; margin: 2px; }
+QScrollBar::handle:horizontal { background: %(scroll)s; min-width: 24px; border-radius: 4px; }
+QScrollBar::handle:horizontal:hover { background: %(scroll_hover)s; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; background: transparent; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+/* ---- tabs ---- */
+QTabWidget::pane { border: 1px solid %(rim)s; border-radius: 10px; background: %(well)s; top: -1px; }
+QTabBar::tab { background: transparent; color: %(muted)s; border: 1px solid transparent; border-top-left-radius: 8px; border-top-right-radius: 8px; padding: 6px 14px; margin-right: 2px; }
+QTabBar::tab:hover { background: %(well_hover)s; color: %(text)s; }
+QTabBar::tab:selected { background: %(well_pressed)s; border-color: %(rim)s; color: %(text)s; }
+QTabBar::tab:disabled { color: %(muted)s; }
+/* ---- group boxes ---- */
+QGroupBox { background: transparent; border: 1px solid %(rim)s; border-radius: 10px; margin-top: 12px; padding: 14px 8px 8px 8px; font-weight: bold; }
+QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; padding: 0 4px; color: %(text)s; }
+/* ---- menus ---- */
+QMenuBar { background-color: %(surface)s; color: %(text)s; border-bottom: 1px solid %(rim_soft)s; }
+QMenuBar::item { background: transparent; padding: 5px 10px; border-radius: 6px; }
+QMenuBar::item:selected { background: %(well_hover)s; }
+QMenuBar::item:pressed { background: %(accent_soft)s; }
+QMenu { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 6px; color: %(text)s; }
+QMenu::item { background: transparent; padding: 6px 26px 6px 22px; border-radius: 6px; }
+QMenu::item:selected { background-color: %(accent)s; color: %(on_accent)s; }
+QMenu::item:disabled { color: %(muted)s; }
+QMenu::separator { height: 1px; background: %(rim_soft)s; margin: 5px 8px; }
+QMenu::indicator { width: 14px; height: 14px; }
+QMenu::icon { margin-left: 6px; }
+/* ---- tool and status bars ---- */
+QToolBar { background-color: %(surface)s; border: none; border-bottom: 1px solid %(rim_soft)s; spacing: 4px; padding: 4px; }
+QToolBar::separator { width: 1px; background: %(rim_soft)s; margin: 4px 6px; }
+QStatusBar { background-color: %(surface)s; color: %(muted)s; border-top: 1px solid %(rim_soft)s; }
+QStatusBar::item { border: none; }
+QSplitter::handle { background: %(rim_soft)s; }
+QSplitter::handle:horizontal { width: 1px; }
+QSplitter::handle:vertical { height: 1px; }
+QSplitter::handle:hover { background: %(accent)s; }
+/* ---- item views ---- */
+QListWidget, QListView, QTreeView, QTableView, QColumnView { background-color: %(well)s; alternate-background-color: %(well_hover)s; border: 1px solid %(rim)s; border-radius: 10px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; padding: 4px; }
+QListWidget::item, QListView::item, QTreeView::item, QTableView::item { padding: 4px 6px; border-radius: 5px; }
+QListWidget::item:hover, QListView::item:hover, QTreeView::item:hover, QTableView::item:hover { background: %(well_hover)s; }
+QListWidget::item:selected, QListView::item:selected, QTreeView::item:selected, QTableView::item:selected { background: %(accent)s; color: %(on_accent)s; }
+QListWidget::item:disabled, QListView::item:disabled, QTreeView::item:disabled, QTableView::item:disabled { color: %(muted)s; }
+/* ---- headers ---- */
+QHeaderView { background: transparent; border: none; }
+QHeaderView::section { background-color: %(well)s; color: %(muted)s; border: none; border-right: 1px solid %(rim_soft)s; border-bottom: 1px solid %(rim_soft)s; padding: 5px 8px; }
+QHeaderView::section:hover { background-color: %(well_hover)s; color: %(text)s; }
+QHeaderView::section:checked { background-color: %(accent_soft)s; }
+QTableCornerButton::section { background-color: %(well)s; border: 1px solid %(rim_soft)s; }
+/* ---- tooltips and dialogs ---- */
+QToolTip { background-color: %(menu_bg)s; color: %(text)s; border: 1px solid %(rim)s; border-radius: 6px; padding: 5px 8px; }
+QDialogButtonBox { background: transparent; }
+QDialogButtonBox QPushButton { min-width: 78px; }
+QMessageBox { background-color: %(surface)s; }
+QMessageBox QLabel { color: %(text)s; }
+QMessageBox QPushButton { min-width: 78px; }
+QFileDialog { background-color: %(surface)s; }
+QFileDialog QToolButton { padding: 4px 6px; }
+/* ---- more widgets ---- */
+QDial { background: transparent; }
+QLCDNumber { color: %(text)s; background-color: %(well)s; border: 1px solid %(rim)s; border-radius: 8px; padding: 4px; }
+QCalendarWidget QWidget { background-color: %(surface)s; }
+QCalendarWidget QToolButton { color: %(text)s; background: transparent; border: none; border-radius: 6px; padding: 4px 8px; }
+QCalendarWidget QToolButton:hover { background-color: %(well_hover)s; }
+QCalendarWidget QAbstractItemView { background-color: %(well)s; color: %(text)s; border: none; selection-background-color: %(accent)s; selection-color: %(on_accent)s; }
+QCalendarWidget QMenu { background-color: %(menu_bg)s; color: %(text)s; }
+QCalendarWidget QSpinBox { background-color: %(well)s; color: %(text)s; }
+QDockWidget { color: %(muted)s; }
+QDockWidget::title { background-color: %(well)s; border: 1px solid %(rim_soft)s; border-radius: 8px; padding: 5px 8px; }
+QDockWidget::close-button, QDockWidget::float-button { background: transparent; border: none; padding: 0px; }
+QDockWidget::close-button:hover, QDockWidget::float-button:hover { background-color: %(well_hover)s; border-radius: 4px; }
+QToolBox::tab { background-color: %(well)s; color: %(text)s; border-radius: 8px; padding: 6px 10px; }
+QToolBox::tab:selected { background-color: %(accent_soft)s; }
+QWizard, QWizardPage { background-color: %(surface)s; }
+QGraphicsView { background-color: %(well)s; border: 1px solid %(rim)s; border-radius: 10px; }
+QKeySequenceEdit { background-color: %(well)s; color: %(text)s; border: 1px solid %(rim)s; border-radius: 8px; padding: 4px 8px; }
+QCommandLinkButton { background-color: %(well)s; color: %(text)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 8px 12px; }
+QCommandLinkButton:hover { background-color: %(well_hover)s; }
+QMdiArea { background-color: %(well)s; border: 1px solid %(rim)s; }
+QMdiSubWindow { background-color: %(surface)s; border: 1px solid %(rim)s; border-radius: 8px; }
+QSizeGrip { background: transparent; width: 12px; height: 12px; }
+QRubberBand { background-color: %(accent_soft)s; border: 1px solid %(accent)s; border-radius: 4px; }
+QFocusFrame { border: 2px solid %(accent)s; border-radius: 8px; }
 
-/* ---- buttons ---------------------------------------------------------- */
-QPushButton {
-    background-color: %(well)s;
-    border: 1px solid %(rim)s;
-    border-radius: 8px;
-    padding: 5px 14px;
-    color: %(text)s;
-}
-QPushButton:hover {
-    background-color: %(well_hover)s;
-}
-QPushButton:pressed {
-    background-color: %(well_pressed)s;
-}
-QPushButton:checked {
-    background-color: %(accent_soft)s;
-    border-color: %(accent)s;
-}
-QPushButton:focus {
-    border-color: %(accent)s;
-}
-QPushButton:default {
-    border-color: %(accent)s;
-}
-QPushButton:disabled {
-    background-color: %(well)s;
-    border-color: %(rim_soft)s;
-    color: %(muted)s;
-}
-QToolButton {
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    padding: 4px;
-    color: %(text)s;
-}
-QToolButton:hover {
-    background-color: %(well_hover)s;
-    border-color: %(rim_soft)s;
-}
-QToolButton:pressed, QToolButton:checked {
-    background-color: %(accent_soft)s;
-    border-color: %(accent)s;
-}
-QToolButton:disabled {
-    color: %(muted)s;
-}
-
-/* ---- text entry ------------------------------------------------------- */
-QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {
-    background-color: %(well)s;
-    border: 1px solid %(rim)s;
-    border-radius: 8px;
-    padding: 5px 9px;
-    color: %(text)s;
-    selection-background-color: %(accent)s;
-    selection-color: %(on_accent)s;
-}
-QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover,
-QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover {
-    border-color: %(rim_strong)s;
-}
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus,
-QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
-    border-color: %(accent)s;
-}
-QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled,
-QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {
-    color: %(muted)s;
-}
-QTextEdit, QPlainTextEdit {
-    padding: 7px;
-}
-
-/* ---- combo box -------------------------------------------------------- */
-QComboBox::drop-down {
-    subcontrol-origin: padding;
-    subcontrol-position: top right;
-    width: 20px;
-}
-QComboBox QAbstractItemView {
-    background-color: %(menu_bg)s;
-    border: 1px solid %(rim)s;
-    border-radius: 8px;
-    padding: 4px;
-    color: %(text)s;
-    selection-background-color: %(accent)s;
-    selection-color: %(on_accent)s;
-}
-QComboBox QAbstractItemView::item {
-    min-height: 22px;
-    padding: 2px 6px;
-    border-radius: 5px;
-}
-QComboBox QAbstractItemView::item:hover {
-    background-color: %(well_hover)s;
-}
-QComboBox QAbstractItemView::item:selected {
-    background-color: %(accent)s;
-    color: %(on_accent)s;
-}
-
-/* ---- spin boxes ------------------------------------------------------- */
-QSpinBox::up-button, QDoubleSpinBox::up-button {
-    subcontrol-origin: border;
-    subcontrol-position: top right;
-    width: 18px;
-}
-QSpinBox::down-button, QDoubleSpinBox::down-button {
-    subcontrol-origin: border;
-    subcontrol-position: bottom right;
-    width: 18px;
-}
-
-/* ---- check boxes and radio buttons ------------------------------------ */
-QCheckBox, QRadioButton {
-    background: transparent;
-    color: %(text)s;
-    spacing: 6px;
-}
-
-/* ---- sliders ---------------------------------------------------------- */
-QSlider {
-    background: transparent;
-}
-QSlider::groove:horizontal {
-    height: 6px;
-    border-radius: 3px;
-    background: %(track)s;
-}
-QSlider::sub-page:horizontal {
-    background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
-                                stop: 0 %(accent)s, stop: 1 %(accent_deep)s);
-    border-radius: 3px;
-}
-QSlider::add-page:horizontal {
-    background: %(track)s;
-    border-radius: 3px;
-}
-QSlider::handle:horizontal {
-    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                stop: 0 %(frost)s, stop: 1 %(frost_edge)s);
-    border: 1px solid %(rim)s;
-    width: 16px;
-    margin: -6px 0;
-    border-radius: 8px;
-}
-QSlider::handle:horizontal:hover {
-    border-color: %(accent)s;
-}
-QSlider::groove:vertical {
-    width: 6px;
-    border-radius: 3px;
-    background: %(track)s;
-}
-QSlider::sub-page:vertical {
-    background: qlineargradient(x1: 0, y1: 1, x2: 0, y2: 0,
-                                stop: 0 %(accent)s, stop: 1 %(accent_deep)s);
-    border-radius: 3px;
-}
-QSlider::add-page:vertical {
-    background: %(track)s;
-    border-radius: 3px;
-}
-QSlider::handle:vertical {
-    background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
-                                stop: 0 %(frost)s, stop: 1 %(frost_edge)s);
-    border: 1px solid %(rim)s;
-    height: 16px;
-    margin: 0 -6px;
-    border-radius: 8px;
-}
-QSlider::handle:vertical:hover {
-    border-color: %(accent)s;
-}
-
-/* ---- progress --------------------------------------------------------- */
-QProgressBar {
-    background-color: %(well)s;
-    border: 1px solid %(rim)s;
-    border-radius: 7px;
-    text-align: center;
-    color: %(text)s;
-    padding: 1px;
-    min-height: 18px;
-}
-QProgressBar::chunk {
-    background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
-                                stop: 0 %(accent)s, stop: 1 %(accent_deep)s);
-    border-radius: 6px;
-}
-
-/* ---- scroll bars ------------------------------------------------------ */
-QScrollBar:vertical {
-    background: transparent;
-    width: 12px;
-    margin: 2px;
-}
-QScrollBar::handle:vertical {
-    background: %(scroll)s;
-    min-height: 24px;
-    border-radius: 4px;
-}
-QScrollBar::handle:vertical:hover {
-    background: %(scroll_hover)s;
-}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0;
-    background: transparent;
-}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-    background: transparent;
-}
-QScrollBar:horizontal {
-    background: transparent;
-    height: 12px;
-    margin: 2px;
-}
-QScrollBar::handle:horizontal {
-    background: %(scroll)s;
-    min-width: 24px;
-    border-radius: 4px;
-}
-QScrollBar::handle:horizontal:hover {
-    background: %(scroll_hover)s;
-}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
-    width: 0;
-    background: transparent;
-}
-QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-    background: transparent;
-}
-
-/* ---- tabs ------------------------------------------------------------- */
-QTabWidget::pane {
-    border: 1px solid %(rim)s;
-    border-radius: 10px;
-    background: %(well)s;
-    top: -1px;
-}
-QTabBar::tab {
-    background: transparent;
-    color: %(muted)s;
-    border: 1px solid transparent;
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
-    padding: 6px 14px;
-    margin-right: 2px;
-}
-QTabBar::tab:hover {
-    background: %(well_hover)s;
-    color: %(text)s;
-}
-QTabBar::tab:selected {
-    background: %(well_pressed)s;
-    border-color: %(rim)s;
-    color: %(text)s;
-}
-QTabBar::tab:disabled {
-    color: %(muted)s;
-}
-
-/* ---- group boxes ------------------------------------------------------ */
-QGroupBox {
-    background: transparent;
-    border: 1px solid %(rim)s;
-    border-radius: 10px;
-    margin-top: 12px;
-    padding: 14px 8px 8px 8px;
-    font-weight: bold;
-}
-QGroupBox::title {
-    subcontrol-origin: margin;
-    subcontrol-position: top left;
-    left: 10px;
-    padding: 0 4px;
-    color: %(text)s;
-}
-
-/* ---- menus ------------------------------------------------------------ */
-QMenuBar {
-    background-color: %(surface)s;
-    color: %(text)s;
-    border-bottom: 1px solid %(rim_soft)s;
-}
-QMenuBar::item {
-    background: transparent;
-    padding: 5px 10px;
-    border-radius: 6px;
-}
-QMenuBar::item:selected {
-    background: %(well_hover)s;
-}
-QMenuBar::item:pressed {
-    background: %(accent_soft)s;
-}
-QMenu {
-    background-color: %(menu_bg)s;
-    border: 1px solid %(rim)s;
-    border-radius: 10px;
-    padding: 6px;
-    color: %(text)s;
-}
-QMenu::item {
-    background: transparent;
-    padding: 6px 26px 6px 22px;
-    border-radius: 6px;
-}
-QMenu::item:selected {
-    background-color: %(accent)s;
-    color: %(on_accent)s;
-}
-QMenu::item:disabled {
-    color: %(muted)s;
-}
-QMenu::separator {
-    height: 1px;
-    background: %(rim_soft)s;
-    margin: 5px 8px;
-}
-QMenu::indicator {
-    width: 14px;
-    height: 14px;
-}
-QMenu::icon {
-    margin-left: 6px;
-}
-
-/* ---- tool and status bars --------------------------------------------- */
-QToolBar {
-    background-color: %(surface)s;
-    border: none;
-    border-bottom: 1px solid %(rim_soft)s;
-    spacing: 4px;
-    padding: 4px;
-}
-QToolBar::separator {
-    width: 1px;
-    background: %(rim_soft)s;
-    margin: 4px 6px;
-}
-QStatusBar {
-    background-color: %(surface)s;
-    color: %(muted)s;
-    border-top: 1px solid %(rim_soft)s;
-}
-QStatusBar::item {
-    border: none;
-}
-QSplitter::handle {
-    background: %(rim_soft)s;
-}
-QSplitter::handle:horizontal {
-    width: 1px;
-}
-QSplitter::handle:vertical {
-    height: 1px;
-}
-QSplitter::handle:hover {
-    background: %(accent)s;
-}
-
-/* ---- item views ------------------------------------------------------- */
-QListWidget, QListView, QTreeView, QTableView, QColumnView {
-    background-color: %(well)s;
-    alternate-background-color: %(well_hover)s;
-    border: 1px solid %(rim)s;
-    border-radius: 10px;
-    color: %(text)s;
-    selection-background-color: %(accent)s;
-    selection-color: %(on_accent)s;
-    padding: 4px;
-}
-QListWidget::item, QListView::item, QTreeView::item, QTableView::item {
-    padding: 4px 6px;
-    border-radius: 5px;
-}
-QListWidget::item:hover, QListView::item:hover,
-QTreeView::item:hover, QTableView::item:hover {
-    background: %(well_hover)s;
-}
-QListWidget::item:selected, QListView::item:selected,
-QTreeView::item:selected, QTableView::item:selected {
-    background: %(accent)s;
-    color: %(on_accent)s;
-}
-QListWidget::item:disabled, QListView::item:disabled,
-QTreeView::item:disabled, QTableView::item:disabled {
-    color: %(muted)s;
-}
-
-/* ---- headers ---------------------------------------------------------- */
-QHeaderView {
-    background: transparent;
-    border: none;
-}
-QHeaderView::section {
-    background-color: %(well)s;
-    color: %(muted)s;
-    border: none;
-    border-right: 1px solid %(rim_soft)s;
-    border-bottom: 1px solid %(rim_soft)s;
-    padding: 5px 8px;
-}
-QHeaderView::section:hover {
-    background-color: %(well_hover)s;
-    color: %(text)s;
-}
-QHeaderView::section:checked {
-    background-color: %(accent_soft)s;
-}
-QTableCornerButton::section {
-    background-color: %(well)s;
-    border: 1px solid %(rim_soft)s;
-}
-
-/* ---- tooltips and dialogs --------------------------------------------- */
-QToolTip {
-    background-color: %(menu_bg)s;
-    color: %(text)s;
-    border: 1px solid %(rim)s;
-    border-radius: 6px;
-    padding: 5px 8px;
-}
-QDialogButtonBox {
-    background: transparent;
-}
-QDialogButtonBox QPushButton {
-    min-width: 78px;
-}
-QMessageBox {
-    background-color: %(surface)s;
-}
-QMessageBox QLabel {
-    color: %(text)s;
-}
-QMessageBox QPushButton {
-    min-width: 78px;
-}
-QFileDialog {
-    background-color: %(surface)s;
-}
-QFileDialog QToolButton {
-    padding: 4px 6px;
-}
-
-/* ---- more widgets ----------------------------------------------------- */
-QDial {
-    background: transparent;
-}
-QLCDNumber {
-    color: %(text)s;
-    background-color: %(well)s;
-    border: 1px solid %(rim)s;
-    border-radius: 8px;
-    padding: 4px;
-}
-QCalendarWidget QWidget {
-    background-color: %(surface)s;
-}
-QCalendarWidget QToolButton {
-    color: %(text)s;
-    background: transparent;
-    border: none;
-    border-radius: 6px;
-    padding: 4px 8px;
-}
-QCalendarWidget QToolButton:hover {
-    background-color: %(well_hover)s;
-}
-QCalendarWidget QAbstractItemView {
-    background-color: %(well)s;
-    color: %(text)s;
-    border: none;
-    selection-background-color: %(accent)s;
-    selection-color: %(on_accent)s;
-}
-QCalendarWidget QMenu {
-    background-color: %(menu_bg)s;
-    color: %(text)s;
-}
-QCalendarWidget QSpinBox {
-    background-color: %(well)s;
-    color: %(text)s;
-}
-QDockWidget {
-    color: %(muted)s;
-}
-QDockWidget::title {
-    background-color: %(well)s;
-    border: 1px solid %(rim_soft)s;
-    border-radius: 8px;
-    padding: 5px 8px;
-}
-QDockWidget::close-button, QDockWidget::float-button {
-    background: transparent;
-    border: none;
-    padding: 0px;
-}
-QDockWidget::close-button:hover, QDockWidget::float-button:hover {
-    background-color: %(well_hover)s;
-    border-radius: 4px;
-}
-QToolBox::tab {
-    background-color: %(well)s;
-    color: %(text)s;
-    border-radius: 8px;
-    padding: 6px 10px;
-}
-QToolBox::tab:selected {
-    background-color: %(accent_soft)s;
-}
-QWizard, QWizardPage {
-    background-color: %(surface)s;
-}
-QGraphicsView {
-    background-color: %(well)s;
-    border: 1px solid %(rim)s;
-    border-radius: 10px;
-}
-QKeySequenceEdit {
-    background-color: %(well)s;
-    color: %(text)s;
-    border: 1px solid %(rim)s;
-    border-radius: 8px;
-    padding: 4px 8px;
-}
-QCommandLinkButton {
-    background-color: %(well)s;
-    color: %(text)s;
-    border: 1px solid %(rim)s;
-    border-radius: 10px;
-    padding: 8px 12px;
-}
-QCommandLinkButton:hover {
-    background-color: %(well_hover)s;
-}
-QMdiArea {
-    background-color: %(well)s;
-    border: 1px solid %(rim)s;
-}
-QMdiSubWindow {
-    background-color: %(surface)s;
-    border: 1px solid %(rim)s;
-    border-radius: 8px;
-}
-QSizeGrip {
-    background: transparent;
-    width: 12px;
-    height: 12px;
-}
-QRubberBand {
-    background-color: %(accent_soft)s;
-    border: 1px solid %(accent)s;
-    border-radius: 4px;
-}
-QFocusFrame {
-    border: 2px solid %(accent)s;
-    border-radius: 8px;
-}
 """
 
 
 def glass_qss(
-    theme: str = "dark",
-    accent: QColor | str | None = None,
-    *,
-    extra_qss: str = "",
-    font_family: str | None = None,
-    font_size: float | None = None,
-    tokens: GlassTokens | None = None,
-    font_fallbacks: tuple[str, ...] | list[str] | None = None,
+    theme: str = "dark", accent: QColor | str | None = None, *, extra_qss: str = "",
+    font_family: str | None = None, font_size: float | None = None,
+    tokens: GlassTokens | None = None, font_fallbacks: tuple[str, ...] | list[str] | None = None,
 ) -> str:
-    """The glass stylesheet for ``theme`` (``"light"`` or ``"dark"``).
-
-    ``accent`` overrides the theme's accent colour; it may be a QColor or any string
-    QColor understands. ``tokens`` replaces the theme lookup entirely, ``font_family``
-    and ``font_size`` (pt) apply to every widget, and ``extra_qss`` is appended
-    verbatim after the glass rules so the app's own rules win. The result covers stock
-    Qt widgets: buttons, text fields, combo/spin boxes, check/radio indicators,
-    sliders, progress bars, scroll bars, tabs, group boxes, menus and tool bars, item
-    views and headers, tooltips, docks, tool boxes, wizards, calendars, MDI areas and
-    common dialogs.
-    """
+    """The single-template glass stylesheet: ``theme`` tokens + optional accent/font
+    overrides; ``extra_qss`` is appended verbatim so the app's own rules win."""
     theme = resolve_theme_name(theme)
     resolved, accent_color = _resolve(theme, accent, tokens)
     surface = _parse_color(resolved.surface)
@@ -912,27 +409,14 @@ def glass_qss(
     scroll = _with_alpha(muted, 90)
     scroll_hover = _with_alpha(muted, 160)
 
-    values = {
-        "surface": _css(surface),
-        "text": _css(text),
-        "muted": _css(muted),
-        "on_accent": _css(white),
-        "track": _css(track),
-        "accent": _css(accent_color),
-        "accent_deep": _css(deep),
-        "accent_soft": _css(accent_soft),
-        "well": _css(well),
-        "well_hover": _css(well_hover),
-        "well_pressed": _css(well_pressed),
-        "rim": _css(rim),
-        "rim_soft": _css(rim_soft),
-        "rim_strong": _css(_with_alpha(white, 70 if dark_surface else 210)),
-        "frost": _css(frost),
-        "frost_edge": _css(frost_edge),
-        "menu_bg": _css(menu_bg),
-        "scroll": _css(scroll),
-        "scroll_hover": _css(scroll_hover),
+    colors = {
+        "surface": surface, "text": text, "muted": muted, "on_accent": white, "track": track,
+        "accent": accent_color, "accent_deep": deep, "accent_soft": accent_soft, "well": well,
+        "well_hover": well_hover, "well_pressed": well_pressed, "rim": rim, "rim_soft": rim_soft,
+        "rim_strong": _with_alpha(white, 70 if dark_surface else 210), "frost": frost,
+        "frost_edge": frost_edge, "menu_bg": menu_bg, "scroll": scroll, "scroll_hover": scroll_hover,
     }
+    values = {name: _css(color) for name, color in colors.items()}
     sheet = _QSS % values
     font_rules = []
     # A quoted comma chain: the configured families first (Inter by default),
@@ -975,26 +459,13 @@ def glass_palette(
     white = QColor("#ffffff")
 
     palette = QPalette()
+    R = QPalette.ColorRole
     roles = {
-        QPalette.ColorRole.Window: surface,
-        QPalette.ColorRole.WindowText: text,
-        QPalette.ColorRole.Base: frost_edge,
-        QPalette.ColorRole.AlternateBase: frost,
-        QPalette.ColorRole.ToolTipBase: frost_edge,
-        QPalette.ColorRole.ToolTipText: text,
-        QPalette.ColorRole.Text: text,
-        QPalette.ColorRole.Button: surface,
-        QPalette.ColorRole.ButtonText: text,
-        QPalette.ColorRole.BrightText: white,
-        QPalette.ColorRole.Link: accent_color,
-        QPalette.ColorRole.Highlight: accent_color,
-        QPalette.ColorRole.HighlightedText: white,
-        QPalette.ColorRole.PlaceholderText: muted,
-        QPalette.ColorRole.Light: frost,
-        QPalette.ColorRole.Midlight: frost_edge,
-        QPalette.ColorRole.Mid: track,
-        QPalette.ColorRole.Dark: _mix(surface, black, 0.3),
-        QPalette.ColorRole.Shadow: _mix(surface, black, 0.5),
+        R.Window: surface, R.WindowText: text, R.Base: frost_edge, R.AlternateBase: frost,
+        R.ToolTipBase: frost_edge, R.ToolTipText: text, R.Text: text, R.Button: surface,
+        R.ButtonText: text, R.BrightText: white, R.Link: accent_color, R.Highlight: accent_color,
+        R.HighlightedText: white, R.PlaceholderText: muted, R.Light: frost, R.Midlight: frost_edge,
+        R.Mid: track, R.Dark: _mix(surface, black, 0.3), R.Shadow: _mix(surface, black, 0.5),
     }
     for role, color in roles.items():
         palette.setColor(role, color)
@@ -1013,36 +484,17 @@ _ARGS_PROPERTY = "_liquid_glass_args"
 
 
 def apply_glass(
-    target: QApplication | QWidget,
-    theme: str = "dark",
-    accent: QColor | str | None = None,
-    *,
-    extra_qss: str = "",
-    font_family: str | None = None,
-    font_size: float | None = None,
-    tokens: GlassTokens | None = None,
-    font_fallbacks: tuple[str, ...] | list[str] | None = None,
+    target: QApplication | QWidget, theme: str = "dark", accent: QColor | str | None = None, *,
+    extra_qss: str = "", font_family: str | None = None, font_size: float | None = None,
+    tokens: GlassTokens | None = None, font_fallbacks: tuple[str, ...] | list[str] | None = None,
 ) -> None:
-    """Apply the glass palette and stylesheet to an application or a widget tree.
-
-    ``target`` may be the QApplication or any QWidget. ``extra_qss`` is appended after
-    the glass rules so the app's own rules win, ``font_family`` (default: the bundled
-    Inter, so the skin looks the same on every OS) and ``font_size`` (pt) apply to every
-    widget, and ``tokens`` replaces the theme lookup. Calling it again with the same
-    arguments is a no-op, so it is safe to re-apply on theme changes.
-    """
+    """Apply palette+stylesheet to an app/widget tree; re-applying with the same
+    arguments is a no-op (safe on theme changes). ``extra_qss`` wins over glass rules."""
     resolved_theme = resolve_theme_name(theme)
     load_fonts()
     palette = glass_palette(resolved_theme, accent, tokens=tokens)
-    sheet = glass_qss(
-        resolved_theme,
-        accent,
-        extra_qss=extra_qss,
-        font_family=font_family,
-        font_size=font_size,
-        tokens=tokens,
-        font_fallbacks=font_fallbacks,
-    )
+    sheet = glass_qss(resolved_theme, accent, extra_qss=extra_qss, font_family=font_family,
+                      font_size=font_size, tokens=tokens, font_fallbacks=font_fallbacks)
     args = (theme, accent, extra_qss, font_family, font_size, tokens, tuple(font_fallbacks or ()))
     if (
         target.property(_ARGS_PROPERTY) == args

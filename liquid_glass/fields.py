@@ -8,13 +8,9 @@ from __future__ import annotations
 from . import painter as P
 from ._qt import QColor, QFontMetricsF, QKeyEvent, QPainter, QPen, QPointF, QRectF, Qt, Signal
 from .controls import GlassInput
-from .layer import Ctx, GlassControl, rgba_tuple
+from .layer import Ctx, GlassControl, _proc_tuple, _tokens, _TrackControlBase
 from .physics import LensState, saturate
-from .tokens import WHITE_FROST_CENTER, WHITE_FROST_EDGE, GlassTokens
-
-
-def _tokens(ctx: Ctx) -> GlassTokens:
-    return ctx.tokens  # type: ignore[return-value]
+from .tokens import WHITE_FROST_CENTER, WHITE_FROST_EDGE
 
 
 class GlassSpinBox(GlassInput):
@@ -62,12 +58,6 @@ class GlassSpinBox(GlassInput):
     # -- value ---------------------------------------------------------------------------
     def _clamp(self, value: float) -> float:
         return max(self.minimum, min(value, self.maximum))
-
-    def refresh(self) -> None:
-        """Bump the layer versions and ask the scene for a frame."""
-        self.version += 1
-        self.front_version += 1
-        self.wake()
 
     def set_value(self, value: float) -> None:
         """Set the value, clamped to the range, and repaint."""
@@ -195,7 +185,7 @@ class GlassSpinBox(GlassInput):
         GlassControl.paint_front(self, p, box, ctx)
 
 
-class GlassScrollBar(GlassControl):
+class GlassScrollBar(_TrackControlBase):
     """A thin glass scrollbar: a track with a glass thumb for the visible page.
 
     Vertical by default; pass ``orientation=Qt.Orientation.Horizontal`` for a
@@ -229,13 +219,7 @@ class GlassScrollBar(GlassControl):
 
     # -- value ---------------------------------------------------------------------------
     def _clamp(self, value: int) -> int:
-        return max(self.minimum, min(value, self.maximum))
-
-    def refresh(self) -> None:
-        """Bump the layer versions and ask the scene for a frame."""
-        self.version += 1
-        self.front_version += 1
-        self.wake()
+        return self._clamp_value(value)
 
     def set_value(self, value: int) -> None:
         """Set the value, clamped to the range, and repaint."""
@@ -263,10 +247,10 @@ class GlassScrollBar(GlassControl):
         return self.rect.height() if self.orientation == Qt.Orientation.Vertical else self.rect.width()
 
     def _span(self) -> int:
-        return max(1, self.maximum - self.minimum)
+        return max(1, int(self.maximum - self.minimum))
 
     def _fraction(self) -> float:
-        return saturate((self.value - self.minimum) / self._span())
+        return self._fraction_of(self.value)
 
     def margins(self) -> tuple[float, float, float, float]:
         m = max(16.0, self._thickness() * 1.6)
@@ -309,28 +293,13 @@ class GlassScrollBar(GlassControl):
         hx = t.width() / 2 / u
         hy = t.height() / 2 / u
         small = min(hx, hy)
+        # Bright white-glass thumb (like the slider thumb): at low frost the small
+        # thumb read as a dull grey pill on dark tracks.
         return LensState(
-            x=(t.center().x() - c.x()) / u,
-            y=(t.center().y() - c.y()) / u,
-            hx=hx,
-            hy=hy,
-            radius=max(1.0, small - 1),
-            bevel=max(2.0, min(62.0, small * 0.45)),
-            refract=5.0,
-            mag=0.0,
-            disp=0.1,
-            blur_center=0.35,
-            blur_edge=3.0,
-            # A bright white-glass thumb (like the slider thumb): at low frost the
-            # small thumb read as a dull grey pill on dark tracks.
-            frost=0.88,
-            rim=0.55,
-            caustic=0.08,
-            inner=0.1,
-            top_refl=0.35,
-            shadow_opacity=0.1,
-            shadow_softness=18.0,
-            shadow_offset=5.0,
+            x=(t.center().x() - c.x()) / u, y=(t.center().y() - c.y()) / u, hx=hx, hy=hy,
+            radius=max(1.0, small - 1), bevel=max(2.0, min(62.0, small * 0.45)), refract=5.0,
+            mag=0.0, disp=0.1, blur_center=0.35, blur_edge=3.0, frost=0.88, rim=0.55, caustic=0.08,
+            inner=0.1, top_refl=0.35, shadow_opacity=0.1, shadow_softness=18.0, shadow_offset=5.0,
             frost_center=int(QColor(WHITE_FROST_CENTER).rgba()),
             frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()),
         )
@@ -383,9 +352,9 @@ class GlassScrollBar(GlassControl):
         elif key == Qt.Key.Key_PageDown:
             self.set_value(self.value + self.page_step)
         elif key == Qt.Key.Key_Home:
-            self.set_value(self.minimum)
+            self.set_value(round(self.minimum))
         elif key == Qt.Key.Key_End:
-            self.set_value(self.maximum)
+            self.set_value(round(self.maximum))
         else:
             return False
         return True
@@ -401,12 +370,8 @@ class GlassScrollBar(GlassControl):
         length = max(track.width(), 1.0)
         track_col = QColor(t.track)
         track_col.setAlpha(110)
-        return (
-            (5.0, saturate((thumb.x() - track.x()) / length), saturate(thumb.width() / length), self._thickness() / 2),
-            self._canvas_tuple(track),
-            rgba_tuple(track_col),
-            (1.0, 1.0, 1.0, 1.0),
-        )
+        return _proc_tuple(5.0, saturate((thumb.x() - track.x()) / length), saturate(thumb.width() / length),
+                           self._thickness() / 2, self._canvas_tuple(track), track_col, QColor("#ffffff"))
 
     # -- painting ------------------------------------------------------------------------
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:

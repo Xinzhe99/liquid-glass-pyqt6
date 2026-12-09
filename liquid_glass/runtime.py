@@ -43,6 +43,13 @@ QUAD = (ctypes.c_float * 24)(
     1, 1, 1, 1,
 )
 
+QUAD_VERT = """#version 330 core
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+out vec2 vUv;
+void main() { vUv = aUv; gl_Position = vec4(aPos, 0.0, 1.0); }
+"""
+
 FLAT_FRAG = """#version 330 core
 uniform vec4 uColor;
 out vec4 outColor;
@@ -268,50 +275,10 @@ class GlassRuntime:
 
     def __init__(self, gl: G._GLFunctions) -> None:
         self.gl = gl
-        self.program = G.compile_program(
-            gl,
-            (SHADER_DIR / "lens.vert").read_text(encoding="utf-8"),
-            (SHADER_DIR / "lens.frag").read_text(encoding="utf-8"),
-            [(0, "aPos"), (1, "aUv")],
-        )
-        self.copy_program = G.compile_program(
-            gl,
-            (SHADER_DIR / "lens.vert").read_text(encoding="utf-8"),
-            COPY_FRAG,
-            [(0, "aPos"), (1, "aUv")],
-        )
-        self.flat_program = G.compile_program(
-            gl,
-            (SHADER_DIR / "lens.vert").read_text(encoding="utf-8"),
-            FLAT_FRAG,
-            [(0, "aPos"), (1, "aUv")],
-        )
-        self.loc = {n: gl.glGetUniformLocation(self.program, n.encode()) for n in ("uBack", "uFront", "uPage", "uDigitAtlas", "uOpticsLut")}
-        # The lens parameters live in one std140 block: one buffer update per lens draw.
-        block = gl.glGetUniformBlockIndex(self.program, b"Lens")
-        gl.glUniformBlockBinding(self.program, block, 0)
-        ubo = ctypes.c_uint(0)
-        gl.glGenBuffers(1, ctypes.byref(ubo))
-        self.ubo = ubo.value
-        gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self.ubo)
-        size = ctypes.c_int(0)
-        gl.glGetActiveUniformBlockiv(self.program, block, G.GL_UNIFORM_BLOCK_DATA_SIZE, ctypes.byref(size))
-        self._ubo_size = size.value
-        gl.glBufferData(G.GL_UNIFORM_BUFFER, self._ubo_size, None, G.GL_DYNAMIC_DRAW)
-        gl.glBindBufferBase(G.GL_UNIFORM_BUFFER, 0, self.ubo)
-        self._ubo_f = (ctypes.c_float * (self._ubo_size // 4))()
-        n = len(UNIFORMS)
-        names = (ctypes.c_char_p * n)(*[name.encode() for name in UNIFORMS])
-        indices = (ctypes.c_uint * n)()
-        gl.glGetUniformIndices(self.program, n, names, indices)
-        offsets = (ctypes.c_int * n)()
-        gl.glGetActiveUniformsiv(self.program, n, indices, G.GL_UNIFORM_OFFSET, offsets)
-        # Float index of each member, as the driver laid the block out.
-        self._ubo_off = {name: off // 4 for name, off in zip(UNIFORMS, offsets)}
-        # Precomputed offset tuples in UNIFORMS/_LENS_SCALARS order (hot path:
-        # one unpack instead of ~35 dict lookups per lens per frame).
-        self._ubo_tuple = tuple(self._ubo_off[name] for name in UNIFORMS)
-        self._lens_scalar_pairs = tuple((self._ubo_off[name], k) for name, k in _LENS_SCALARS)
+        # The lens itself is drawn only by the instanced LensBatch program
+        # (see _instanced_program); copy/flat quads keep the tiny QUAD_VERT.
+        self.copy_program = G.compile_program(gl, QUAD_VERT, COPY_FRAG, [(0, "aPos"), (1, "aUv")])
+        self.flat_program = G.compile_program(gl, QUAD_VERT, FLAT_FRAG, [(0, "aPos"), (1, "aUv")])
         self.copy_loc = {n: gl.glGetUniformLocation(self.copy_program, n.encode()) for n in ("uTex",)}
         self.flat_loc = gl.glGetUniformLocation(self.flat_program, b"uColor")
         self.vao = ctypes.c_uint(0)
@@ -385,12 +352,6 @@ class GlassRuntime:
         self._band_active = False
         self._drawn_rects: list[tuple[int, int, int, int]] = []
         self._scissor_box: tuple[int, int, int, int] | None = None
-        gl.glUseProgram(self.program)
-        gl.glUniform1i(self.loc["uBack"], 0)
-        gl.glUniform1i(self.loc["uFront"], 1)
-        gl.glUniform1i(self.loc["uPage"], 2)
-        gl.glUniform1i(self.loc["uDigitAtlas"], 3)
-        gl.glUniform1i(self.loc["uOpticsLut"], 4)
         gl.glUseProgram(self.copy_program)
         gl.glUniform1i(self.copy_loc["uTex"], 0)
         gl.glUseProgram(0)
@@ -458,11 +419,9 @@ class GlassRuntime:
         if self._backdrop_fbo:
             gl.glDeleteFramebuffers(1, (ctypes.c_uint * 1)(self._backdrop_fbo))
             self._backdrop_fbo = 0
-        for prog in (self.program, self.copy_program, self.flat_program):
+        for prog in (self.copy_program, self.flat_program):
             if prog:
                 gl.glDeleteProgram(prog)
-        if self.ubo:
-            gl.glDeleteBuffers(1, (ctypes.c_uint * 1)(self.ubo))
         if self.vbo.value:
             gl.glDeleteBuffers(1, (ctypes.c_uint * 1)(self.vbo.value))
         if self.vao.value:
@@ -572,7 +531,7 @@ class GlassRuntime:
     def _upload_page_textures(self, img: QImage, *, need_sharp: bool = True) -> None:
         """Dual-track page upload (M4): sharp RGB565/RGB8 background for the copy
         quad (no mips) + half-res refract pyramid (mips, MAX_LEVEL-capped) for
-        shader sampling. Blur LOD is compensated by log2(scale) in _set_uniforms."""
+        shader sampling. Blur LOD is compensated by log2(scale) in _instance_values."""
         # Sharp background: RGB8 except PERFORMANCE (RGB565 saves little there and
         # bands visibly on gradients -- measured SSIM gate). Refract pyramid:
         # ULTRA RGB8 1.0x, BALANCED RGB565 0.5x, PERFORMANCE RGB565 0.375x.
@@ -811,8 +770,6 @@ class GlassRuntime:
             gl.glClear(G.GL_COLOR_BUFFER_BIT)
         gl.glEnable(G.GL_BLEND)
         gl.glBlendFunc(0x0001, 0x0303)  # ONE, ONE_MINUS_SRC_ALPHA: layers are premultiplied
-        gl.glUseProgram(self.program)
-        gl.glBindVertexArray(self.vao.value)
         self._draw_sequence(page, drawn)
         gl.glDisable(G.GL_BLEND)
         gl.glUseProgram(0)
@@ -885,8 +842,12 @@ class GlassRuntime:
     ) -> None:
         gl = self.gl
         x0, y0, x1, y1 = box
+        # Scissored dirty rect: pad by the shadow/refraction reach so a single
+        # changed control never pays full-frame fragment cost (4K: 5-20x).
+        pad = round(24 * page.dpr)
+        sbox = (max(0, x0 - pad), max(0, y0 - pad), min(w, x1 + pad), min(h, y1 + pad))
         gl.glEnable(G.GL_SCISSOR_TEST)
-        gl.glScissor(x0, y0, x1 - x0, y1 - y0)
+        gl.glScissor(sbox[0], sbox[1], sbox[2] - sbox[0], sbox[3] - sbox[1])
         gl.glDisable(G.GL_BLEND)
         gl.glViewport(0, 0, w, h)
         if draw_page_quad:
@@ -898,12 +859,10 @@ class GlassRuntime:
             gl.glClear(G.GL_COLOR_BUFFER_BIT)  # scissored to the dirty box
         gl.glEnable(G.GL_BLEND)
         gl.glBlendFunc(0x0001, 0x0303)
-        gl.glUseProgram(self.program)
-        gl.glBindVertexArray(self.vao.value)
-        self._scissor_box = box
+        self._scissor_box = sbox
         todo = [
             v for v in drawn
-            if (c := self.lens_cache.get(v.key)) is not None and c.rect is not None and _overlaps(c.rect, box)
+            if (c := self.lens_cache.get(v.key)) is not None and c.rect is not None and _overlaps(c.rect, sbox)
         ]
         self._draw_sequence(page, todo)
         self._scissor_box = None
@@ -1350,9 +1309,8 @@ class GlassRuntime:
         return True
 
     def _draw_prepared_single(self, page: Page, prep: tuple) -> None:
-        view, cache, cw, ch, capture = prep
-        gl = self.gl
-        dpr = page.dpr
+        """One prepared lens through the single instanced path (batch of 1)."""
+        view, _cache, cw, ch, capture = prep
         rect = self._glass_rect(view, page)
         # Overlay surfaces (and any lens overlapping one already drawn) refract what is
         # actually underneath them. _draw_sequence normally supplies a grouped local
@@ -1368,35 +1326,10 @@ class GlassRuntime:
             captured = self._capture_backdrop(page, view, cw, ch)
             if captured:
                 page_tex = captured
-        if cache.front_mode in (1, 2):
-            # Atlas fronts are sampled only by the instanced program: route this
-            # lens through a 1-instance batch (with its capture texture if any).
+        try:
             self._flush_batch(page, [prep], page_tex_override=page_tex)
+        finally:
             view.backdrop_rect = None
-            return
-        gl.glViewport(
-            round(view.left * dpr),
-            round((page.height - view.top - view.height) * dpr),
-            cw,
-            ch,
-        )
-        gl.glActiveTexture(G.GL_TEXTURE0)
-        gl.glBindTexture(G.GL_TEXTURE_2D, cache.back_tex or self._dummy_tex)
-        gl.glActiveTexture(G.GL_TEXTURE1)
-        gl.glBindTexture(G.GL_TEXTURE_2D, cache.front_tex if cache.front_mode == 3 else self._dummy_tex)
-        gl.glActiveTexture(G.GL_TEXTURE0 + 2)
-        gl.glBindTexture(G.GL_TEXTURE_2D, page_tex)
-        gl.glActiveTexture(G.GL_TEXTURE0 + 3)
-        gl.glBindTexture(G.GL_TEXTURE_2D, self._digit_atlas.texture(gl, dpr))
-        gl.glActiveTexture(G.GL_TEXTURE0 + 4)
-        gl.glBindTexture(G.GL_TEXTURE_2D, self._lut_tex or self._dummy_tex)
-        # Batch flushes end with UseProgram(0): never assume the program stuck.
-        gl.glUseProgram(self.program)
-        gl.glBindVertexArray(self.vao.value)
-        self._set_uniforms(view, cw, ch, dpr, page)
-        gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
-        self.draw_calls += 1
-        view.backdrop_rect = None
 
     # -- instanced batching -----------------------------------------------------
     def _instanced_program(self) -> int | None:
@@ -1404,21 +1337,16 @@ class GlassRuntime:
             return self._inst_program
         self._inst_tried = True
         gl = self.gl
-        if gl.glDrawArraysInstanced is None:
-            return None
         try:
             vert = (SHADER_DIR / "lens_inst.vert").read_text(encoding="utf-8")
-            frag_src = (SHADER_DIR / "lens.frag").read_text(encoding="utf-8")
-            frag = frag_src.replace("#version 330 core\n", "#version 330 core\n#define INSTANCED\n", 1)
+            frag = (SHADER_DIR / "lens.frag").read_text(encoding="utf-8")
             prog = G.compile_program(gl, vert, frag, [])
         except (RuntimeError, AttributeError, OSError):
             return None
         self._inst_program = prog
         block = gl.glGetUniformBlockIndex(prog, b"LensBatch")
         if block != 0xFFFFFFFF:
-            # Binding 1 (not 0): the per-lens UBO already owns binding 0, and
-            # sharing it would feed batch-packed data to single-lens draws.
-            gl.glUniformBlockBinding(prog, block, 1)
+            gl.glUniformBlockBinding(prog, block, 0)
         gl.glUseProgram(prog)
         for name, unit in (("uPage", 0), ("uMonoAtlas", 1), ("uColorAtlas", 2), ("uDigitAtlas", 3), ("uOpticsLut", 4), ("uBack", 5), ("uFront", 6)):
             loc = gl.glGetUniformLocation(prog, name.encode())
@@ -1430,7 +1358,7 @@ class GlassRuntime:
         self._batch_ubo = ubo.value
         gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self._batch_ubo)
         gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * 432, None, G.GL_DYNAMIC_DRAW)
-        gl.glBindBufferBase(G.GL_UNIFORM_BUFFER, 1, self._batch_ubo)
+        gl.glBindBufferBase(G.GL_UNIFORM_BUFFER, 0, self._batch_ubo)
         gl.glBindBuffer(G.GL_UNIFORM_BUFFER, 0)
         vao = ctypes.c_uint(0)
         gl.glGenVertexArrays(1, ctypes.byref(vao))
@@ -1465,6 +1393,8 @@ class GlassRuntime:
         tint = cache.front_tint if cache.front_mode == 1 else (0.0, 0.0, 0.0)
         front_rect = view.front_rect
         fr = (front_rect[0] * dpr, front_rect[1] * dpr, max(front_rect[2] * dpr, 1.0), max(front_rect[3] * dpr, 1.0)) if front_rect else (0.0, 0.0, float(cw), float(ch))
+        back_rect = view.back_rect
+        br = (back_rect[0] * dpr, back_rect[1] * dpr, max(back_rect[2] * dpr, 1.0), max(back_rect[3] * dpr, 1.0)) if back_rect else (0.0, 0.0, float(cw), float(ch))
         pp = view.proc_params
         pr = view.proc_rect
         dr = view.digit_rect
@@ -1493,7 +1423,7 @@ class GlassRuntime:
             fr[0], fr[1], fr[2], fr[3],
             atlas_uv[0], atlas_uv[1], atlas_uv[2], atlas_uv[3],
             tint[0], tint[1], tint[2], 1.0 if cache.front_mode == 1 else 0.0,
-            0.0, 0.0, float(cw), float(ch),
+            br[0], br[1], br[2], br[3],
             v[25], 0.0, 0.0, 0.0,
             pp[0], pp[1], pp[2], pp[3] * dpr,
             pr[0] * dpr, pr[1] * dpr, pr[2] * dpr, pr[3] * dpr,
@@ -1506,41 +1436,29 @@ class GlassRuntime:
         )
 
     def _flush_batch(self, page: Page, items: list[tuple], page_tex_override: int | None = None) -> None:
-        gl = self.gl
+        """The only lens draw path: one LensBatch UBO, instanced when the driver
+        allows it, else the same program repacked at index 0 per item."""
+        if not items:
+            return
         prog = self._instanced_program()
         if prog is None:
-            for prep in items:
-                self._draw_prepared_single(page, prep)
-            return
-        try:
-            self._draw_batch_instanced(page, items, prog, page_tex_override)
-        except (RuntimeError, AttributeError, TypeError, struct.error):
-            # Any instancing failure permanently falls back to per-lens draws
-            # (already-prepared textures stay valid for the single path only
-            # when fronts are standalone -- atlas fronts degrade to dummy in
-            # singles, so also drop new atlas allocations going forward).
-            self._inst_program = None
-            self.use_atlas = False
-            gl.glUseProgram(0)
-            gl.glBindVertexArray(0)
-            for prep in items:
-                self._draw_prepared_single(page, prep)
+            raise RuntimeError("liquid_glass lens shader failed to compile; no fallback shader exists")
+        self._draw_batch_instanced(page, items, prog, page_tex_override)
 
     def _draw_batch_instanced(
         self, page: Page, items: list[tuple], prog: int, page_tex_override: int | None = None
     ) -> None:
         gl = self.gl
-        for idx, prep in enumerate(items):
-            view, cache, cw, ch, _capture = prep
-            values = self._instance_values(page, view, cache, cw, ch)
-            _LENS_PACK.pack_into(self._batch_buf, idx * 432, *values)
+        instanced = gl.glDrawArraysInstanced
+        # A single-item flush (count=1) binds that lens's own back/standalone
+        # front textures; multi-item batches are batchable by construction
+        # (no painted back, atlas fronts), so the dummy units are correct there.
+        single_cache = items[0][1] if len(items) == 1 else None
+        back_tex = (single_cache.back_tex if single_cache is not None else 0) or self._dummy_tex
+        front_tex = single_cache.front_tex if single_cache is not None and single_cache.front_mode == 3 else 0
         # Orphaning: fresh storage each batch avoids driver sync stalls.
         gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self._batch_ubo)
         gl.glBufferData(G.GL_UNIFORM_BUFFER, BATCH_SIZE * 432, None, G.GL_STREAM_DRAW)
-        gl.glBufferSubData(
-            G.GL_UNIFORM_BUFFER, 0, len(items) * 432,
-            ctypes.c_void_p(ctypes.addressof(self._batch_view)),
-        )
         dev_w, dev_h = round(page.width * page.dpr), round(page.height * page.dpr)
         gl.glViewport(0, 0, dev_w, dev_h)
         gl.glActiveTexture(G.GL_TEXTURE0)
@@ -1554,16 +1472,30 @@ class GlassRuntime:
         gl.glActiveTexture(G.GL_TEXTURE0 + 4)
         gl.glBindTexture(G.GL_TEXTURE_2D, self._lut_tex or self._dummy_tex)
         gl.glActiveTexture(G.GL_TEXTURE0 + 5)
-        gl.glBindTexture(G.GL_TEXTURE_2D, self._dummy_tex)
+        gl.glBindTexture(G.GL_TEXTURE_2D, back_tex)
         gl.glActiveTexture(G.GL_TEXTURE0 + 6)
-        gl.glBindTexture(G.GL_TEXTURE_2D, self._dummy_tex)
+        gl.glBindTexture(G.GL_TEXTURE_2D, front_tex or self._dummy_tex)
         gl.glUseProgram(prog)
         gl.glBindVertexArray(self._inst_vao)
-        gl.glDrawArraysInstanced(G.GL_TRIANGLES, 0, 6, len(items))
-        self.draw_calls += 1
+        src = ctypes.c_void_p(ctypes.addressof(self._batch_view))
+        if instanced is None:
+            # Ancient driver: repack each item at index 0 and draw non-instanced
+            # (gl_InstanceID is 0) through the same LensBatch program.
+            for prep in items:
+                view, cache, cw, ch, _capture = prep
+                _LENS_PACK.pack_into(self._batch_buf, 0, *self._instance_values(page, view, cache, cw, ch))
+                gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, 432, src)
+                gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
+                self.draw_calls += 1
+        else:
+            for idx, prep in enumerate(items):
+                view, cache, cw, ch, _capture = prep
+                _LENS_PACK.pack_into(self._batch_buf, idx * 432, *self._instance_values(page, view, cache, cw, ch))
+            gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, len(items) * 432, src)
+            gl.glDrawArraysInstanced(G.GL_TRIANGLES, 0, 6, len(items))
+            self.draw_calls += 1
         gl.glBindVertexArray(0)
         gl.glUseProgram(0)
-        gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self.ubo)
 
     @staticmethod
     def _uvals_of(lens: LensState) -> tuple:
@@ -1580,165 +1512,6 @@ class GlassRuntime:
                 lens.frost_center, lens.frost_edge, lens.corner_style,
             )
         return v
-
-    def _set_uniforms(self, view: LensView, cw: int, ch: int, dpr: float, page: Page) -> None:
-        lens = view.lens
-        unit = view.unit * dpr
-        buf = self._ubo_f
-        # Offsets precomputed in UNIFORMS order at init: one tuple unpack replaces
-        # ~35 dict lookups per lens per frame. Keep the order in sync with UNIFORMS.
-        (
-            o_size, o_unit, o_center, o_stretch, o_half, _o_radius, _o_bevel, _o_refract,
-            o_shift, _o_mag, o_disp, _o_blurc, _o_blure, o_blurshift, o_surface, _o_toprefl,
-            o_frostc, o_froste, _o_frost, _o_inner, o_lightdir, o_lightmix, o_devicepx, _o_rim,
-            _o_caustic, o_light, _o_lenson, o_fghide, _o_shsoft, _o_shoff, _o_shop,
-            o_pagerect, o_hasback, o_hasfront, o_backrect, o_frontrect,
-            o_procparams, o_procrect, o_proctrack, o_procaccent,
-            o_digitrect, o_digitcolor, o_digitidx0, o_digitidx1, _o_cornerstyle,
-        ) = self._ubo_tuple
-        i = o_size
-        buf[i] = cw
-        buf[i + 1] = ch
-        buf[o_unit] = unit
-        buf[o_devicepx] = 1.0 / unit if unit else 1.0
-        buf[o_blurshift] = math.log2(max(unit / SHADER_DPR_REF, 1e-3)) + math.log2(self._refract_scale())
-        v = lens.uvals
-        if v is None:
-            v = lens.uvals = (
-                lens.x, lens.y, lens.stretch_x, lens.stretch_y,
-                max(lens.hx, 0.5), max(lens.hy, 0.5),
-                max(0.0, min(lens.radius, min(lens.hx, lens.hy) - 0.5)),
-                max(lens.bevel, 1.0), lens.refract, lens.shift_x, lens.mag, lens.disp,
-                lens.blur_center, lens.blur_edge, lens.top_refl, lens.frost, lens.inner,
-                lens.rim, lens.caustic, 1.0 if lens.visible else 0.0,
-                lens.shadow_softness, lens.shadow_offset, lens.shadow_opacity,
-                lens.frost_center, lens.frost_edge, lens.corner_style,
-            )
-        i = o_center
-        buf[i] = v[0]
-        buf[i + 1] = v[1]
-        i = o_stretch
-        buf[i] = v[2]
-        buf[i + 1] = v[3]
-        i = o_half
-        buf[i] = v[4]
-        buf[i + 1] = v[5]
-        i = o_shift
-        buf[i] = v[9]
-        buf[i + 1] = 0.0
-        for off, k in self._lens_scalar_pairs:
-            buf[off] = v[k]
-        if self.quality is RenderQuality.PERFORMANCE:
-            buf[o_disp] = 0.0  # 1-tap: no chromatic dispersion
-        fci, fei = v[23], v[24]
-        i = o_surface
-        surf = view.surface if view.surface is not None else _rgb(page.surface)
-        buf[i] = surf[0]
-        buf[i + 1] = surf[1]
-        buf[i + 2] = surf[2]
-        fc = _rgb_int(fci) if fci is not None else rgb(page.tokens().frost_center)
-        i = o_frostc
-        buf[i] = fc[0]
-        buf[i + 1] = fc[1]
-        buf[i + 2] = fc[2]
-        fe = _rgb_int(fei) if fei is not None else rgb(page.tokens().frost_edge)
-        i = o_froste
-        buf[i] = fe[0]
-        buf[i + 1] = fe[1]
-        buf[i + 2] = fe[2]
-        i = o_lightdir
-        buf[i] = view.light_dir[0]
-        buf[i + 1] = view.light_dir[1]
-        buf[o_lightmix] = view.light_mix
-        li = view.light
-        i = o_light
-        buf[i] = li[0]
-        buf[i + 1] = li[1]
-        buf[i + 2] = li[2]
-        buf[i + 3] = li[3]
-        buf[o_fghide] = view.fg_hide
-        # Where this canvas sits in the sampled page texture (normalised). For a
-        # captured backdrop the runtime supplies the rect inside the capture texture
-        # (bottom-origin, hence v_top > v_bottom); otherwise the rect inside the
-        # shared top-down page texture.
-        i = o_pagerect
-        if view.backdrop_rect is not None:
-            br = view.backdrop_rect
-            buf[i], buf[i + 1], buf[i + 2], buf[i + 3] = br[0], br[1], br[2], br[3]
-        else:
-            buf[i] = view.left / page.width if page.width else 0.0
-            buf[i + 1] = view.top / page.height if page.height else 0.0
-            buf[i + 2] = (view.left + view.width) / page.width if page.width else 0.0
-            buf[i + 3] = (view.top + view.height) / page.height if page.height else 0.0
-        buf[o_hasback] = 1.0 if view.paints_back else 0.0
-        buf[o_hasfront] = 1.0 if view.paints_front else 0.0
-        for off, rect in ((o_backrect, view.back_rect), (o_frontrect, view.front_rect)):
-            if rect is None:
-                buf[off], buf[off + 1], buf[off + 2], buf[off + 3] = 0.0, 0.0, float(cw), float(ch)
-            else:
-                buf[off] = rect[0] * dpr
-                buf[off + 1] = rect[1] * dpr
-                buf[off + 2] = max(rect[2] * dpr, 1.0)
-                buf[off + 3] = max(rect[3] * dpr, 1.0)
-        # Procedural layer + digit sprites (canvas logical -> device px here).
-        pp = view.proc_params
-        buf[o_procparams] = pp[0]
-        buf[o_procparams + 1] = pp[1]
-        buf[o_procparams + 2] = pp[2]
-        buf[o_procparams + 3] = pp[3] * dpr
-        pr = view.proc_rect
-        buf[o_procrect] = pr[0] * dpr
-        buf[o_procrect + 1] = pr[1] * dpr
-        buf[o_procrect + 2] = pr[2] * dpr
-        buf[o_procrect + 3] = pr[3] * dpr
-        for off, col in ((o_proctrack, view.proc_track_col), (o_procaccent, view.proc_accent_col)):
-            buf[off] = col[0] * col[3]
-            buf[off + 1] = col[1] * col[3]
-            buf[off + 2] = col[2] * col[3]
-            buf[off + 3] = col[3]
-        dr = view.digit_rect
-        buf[o_digitrect] = dr[0] * dpr
-        buf[o_digitrect + 1] = dr[1] * dpr
-        buf[o_digitrect + 2] = dr[2] * dpr
-        buf[o_digitrect + 3] = dr[3] * dpr
-        dc = view.digit_color
-        buf[o_digitcolor] = dc[0]
-        buf[o_digitcolor + 1] = dc[1]
-        buf[o_digitcolor + 2] = dc[2]
-        buf[o_digitcolor + 3] = dc[3]
-        di = view.digit_idx
-        buf[o_digitidx0] = di[0]
-        buf[o_digitidx0 + 1] = di[1]
-        buf[o_digitidx0 + 2] = di[2]
-        buf[o_digitidx0 + 3] = di[3]
-        buf[o_digitidx1] = di[4]
-        buf[o_digitidx1 + 1] = di[5]
-        buf[o_digitidx1 + 2] = di[6]
-        buf[o_digitidx1 + 3] = di[7]
-        # BufferSubData targets the *generic* binding, which batch flushes may
-        # have left pointing at the batch UBO: always bind ours explicitly.
-        self.gl.glBindBuffer(G.GL_UNIFORM_BUFFER, self.ubo)
-        self.gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, self._ubo_size, ctypes.byref(buf))
-
-
-UNIFORMS = (
-    "uSize", "uUnit", "uCenter", "uStretch", "uHalf", "uRadius", "uBevel", "uRefract", "uShift",
-    "uMag", "uDisp", "uBlurC", "uBlurE", "uBlurShift", "uSurface", "uTopRefl", "uFrostCenter",
-    "uFrostEdge", "uFrost", "uInner", "uLightDir", "uLightMix", "uDevicePx", "uRim", "uCaustic",
-    "uLight", "uLensOn", "uFgHide", "uShSoft", "uShOff", "uShOp", "uPageRect", "uHasBack", "uHasFront",
-    "uBackRect", "uFrontRect",
-    "uProcParams", "uProcRect", "uProcTrackCol", "uProcAccentCol",
-    "uDigitRect", "uDigitColor", "uDigitIdx0", "uDigitIdx1", "uCornerStyle",
-)
-
-# Scalar block members, with their index in the tuple LensState.uvals.
-_LENS_SCALARS = (
-    ("uRadius", 6), ("uBevel", 7), ("uRefract", 8), ("uMag", 10), ("uDisp", 11),
-    ("uBlurC", 12), ("uBlurE", 13), ("uTopRefl", 14), ("uFrost", 15), ("uInner", 16),
-    ("uRim", 17), ("uCaustic", 18), ("uLensOn", 19), ("uShSoft", 20), ("uShOff", 21), ("uShOp", 22),
-    ("uCornerStyle", 25),
-)
-
 
 def _mip_levels(w: int, h: int, max_level: int | None) -> int:
     full = max(w, h).bit_length()

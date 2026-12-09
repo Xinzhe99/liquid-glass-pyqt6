@@ -10,16 +10,51 @@ from dataclasses import dataclass
 
 from . import painter as P
 from ._qt import QColor, QKeyEvent, QPainter, QPen, QPointF, QRectF, Qt, Signal
-from .layer import Ctx, GlassControl
+from .layer import Ctx, GlassControl, _theme_frost, _tokens
 from .physics import LensState, S, clamp, lerp, saturate, smooth, step_spring
-from .tokens import GlassTokens
 
 
-def _tokens(ctx: Ctx) -> GlassTokens:
-    return ctx.tokens  # type: ignore[return-value]
+class _PopupControlBase(GlassControl):
+    """Shared popup machinery for GlassPopup and GlassMenuBar: the open spring
+    (with reduced-motion snap), first-rect hover hit-testing and hover stepping
+    for arrow-key navigation. Open/close state and panel geometry stay subclassed."""
+
+    open_spring: S
+    open_amount: float
+    hover_item: int
+
+    def _step_open(self, dt: float, reduced: bool, target_open: bool, *, reduced_front_bump: bool = True) -> bool:
+        target = 1.0 if target_open else 0.0
+        if reduced:
+            if reduced_front_bump and self.open_amount != target:
+                self.front_version += 1
+            self.open_spring = S(target)
+            self.open_amount = target
+            return False
+        moving = step_spring(self.open_spring, target, 16.0, 0.82, dt)
+        self.open_amount = clamp(self.open_spring.x, 0.0, 1.12)
+        if moving:
+            self.front_version += 1
+        return moving
+
+    @staticmethod
+    def _hover_at(point: QPointF, rects: list[QRectF]) -> int:
+        for i, r in enumerate(rects):
+            if r.contains(point):
+                return i
+        return -1
+
+    def _move_hover(self, delta: int, count: int, *, front: bool = False) -> None:
+        if count <= 0:
+            return
+        self.hover_item = max(0, min(count - 1, self.hover_item + delta))
+        if front:
+            self.front_version += 1
+        else:
+            self.version += 1
 
 
-class GlassPopup(GlassControl):
+class GlassPopup(_PopupControlBase):
     """A trigger of glass that grows into a panel."""
 
     opened = Signal()
@@ -124,19 +159,8 @@ class GlassPopup(GlassControl):
         self.close_panel()
 
     def step_extra(self, dt: float, reduced: bool) -> bool:
-        target = 1.0 if self.is_open else 0.0
-        if reduced:
-            if self.open_amount != target:
-                self.front_version += 1
-            self.open_spring = S(target)
-            self.open_amount = target
-            return False
-        moving = step_spring(self.open_spring, target, 16.0, 0.82, dt)
-        self.open_amount = clamp(self.open_spring.x, 0.0, 1.12)
-        if moving:
-            # The panel's text is revealed by open_amount in the front layer.
-            self.front_version += 1
-        return moving
+        # The panel's text is revealed by open_amount in the front layer.
+        return self._step_open(dt, reduced, self.is_open)
 
     # -- lens -----------------------------------------------------------------------------
     def lens(self, ctx: Ctx):
@@ -147,31 +171,17 @@ class GlassPopup(GlassControl):
         ks = smooth(0.15, 1.0, k)
         c0, c1 = a.center(), pl.center()
         d = self.du
-        hx = lerp(a.width() / 2, pl.width() / 2, ks)
-        hy = lerp(a.height() / 2, pl.height() / 2, ks)
-        dark = ctx.theme == "dark"
+        fc, fe = _theme_frost(ctx)
         return LensState(
-            x=d(lerp(c0.x(), c1.x(), kc)),
-            y=d(lerp(c0.y(), c1.y(), kc)),
-            hx=d(hx),
-            hy=d(hy),
-            radius=d(lerp(a.height() / 2, 18.0, ks)),
-            bevel=d(lerp(a.height() * 0.42, 30.0, ks)),
-            refract=d(lerp(3.0, 20.0, ks)),
-            mag=0.0,
-            disp=0.12 * (1 - k),
-            blur_center=lerp(0.35, 1.3, k),
-            blur_edge=lerp(2.2, 3.0, k),
-            frost=lerp(0.06, 0.42, k),
-            rim=0.55 * (1 - k * 0.5),
-            caustic=0.08 * (1 - k),
-            inner=0.1 * (1 - k),
-            top_refl=0.35 * (1 - k * 0.6),
-            shadow_opacity=lerp(0.14, 0.2, k),
-            shadow_softness=d(lerp(14.0, 20.0, k)),
-            shadow_offset=d(lerp(6.0, 10.0, k)),
-            frost_center=int(QColor("#3a3f4a" if dark else "#f9fafc").rgba()),
-            frost_edge=int(QColor("#1b1d23" if dark else "#e2e4e9").rgba()),
+            x=d(lerp(c0.x(), c1.x(), kc)), y=d(lerp(c0.y(), c1.y(), kc)),
+            hx=d(lerp(a.width() / 2, pl.width() / 2, ks)), hy=d(lerp(a.height() / 2, pl.height() / 2, ks)),
+            radius=d(lerp(a.height() / 2, 18.0, ks)), bevel=d(lerp(a.height() * 0.42, 30.0, ks)),
+            refract=d(lerp(3.0, 20.0, ks)), mag=0.0, disp=0.12 * (1 - k),
+            blur_center=lerp(0.35, 1.3, k), blur_edge=lerp(2.2, 3.0, k), frost=lerp(0.06, 0.42, k),
+            rim=0.55 * (1 - k * 0.5), caustic=0.08 * (1 - k), inner=0.1 * (1 - k),
+            top_refl=0.35 * (1 - k * 0.6), shadow_opacity=lerp(0.14, 0.2, k),
+            shadow_softness=d(lerp(14.0, 20.0, k)), shadow_offset=d(lerp(6.0, 10.0, k)),
+            frost_center=fc, frost_edge=fe,
         )
 
     # -- layers ---------------------------------------------------------------------------
@@ -251,11 +261,7 @@ class GlassPopup(GlassControl):
         super().pointer_move(point, pressed)
         if not self.is_open:
             return
-        hover = -1
-        for i in range(len(self.items)):
-            if self.item_rect(i).contains(point):
-                hover = i
-                break
+        hover = self._hover_at(point, [self.item_rect(i) for i in range(len(self.items))])
         if hover != self.hover_item:
             self.hover_item = hover
             self.version += 1
@@ -292,12 +298,10 @@ class GlassPopup(GlassControl):
             self.close_panel()
             return True
         if e.key() == Qt.Key.Key_Down:
-            self.hover_item = min(len(self.items) - 1, self.hover_item + 1)
-            self.version += 1
+            self._move_hover(1, len(self.items))
             return True
         if e.key() == Qt.Key.Key_Up:
-            self.hover_item = max(0, self.hover_item - 1)
-            self.version += 1
+            self._move_hover(-1, len(self.items))
             return True
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.hover_item >= 0:
             self.choose(self.hover_item)
@@ -374,7 +378,7 @@ class GlassMenu(GlassPopup):
             self.on_triggered(self.entries[i].label)
 
 
-class GlassMenuBar(GlassControl):
+class GlassMenuBar(_PopupControlBase):
     """A window's menu bar as one body of glass: titles open glass panels of entries."""
 
     triggered = Signal(int, str)
@@ -463,31 +467,16 @@ class GlassMenuBar(GlassControl):
         pass
 
     def step_extra(self, dt: float, reduced: bool) -> bool:
-        target = 1.0 if self.open_index >= 0 else 0.0
-        if reduced:
-            self.open_spring = S(target)
-            self.open_amount = target
-            return False
-        moving = step_spring(self.open_spring, target, 16.0, 0.82, dt)
-        self.open_amount = clamp(self.open_spring.x, 0.0, 1.12)
-        if moving:
-            self.front_version += 1
-        return moving
+        return self._step_open(dt, reduced, self.open_index >= 0, reduced_front_bump=False)
 
     # -- input ----------------------------------------------------------------------------
     def _title_at(self, point: QPointF) -> int:
-        for i, r in enumerate(self.title_rects()):
-            if r.contains(point):
-                return i
-        return -1
+        return self._hover_at(point, self.title_rects())
 
     def _entry_at(self, point: QPointF) -> int:
         if self.open_index < 0:
             return -1
-        for i in range(len(self.menus[self.open_index][1])):
-            if self.entry_rect(i).contains(point):
-                return i
-        return -1
+        return self._hover_at(point, [self.entry_rect(i) for i in range(len(self.menus[self.open_index][1]))])
 
     def pointer_press(self, point: QPointF, button_id: int = 0) -> bool:
         if not self.contains(point):
@@ -542,13 +531,10 @@ class GlassMenuBar(GlassControl):
             self.open_menu((self.open_index + step) % len(self.menus))
             return True
         if e.key() == Qt.Key.Key_Down and self.open_index >= 0:
-            n = len(self.menus[self.open_index][1])
-            self.hover_item = min(n - 1, self.hover_item + 1)
-            self.front_version += 1
+            self._move_hover(1, len(self.menus[self.open_index][1]), front=True)
             return True
         if e.key() == Qt.Key.Key_Up and self.open_index >= 0:
-            self.hover_item = max(0, self.hover_item - 1)
-            self.front_version += 1
+            self._move_hover(-1, len(self.menus[self.open_index][1]), front=True)
             return True
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.open_index >= 0 and self.hover_item >= 0:
             menu = self.open_index
@@ -575,28 +561,17 @@ class GlassMenuBar(GlassControl):
         ks = smooth(0.15, 1.0, k)
         c0, c1 = a.center(), pl.center()
         d = self.du
+        fc, fe = _theme_frost(ctx)
         return LensState(
-            x=d(lerp(c0.x(), c1.x(), kc)),
-            y=d(lerp(c0.y(), c1.y(), kc)),
-            hx=d(lerp(a.width() / 2, pl.width() / 2, ks)),
-            hy=d(lerp(a.height() / 2, pl.height() / 2, ks)),
-            radius=d(lerp(a.height() / 2, 16.0, ks)),
-            bevel=d(lerp(14.0, 26.0, ks)),
-            refract=d(lerp(10.0, 18.0, ks)),
-            mag=0.0,
-            disp=0.12 * (1 - k),
-            blur_center=lerp(0.35, 1.2, k),
-            blur_edge=lerp(2.2, 2.8, k),
-            frost=lerp(0.06, 0.38, k),
-            rim=0.55 * (1 - k * 0.5),
-            caustic=0.08 * (1 - k),
-            inner=0.1 * (1 - k),
-            top_refl=0.35 * (1 - k * 0.6),
-            shadow_opacity=lerp(0.14, 0.2, k),
-            shadow_softness=d(lerp(14.0, 20.0, k)),
-            shadow_offset=d(lerp(6.0, 10.0, k)),
-            frost_center=int(QColor("#3a3f4a" if ctx.theme == "dark" else "#f9fafc").rgba()),
-            frost_edge=int(QColor("#1b1d23" if ctx.theme == "dark" else "#e2e4e9").rgba()),
+            x=d(lerp(c0.x(), c1.x(), kc)), y=d(lerp(c0.y(), c1.y(), kc)),
+            hx=d(lerp(a.width() / 2, pl.width() / 2, ks)), hy=d(lerp(a.height() / 2, pl.height() / 2, ks)),
+            radius=d(lerp(a.height() / 2, 16.0, ks)), bevel=d(lerp(14.0, 26.0, ks)),
+            refract=d(lerp(10.0, 18.0, ks)), mag=0.0, disp=0.12 * (1 - k),
+            blur_center=lerp(0.35, 1.2, k), blur_edge=lerp(2.2, 2.8, k), frost=lerp(0.06, 0.38, k),
+            rim=0.55 * (1 - k * 0.5), caustic=0.08 * (1 - k), inner=0.1 * (1 - k),
+            top_refl=0.35 * (1 - k * 0.6), shadow_opacity=lerp(0.14, 0.2, k),
+            shadow_softness=d(lerp(14.0, 20.0, k)), shadow_offset=d(lerp(6.0, 10.0, k)),
+            frost_center=fc, frost_edge=fe,
         )
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:

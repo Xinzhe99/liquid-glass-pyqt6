@@ -10,7 +10,7 @@ from ._qt import QColor, QFontMetricsF, QKeyEvent, QPainter, QPointF, QRectF, Qt
 from .controls import ACCENT
 from .digit_atlas import can_use_digit_atlas, pack_digits
 from .fields import GlassSpinBox
-from .layer import Ctx, GlassControl, rgba_tuple
+from .layer import Ctx, GlassControl, _proc_tuple, _tokens, _TrackControlBase, rgba_tuple
 from .physics import (
     PRESS,
     SLIDER_OPTICS,
@@ -18,16 +18,11 @@ from .physics import (
     S,
     clamp,
     pressed_lens,
-    saturate,
     scaled,
     step_spring,
 )
 from .runtime import LensView
-from .tokens import WHITE_FROST_CENTER, WHITE_FROST_EDGE, GlassTokens
-
-
-def _tokens(ctx: Ctx) -> GlassTokens:
-    return ctx.tokens  # type: ignore[return-value]
+from .tokens import WHITE_FROST_CENTER, WHITE_FROST_EDGE
 
 
 class GlassDoubleSpinBox(GlassSpinBox):
@@ -115,7 +110,7 @@ class GlassDoubleSpinBox(GlassSpinBox):
         return super().key_press(e)
 
 
-class GlassRangeSlider(GlassControl):
+class GlassRangeSlider(_TrackControlBase):
     """A two-thumb slider: the fill between ``low`` and ``high`` is the chosen range.
 
     Dragging picks the nearer thumb, and neither thumb can cross the other:
@@ -197,19 +192,18 @@ class GlassRangeSlider(GlassControl):
         return QPointF(self.rect.x() + self.thumb_x(which), self.rect.center().y())
 
     def _fraction(self, value: float) -> float:
-        span = self.maximum - self.minimum
-        return saturate((value - self.minimum) / span) if span > 0 else 0.0
+        return self._fraction_of(value)
 
     def _value_at(self, x: float) -> float:
         r = self.thumb_radius()
         span = max(self.host_width() - r * 2, 1.0)
-        return self.minimum + saturate((x - r) / span) * (self.maximum - self.minimum)
+        return self._value_at_fraction((x - r) / span)
 
     def _quantize(self, value: float) -> float:
-        v = clamp(float(value), self.minimum, self.maximum)
+        v = self._clamp_value(float(value))
         if self.step_value > 0:
             v = self.minimum + round((v - self.minimum) / self.step_value) * self.step_value
-        return round(clamp(v, self.minimum, self.maximum), 9)
+        return round(self._clamp_value(v), 9)
 
     # -- value ---------------------------------------------------------------------------
     def _digits_active(self) -> bool:
@@ -332,11 +326,9 @@ class GlassRangeSlider(GlassControl):
         lens = pressed_lens(press.x, (thumb * 0.8, thumb * 0.8), (thumb * 1.06, thumb * 1.06), 1.0, o)
         c = self.thumb_center(which)
         return LensState(
-            x=(c.x() - canvas.x()) / u,
-            y=(c.y() - canvas.y()) / u,
+            x=(c.x() - canvas.x()) / u, y=(c.y() - canvas.y()) / u,
             frost_center=int(QColor(WHITE_FROST_CENTER).rgba()),
-            frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()),
-            **lens,
+            frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()), **lens,
         )
 
     def _thumb_view(self, which: str, ctx: Ctx) -> LensView:
@@ -359,27 +351,16 @@ class GlassRangeSlider(GlassControl):
         _cx = box.x() + self.thumb_x(which)
         _dx = min(max(_cx - _tw / 2, box.x()), max(box.x(), box.right() - _tw))
         digit_rect = (_dx, box.bottom() - 12.0, _tw, 12.0)
+        proc = _proc_tuple(2.0, self._fraction(self.low), self._fraction(self.high),
+                           self.track_height_px() / 2, proc_rect, QColor(t.track), self.color)
         return LensView(
-            key=(id(self), which),
-            left=canvas.x(),
-            top=canvas.y(),
-            width=canvas.width(),
-            height=canvas.height(),
-            unit=self.unit(),
-            lens=self._thumb_lens(which, canvas),
-            paint_back=None,
+            key=(id(self), which), left=canvas.x(), top=canvas.y(), width=canvas.width(), height=canvas.height(),
+            unit=self.unit(), lens=self._thumb_lens(which, canvas), paint_back=None,
             paint_front=lambda p: self.paint_front(p, box, ctx),
             surface=(ctx.surface.redF(), ctx.surface.greenF(), ctx.surface.blueF()),
-            light_dir=(0.0, -1.0),
-            light_mix=0.0,
-            light=(0.0, 0.0, 1.0, 0.0),
-            back_version=0,
-            front_version=self.front_version,
-            paints_back=False,
-            proc_params=(2.0, self._fraction(self.low), self._fraction(self.high), self.track_height_px() / 2),
-            proc_rect=proc_rect,
-            proc_track_col=rgba_tuple(QColor(t.track)),
-            proc_accent_col=rgba_tuple(self.color),
+            light_dir=(0.0, -1.0), light_mix=0.0, light=(0.0, 0.0, 1.0, 0.0),
+            back_version=0, front_version=self.front_version, paints_back=False,
+            proc_params=proc[0], proc_rect=proc[1], proc_track_col=proc[2], proc_accent_col=proc[3],
             digit_rect=digit_rect if use_digit else (0.0, 0.0, 0.0, 0.0),
             digit_color=rgba_tuple(QColor(t.text_muted)) if use_digit else (0.0, 0.0, 0.0, 0.0),
             digit_idx=pack_digits(text) if use_digit else (-1.0,) * 8,

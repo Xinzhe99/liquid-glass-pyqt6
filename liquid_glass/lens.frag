@@ -1,6 +1,5 @@
 #version 330 core
 
-#ifdef INSTANCED
 struct LensData {
   vec4 p0;  vec4 p1;  vec4 p2;  vec4 p3;  vec4 p4;  vec4 p5;
   vec4 p6;  vec4 p7;  vec4 p8;  vec4 p9;  vec4 p10; vec4 p11;
@@ -61,55 +60,6 @@ float uFrontAtlasMode;
 vec4 uFrontAtlasUv;
 vec4 uFrontTint;
 float uCornerStyle;
-#else
-layout(std140) uniform Lens {
-vec2 uSize;
-float uUnit;
-vec2 uCenter;
-vec2 uStretch;
-vec2 uHalf;
-float uRadius;
-float uBevel;
-float uRefract;
-vec2 uShift;
-float uMag;
-float uDisp;
-float uBlurC;
-float uBlurE;
-float uBlurShift;
-vec3 uSurface;
-float uTopRefl;
-vec3 uFrostCenter;
-vec3 uFrostEdge;
-float uFrost;
-float uInner;
-vec2 uLightDir;
-float uLightMix;
-float uDevicePx;
-float uRim;
-float uCaustic;
-vec4 uLight;
-float uLensOn;
-float uFgHide;
-float uShSoft;
-float uShOff;
-float uShOp;
-vec4 uPageRect;
-float uHasBack;
-float uHasFront;
-vec4 uBackRect;
-vec4 uFrontRect;
-vec4 uProcParams;
-vec4 uProcRect;
-vec4 uProcTrackCol;
-vec4 uProcAccentCol;
-vec4 uDigitRect;
-vec4 uDigitColor;
-vec4 uDigitIdx0;
-vec4 uDigitIdx1;
-float uCornerStyle;
-};
-#endif
 uniform sampler2D uBack;
 uniform sampler2D uFront;
 uniform sampler2D uPage;
@@ -270,7 +220,6 @@ vec4 evalDigitOverlay(vec2 px) {
 }
 
 vec4 sampleFront(vec2 px) {
-#ifdef INSTANCED
   if (uFrontAtlasMode < 0.5) {
     return vec4(0.0);
   }
@@ -283,10 +232,10 @@ vec4 sampleFront(vec2 px) {
     float cov = textureLod(uMonoAtlas, auv, 0.0).r;
     return vec4(uFrontTint.rgb * cov, cov);
   }
+  if (uFrontAtlasMode > 2.5) {
+    return sampleLayer(uFront, px / uSize, uFrontRect, 0.0, uSize);
+  }
   return textureLod(uColorAtlas, auv, 0.0);
-#else
-  return sampleLayer(uFront, px / uSize, uFrontRect, 0.0, uSize);
-#endif
 }
 
 float shadowAlpha(vec2 local, float dist, vec2 px) {
@@ -304,7 +253,6 @@ float shadowAlpha(vec2 local, float dist, vec2 px) {
 }
 
 void main() {
-#ifdef INSTANCED
   LensData L = uLenses[vIdx];
   uSize = L.p1.xy; uUnit = L.p1.z; uDevicePx = L.p1.w;
   uCenter = L.p2.xy; uStretch = L.p2.zw;
@@ -326,7 +274,6 @@ void main() {
   uBackRect = L.p17;
   uProcParams = L.p19; uProcRect = L.p20; uProcTrackCol = L.p21; uProcAccentCol = L.p22;
   uDigitRect = L.p23; uDigitColor = L.p24; uDigitIdx0 = L.p25; uDigitIdx1 = L.p26;
-#endif
   vec2 px = vec2(vUv.x, 1.0 - vUv.y) * uSize;
   vec2 p = px / uUnit;
   vec2 cuv = px / uSize;

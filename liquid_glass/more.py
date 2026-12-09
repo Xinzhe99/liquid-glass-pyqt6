@@ -12,7 +12,15 @@ from dataclasses import replace
 from . import painter as P
 from ._qt import QColor, QFont, QFontMetricsF, QPainter, QPointF, QRectF, Qt, Signal
 from .digit_atlas import can_use_digit_atlas
-from .layer import Ctx, GlassControl, rgba_tuple
+from .layer import (
+    Ctx,
+    _digit_overlay,
+    _margin_tuple,
+    _proc_tuple,
+    _ToggleControlBase,
+    _tokens,
+    _TrackControlBase,
+)
 from .physics import (
     PRESS,
     SLIDER_OPTICS,
@@ -23,25 +31,18 @@ from .physics import (
     scaled,
     step_spring,
 )
-from .tokens import GlassTokens
 
 ACCENT = QColor("#3291FF")
 
 _PERCENT_LABEL = re.compile(r"^\s*\d+(?:\.\d+)?\s*%$")
 
 
-def _tokens(ctx: Ctx) -> GlassTokens:
-    return ctx.tokens  # type: ignore[return-value]
-
-
-class GlassRadioButton(GlassControl):
+class GlassRadioButton(_ToggleControlBase):
     """A circular well under a clear glass cap; the dot draws in as the selection arrives.
 
     Exclusivity is the caller's job: there is no group object, so listen to ``toggled`` and
     clear the other buttons yourself.
     """
-
-    toggled = Signal(bool)
 
     BOX = 100.0
     MARGIN = (40.0, 40.0, 40.0, 120.0)
@@ -69,34 +70,14 @@ class GlassRadioButton(GlassControl):
         self.fill = S(1.0 if checked else 0.0)
 
     def margins(self) -> tuple[float, float, float, float]:
-        u = self._unit
-        return self.MARGIN[0] * u, self.MARGIN[1] * u, self.MARGIN[2] * u, self.MARGIN[3] * u
-
-    def refresh(self) -> None:
-        """Bump the layer versions and wake the scene after a programmatic change."""
-        self.version += 1
-        self.front_version += 1
-        self.wake()
-
-    def step_extra(self, dt: float, reduced: bool) -> bool:
-        if reduced:
-            self.fill = S(1.0 if self.checked else 0.0)
-            return False
-        return step_spring(self.fill, 1.0 if self.checked else 0.0, 18.0, 1.0, dt)
+        return _margin_tuple(self._unit, self.MARGIN)
 
     def activate(self) -> None:
         self.set_checked(not self.checked)
 
     def set_checked(self, checked: bool) -> None:
         """Check or uncheck the button; exclusivity between buttons stays with the caller."""
-        checked = bool(checked)
-        if checked == self.checked:
-            return
-        self.checked = checked
-        self.refresh()
-        self.toggled.emit(checked)
-        if self.on_toggled:
-            self.on_toggled(checked)
+        self._apply_toggle(checked, "checked", refresh_first=True)
 
     def lens(self, ctx: Ctx) -> LensState:
         scaled_o = scaled(SLIDER_OPTICS, (self.BOX * self.CAP * self.swell) / 120.0)
@@ -122,12 +103,8 @@ class GlassRadioButton(GlassControl):
     def proc_layer(self, ctx: Ctx):
         t = _tokens(ctx)
         b = self.box()
-        return (
-            (4.0, saturate(self.fill.x), 0.0, b.height() / 2),
-            (b.x(), b.y(), b.width(), b.height()),
-            rgba_tuple(QColor(t.well)),
-            rgba_tuple(self.color),
-        )
+        rect = (b.x(), b.y(), b.width(), b.height())
+        return _proc_tuple(4.0, saturate(self.fill.x), 0.0, b.height() / 2, rect, QColor(t.well), self.color)
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
@@ -145,7 +122,7 @@ class GlassRadioButton(GlassControl):
         p.restore()
 
 
-class GlassProgressBar(GlassControl):
+class GlassProgressBar(_TrackControlBase):
     """A thin pill track with an accent fill and a glass cap riding the fill's leading edge."""
 
     valueChanged = Signal(float)
@@ -184,34 +161,24 @@ class GlassProgressBar(GlassControl):
         self.press = S()
 
     def margins(self) -> tuple[float, float, float, float]:
-        u = self._unit
-        return self.MARGIN[0] * u, self.MARGIN[1] * u, self.MARGIN[2] * u, self.MARGIN[3] * u
+        return _margin_tuple(self._unit, self.MARGIN)
 
     def track_rect(self) -> QRectF:
-        c = self.canvas_rect()
-        u = self._unit
-        return QRectF(c.x() + self.MARGIN[0] * u, c.y() + self.MARGIN[1] * u, self.host_width(), self.track_h)
+        return self._margin_track_rect()
 
     def hit_rect(self) -> QRectF:
-        t = self.track_rect()
-        return QRectF(t.x(), t.y() - t.height() * 2, t.width(), t.height() * 5)
+        return self._expanded_hit_rect()
 
     def length(self) -> float:
-        return max(self.host_width() / self._unit, 1.0)
-
-    def refresh(self) -> None:
-        """Bump the layer versions and wake the scene after a programmatic change."""
-        self.version += 1
-        self.front_version += 1
-        self.wake()
+        return self._design_length()
 
     def set_value(self, value: float) -> None:
         """Set the value (clamped to 0..100); the fill springs to it."""
-        value = min(self.maximum, max(self.minimum, float(value)))
+        value = self._clamp_value(float(value))
         if value == self.value:
             return
         self.value = value
-        self.fraction = (value - self.minimum) / (self.maximum - self.minimum)
+        self.fraction = self._fraction_of(value)
         if self._digit_active():
             # Proc track + digit sprites update via uniforms only (zero uploads).
             self.version += 1
@@ -229,7 +196,7 @@ class GlassProgressBar(GlassControl):
         self.version += 1
         self._pull_id = button_id
         t = self.track_rect()
-        self.set_value(saturate((point.x() - t.x()) / max(t.width(), 1.0)) * 100.0)
+        self.set_value(self._value_at_fraction(self._fraction_at_x(point.x(), t)))
         return True
 
     def pointer_move(self, point: QPointF, pressed: bool) -> None:
@@ -237,7 +204,7 @@ class GlassProgressBar(GlassControl):
         if not pressed or not self.pressed:
             return
         t = self.track_rect()
-        self.set_value(saturate((point.x() - t.x()) / max(t.width(), 1.0)) * 100.0)
+        self.set_value(self._value_at_fraction(self._fraction_at_x(point.x(), t)))
 
     def pointer_release(self, point: QPointF, button_id: int = 0) -> None:
         if not self.pressed:
@@ -294,12 +261,7 @@ class GlassProgressBar(GlassControl):
         u = self._unit
         # Painted track geometry (draw_track centers on MARGIN[1]*u).
         rect = (self.MARGIN[0] * u, self.MARGIN[1] * u - self.track_h / 2, self.host_width(), self.track_h)
-        return (
-            (1.0, saturate(self.value_spring.x), 0.0, self.track_h / 2),
-            rect,
-            rgba_tuple(QColor(t.track)),
-            rgba_tuple(self.color),
-        )
+        return _proc_tuple(1.0, saturate(self.value_spring.x), 0.0, self.track_h / 2, rect, QColor(t.track), self.color)
 
     def digit_overlay(self, ctx: Ctx):
         if not self._digit_active():
@@ -313,7 +275,7 @@ class GlassProgressBar(GlassControl):
         cap_x = box.x() + saturate(self.value_spring.x) * box.width()
         cx = min(max(cap_x, box.x() + tw / 2), box.right() - tw / 2)
         rect = (cx - tw / 2, self.MARGIN[1] * u - 22, tw, 13.0)
-        return (text, rect, rgba_tuple(QColor(t.text)))
+        return _digit_overlay(text, rect, QColor(t.text))
 
     def set_busy(self, busy: bool) -> None:
         """Indeterminate shimmer instead of a determinate fill."""

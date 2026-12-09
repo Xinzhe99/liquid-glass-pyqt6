@@ -42,7 +42,9 @@ from ..tokens import (
 _PACKAGE_DIR = Path(__file__).resolve().parent.parent
 SHADER_DIR = _PACKAGE_DIR
 SHADER_FILES = {
-    "lens.vert": _PACKAGE_DIR / "lens.vert",
+    # Compat alias: the single instanced vertex shader replaced lens.vert.
+    "lens.vert": _PACKAGE_DIR / "lens_inst.vert",
+    "lens_inst.vert": _PACKAGE_DIR / "lens_inst.vert",
     "lens.frag": _PACKAGE_DIR / "lens.frag",
 }
 

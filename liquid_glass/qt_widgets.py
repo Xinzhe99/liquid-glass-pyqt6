@@ -200,45 +200,10 @@ def _tok_color(value: str) -> QColor:
     return c
 
 
-class _GlassPixmapCache:
-    """LRU cache of pre-rendered glass fills (9-slice equivalent for pills).
+class _PixmapLRU:
+    """Byte-capped LRU of QPixmaps, shared by the glass-fill and composed caches."""
 
-    Keyed by size/radius/theme/state/dpr; a hit draws one pixmap blit instead
-    of a QPainterPath + clip + gradient rasterization per widget per frame.
-    """
-
-    def __init__(self, max_bytes: int = 8 * 1024 * 1024) -> None:
-        from collections import OrderedDict
-
-        self._cache: OrderedDict[tuple, QPixmap] = OrderedDict()
-        self._bytes = 0
-        self.max_bytes = max_bytes
-
-    def get(self, key: tuple) -> QPixmap | None:
-        pix = self._cache.pop(key, None)
-        if pix is not None:
-            self._cache[key] = pix
-        return pix
-
-    def put(self, key: tuple, pix: QPixmap) -> None:
-        old = self._cache.pop(key, None)
-        if old is not None:
-            self._bytes -= old.width() * old.height() * 4
-        size = pix.width() * pix.height() * 4
-        if size > self.max_bytes:
-            return
-        while self._bytes + size > self.max_bytes and self._cache:
-            _k, evicted = self._cache.popitem(last=False)
-            self._bytes -= evicted.width() * evicted.height() * 4
-        self._cache[key] = pix
-        self._bytes += size
-
-
-class _ComposedWidgetCache:
-    """Whole-widget composed surface LRU cache (16 MB cap): glass + text + icon
-    + indicators + focus ring rasterized once, then 1 blit per paint."""
-
-    def __init__(self, max_bytes: int = 16 * 1024 * 1024) -> None:
+    def __init__(self, max_bytes: int) -> None:
         from collections import OrderedDict
 
         self._cache: OrderedDict[tuple, QPixmap] = OrderedDict()
@@ -272,10 +237,10 @@ class _ComposedWidgetCache:
         return len(self._cache)
 
 
-_COMPOSED_WIDGET_CACHE = _ComposedWidgetCache()
+_COMPOSED_WIDGET_CACHE = _PixmapLRU(16 * 1024 * 1024)
 
 
-_GLASS_PIXMAP_CACHE = _GlassPixmapCache()
+_GLASS_PIXMAP_CACHE = _PixmapLRU(8 * 1024 * 1024)
 _ICON_CACHE: dict[tuple, QPixmap] = {}
 
 
@@ -328,6 +293,11 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         # slider value change does not repaint+re-upload its static label layer.
         self._liquid_ver = 0
         self._liquid_front_ver = 0
+        # Hot-path memo: paintEvent runs per visible frame, so avoid repeated
+        # C++ dynamic-property hashes and QFont.key() string builds; both are
+        # invalidated by the Qt change notifications below.
+        self._cached_props: dict[str, object] = {}
+        self._cached_font_key: str | None = None
         self.setMouseTracking(True)
         # Unify text with the GlassScene controls: same bundled-Inter font
         # chain as painter.font() (the table/spinbox look), preserving the
@@ -352,6 +322,31 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             if _sig is not None:
                 with contextlib.suppress(TypeError, RuntimeError):
                     _sig.connect(self._bump_liquid_ver)
+
+    def event(self, e) -> bool:
+        if e.type() == QEvent.Type.DynamicPropertyChange:
+            self._cached_props = {}
+        return super().event(e)
+
+    def changeEvent(self, e) -> None:
+        if e.type() == QEvent.Type.FontChange:
+            self._cached_font_key = None
+        super().changeEvent(e)
+
+    def _prop(self, name: str):
+        """Memoized ``self.property(name)``, refreshed on DynamicPropertyChange."""
+        cache = self.__dict__.get("_cached_props")
+        if cache is None:
+            cache = self._cached_props = {}
+        if name not in cache:
+            cache[name] = self.property(name)
+        return cache[name]
+
+    def _font_key(self) -> str:
+        key = getattr(self, "_cached_font_key", None)
+        if key is None:
+            key = self._cached_font_key = self.font().key()
+        return key
 
     def _bump_liquid_ver(self, *_args) -> None:
         self._liquid_ver = getattr(self, "_liquid_ver", 0) + 1
@@ -446,7 +441,7 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             return
         dpr = max(self.devicePixelRatioF(), 1.0)
         tokens = _tokens_of(self)
-        corner = "squircle" if (self.property("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle") else "round"
+        corner = "squircle" if (self._prop("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle") else "round"
         key = (
             corner, round(rect.width()), round(rect.height()), round(radius * 2) / 2,
             tokens.surface, tokens.frost_center, tokens.frost_edge,
@@ -477,7 +472,7 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             return
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        if self.property("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
+        if self._prop("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
             from .painter import squircle_path
 
             path = squircle_path(r, radius)
@@ -518,7 +513,7 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             rim_alpha = 92 if dark else 170
             p.setPen(QPen(QColor(255, 255, 255, rim_alpha if not accent_fill else 110), 1.0))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            if self.property("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
+            if self._prop("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
                 from .painter import squircle_path
 
                 p.drawPath(squircle_path(r.adjusted(0.5, 0.5, -0.5, -0.5), radius))
@@ -541,7 +536,7 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         p.restore()
 
     def _theme_cache_version(self) -> tuple:
-        return (theme_version(), self.property("liquidTheme"), self.property("liquidAccent"))
+        return (theme_version(), self._prop("liquidTheme"), self._prop("liquidAccent"))
 
     def _paint_composed(self, e, state_key: tuple, draw_fn) -> None:
         """Fast-path whole-widget paint: 1 blit on cache hit, rasterize on miss.
@@ -605,7 +600,7 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             return
         cursor = self.mapFromGlobal(QCursor.pos())
         rect = self._liquid_frame_rect()
-        prop_radius = self.property("liquidRadius")
+        prop_radius = self._prop("liquidRadius")
         radius = float(prop_radius) if isinstance(prop_radius, (int, float)) and prop_radius else min(18.0, min(rect.width(), rect.height()) / 2)
         span = max(rect.width(), rect.height()) * 0.75
         grad = QRadialGradient(QPointF(cursor), span)
@@ -642,9 +637,9 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
     def _is_accent_fill(self) -> bool:
         # Standard dynamic properties first; the objectName check is a legacy
         # compatibility path for apps that name their primary button that way.
-        if self.property("liquidVariant") == "primary":
+        if self._prop("liquidVariant") == "primary":
             return True
-        if self.property("liquidAccentFill") or self.property("primary") or self.isDefault():
+        if self._prop("liquidAccentFill") or self._prop("primary") or self.isDefault():
             return True
         return self.objectName() == "primaryButton"
 
@@ -653,7 +648,7 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
         state = (
             self.text(), 0 if icon.isNull() else icon.cacheKey(), self.iconSize().width(), self.iconSize().height(),
             self.isDown(), self.isFlat(), self.isCheckable() and self.isChecked(),
-            self._is_accent_fill(), self.underMouse(), self.font().key(),
+            self._is_accent_fill(), self.underMouse(), self._font_key(),
         )
         self._paint_composed(e, state, self._paint_button_full)
 
@@ -756,7 +751,7 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
             self.text(), 0 if icon.isNull() else icon.cacheKey(),
             getattr(self, "_liquid_tool_style", None) is Qt.ToolButtonStyle.ToolButtonTextUnderIcon,
             self.isDown(), self.isChecked(), getattr(self, "_liquid_flat", False),
-            self.underMouse(), self.font().key(),
+            self.underMouse(), self._font_key(),
         )
         self._paint_composed(e, state, self._paint_tool_full)
 
@@ -827,7 +822,7 @@ class LiquidCommandLinkButton(LiquidGlassMixin, QCommandLinkButton):
         icon = self.icon()
         state = (
             self.text(), self.description(), 0 if icon.isNull() else icon.cacheKey(),
-            self.isDown(), self.font().key(),
+            self.isDown(), self._font_key(),
         )
         self._paint_composed(e, state, self._paint_link_full)
 
@@ -997,7 +992,7 @@ class LiquidCheckBox(LiquidGlassMixin, QCheckBox):
         state = (
             self.text(), self.checkState() is Qt.CheckState.Checked,
             self.checkState() is Qt.CheckState.PartiallyChecked, self.isDown(),
-            self.underMouse(), self.font().key(),
+            self.underMouse(), self._font_key(),
         )
         self._paint_composed(e, state, self._paint_check_full)
 
@@ -1050,7 +1045,7 @@ class LiquidRadioButton(LiquidGlassMixin, QRadioButton):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
-        state = (self.text(), self.isChecked(), self.isDown(), self.underMouse(), self.font().key())
+        state = (self.text(), self.isChecked(), self.isDown(), self.underMouse(), self._font_key())
         self._paint_composed(e, state, self._paint_radio_full)
 
     def _paint_radio_full(self, p: QPainter) -> None:
@@ -1128,7 +1123,7 @@ class LiquidSwitch(LiquidGlassMixin, QCheckBox):
         self.update()
 
     def paintEvent(self, e) -> None:
-        state = (self.text(), round(getattr(self, "_switch_pos", 0.0), 2), self.isChecked(), self.font().key())
+        state = (self.text(), round(getattr(self, "_switch_pos", 0.0), 2), self.isChecked(), self._font_key())
         self._paint_composed(e, state, self._paint_switch_full)
 
     def _paint_switch_full(self, p: QPainter) -> None:
@@ -1370,7 +1365,7 @@ class LiquidLabel(LiquidGlassMixin, QLabel):
     def paintEvent(self, e) -> None:
         pm = self.pixmap()
         state = (
-            self.text(), int(self.alignment()), self.wordWrap(), self.font().key(), self.property("role"),
+            self.text(), int(self.alignment()), self.wordWrap(), self._font_key(), self._prop("role"),
             0 if pm is None or pm.isNull() else pm.cacheKey(),
         )
         self._paint_composed(e, state, self._paint_label_full)
@@ -1378,7 +1373,7 @@ class LiquidLabel(LiquidGlassMixin, QLabel):
     def _paint_label_full(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setFont(self.font())
-        role = self.property("role")
+        role = self._prop("role")
         tokens = _tokens_of(self)
         if role == "muted":
             color = QColor(tokens.text_muted)
@@ -1415,7 +1410,7 @@ class LiquidBadge(LiquidLabel):
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        if not self.property("role"):
+        if not self._prop("role"):
             self.setProperty("role", "accent")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         if not self.accessibleName():
@@ -1457,7 +1452,7 @@ class LiquidCard(LiquidGlassMixin, QWidget):
         self.body_label = body
 
     def paintEvent(self, e) -> None:
-        self._paint_composed(e, (self.property("liquidRadius"), self.property("liquidTone")), self._paint_card_fill)
+        self._paint_composed(e, (self._prop("liquidRadius"), self._prop("liquidTone")), self._paint_card_fill)
         super().paintEvent(e)
 
     def _paint_card_fill(self, p: QPainter) -> None:
@@ -1489,7 +1484,7 @@ class LiquidFloatingBar(LiquidGlassMixin, QWidget):
         self._layout = layout
 
     def paintEvent(self, e) -> None:
-        self._paint_composed(e, (self.property("liquidRadius"), self.property("liquidTone")), self._paint_bar_fill)
+        self._paint_composed(e, (self._prop("liquidRadius"), self._prop("liquidTone")), self._paint_bar_fill)
         super().paintEvent(e)
 
     def _paint_bar_fill(self, p: QPainter) -> None:
@@ -1507,7 +1502,7 @@ class LiquidWidget(LiquidGlassMixin, QWidget):
         self.setAutoFillBackground(False)
 
     def paintEvent(self, e) -> None:
-        self._paint_composed(e, (self.property("liquidRadius"), self.property("liquidTone")), self._paint_widget_fill)
+        self._paint_composed(e, (self._prop("liquidRadius"), self._prop("liquidTone")), self._paint_widget_fill)
         super().paintEvent(e)
 
     def _paint_widget_fill(self, p: QPainter) -> None:
@@ -1798,7 +1793,7 @@ class LiquidToolTip(LiquidGlassMixin, QWidget):
         super().hideEvent(e)
 
     def paintEvent(self, e) -> None:
-        self._paint_composed(e, (self._label.text(), self.font().key()), self._paint_tip_fill)
+        self._paint_composed(e, (self._label.text(), self._font_key()), self._paint_tip_fill)
         super().paintEvent(e)
 
     def _paint_tip_fill(self, p: QPainter) -> None:

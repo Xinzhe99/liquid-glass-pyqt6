@@ -6,13 +6,8 @@ import math
 from . import painter as P
 from ._qt import QColor, QDate, QKeyEvent, QPainter, QPen, QPointF, QRectF, Qt, QTimer, Signal
 from .controls import GlassButton
-from .layer import Ctx, GlassControl
+from .layer import Ctx, GlassControl, _theme_frost, _tokens
 from .physics import S, saturate, step_spring
-from .tokens import GlassTokens
-
-
-def _tokens(ctx: Ctx) -> GlassTokens:
-    return ctx.tokens  # type: ignore[return-value]
 
 
 class GlassActionButton(GlassButton):
@@ -207,25 +202,12 @@ class GlassAccordion(GlassControl):
         else:
             i, x = 0, ox + self.host_width() / 2
         d = self.du
+        fc, fe = _theme_frost(ctx)
         return LensState(
-            x=d(x),
-            y=d(oy + self._lens.x),
-            hx=d(self.host_width() / 2 - 1),
-            hy=d(max(self._lens_h.x / 2, 1)),
-            radius=d(16.0),
-            bevel=d(30.0),
-            refract=d(16.0),
-            disp=0.1,
-            frost=0.32,
-            rim=0.5,
-            caustic=0.08,
-            inner=0.1,
-            top_refl=0.35,
-            shadow_opacity=0.22,
-            shadow_softness=d(28.0),
-            shadow_offset=d(12.0),
-            frost_center=int(QColor("#3a3f4a" if ctx.theme == "dark" else "#f9fafc").rgba()),
-            frost_edge=int(QColor("#1b1d23" if ctx.theme == "dark" else "#e2e4e9").rgba()),
+            x=d(x), y=d(oy + self._lens.x), hx=d(self.host_width() / 2 - 1), hy=d(max(self._lens_h.x / 2, 1)),
+            radius=d(16.0), bevel=d(30.0), refract=d(16.0), disp=0.1, frost=0.32, rim=0.5,
+            caustic=0.08, inner=0.1, top_refl=0.35, shadow_opacity=0.22,
+            shadow_softness=d(28.0), shadow_offset=d(12.0), frost_center=fc, frost_edge=fe,
             visible=bool(self.open),
         )
 
@@ -338,27 +320,13 @@ class GlassToaster(GlassControl):
         from .physics import LensState
 
         d = self.du
+        fc, fe = _theme_frost(ctx)
         return LensState(
-            x=d(self.box().center().x() + (1 - k) * 46),
-            y=d(self.box().center().y()),
-            hx=d(self.host_width() / 2),
-            hy=d(self.host_height() / 2),
-            radius=d(self.host_height() / 2),
-            bevel=d(22.0),
-            refract=d(14.0),
-            disp=0.12,
-            blur_center=0.7,
-            blur_edge=2.4,
-            frost=0.5,
-            rim=0.55,
-            caustic=0.08,
-            inner=0.1,
-            top_refl=0.35,
-            shadow_opacity=0.24,
-            shadow_softness=d(24.0),
-            shadow_offset=d(10.0),
-            frost_center=int(QColor("#3a3f4a" if ctx.theme == "dark" else "#f9fafc").rgba()),
-            frost_edge=int(QColor("#1b1d23" if ctx.theme == "dark" else "#e2e4e9").rgba()),
+            x=d(self.box().center().x() + (1 - k) * 46), y=d(self.box().center().y()),
+            hx=d(self.host_width() / 2), hy=d(self.host_height() / 2), radius=d(self.host_height() / 2),
+            bevel=d(22.0), refract=d(14.0), disp=0.12, blur_center=0.7, blur_edge=2.4, frost=0.5,
+            rim=0.55, caustic=0.08, inner=0.1, top_refl=0.35, shadow_opacity=0.24,
+            shadow_softness=d(24.0), shadow_offset=d(10.0), frost_center=fc, frost_edge=fe,
         )
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:

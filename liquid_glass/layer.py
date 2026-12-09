@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ._qt import QColor, QKeyEvent, QObject, QPainter, QPen, QPointF, QRectF, Qt
+from ._qt import QColor, QKeyEvent, QObject, QPainter, QPen, QPointF, QRectF, Qt, Signal
 from .digit_atlas import can_use_digit_atlas, pack_digits
 from .physics import (
     HOVER_X,
@@ -27,6 +27,7 @@ from .physics import (
     step_spring,
 )
 from .runtime import LensView
+from .tokens import GlassTokens
 
 DESIGN_HEIGHT = 120.0
 PRESS_SCALE = 1.08
@@ -80,6 +81,32 @@ class SurfaceSpec:
 def rgba_tuple(c: QColor) -> tuple[float, float, float, float]:
     """Straight-alpha float tuple for procedural/digit layer colors."""
     return (c.redF(), c.greenF(), c.blueF(), c.alphaF())
+
+
+def _tokens(ctx: Ctx) -> GlassTokens:
+    return ctx.tokens  # type: ignore[return-value]
+
+
+def _theme_frost(ctx: Ctx) -> tuple[int, int]:
+    """(frost_center, frost_edge) ARGB ints for the panel-style lenses."""
+    dark = ctx.theme == "dark"
+    return (int(QColor("#3a3f4a" if dark else "#f9fafc").rgba()),
+            int(QColor("#1b1d23" if dark else "#e2e4e9").rgba()))
+
+
+def _margin_tuple(unit: float, margin: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    return (margin[0] * unit, margin[1] * unit, margin[2] * unit, margin[3] * unit)
+
+
+def _proc_tuple(kind: float, v0: float, v1: float, radius: float, rect: tuple[float, float, float, float],
+                track_col: QColor, accent_col: QColor):
+    """Procedural-layer tuple consumed by GlassControl.build_view (see lens.frag kinds)."""
+    return ((kind, v0, v1, radius), rect, rgba_tuple(track_col), rgba_tuple(accent_col))
+
+
+def _digit_overlay(text: str, rect: tuple[float, float, float, float], color: QColor):
+    """Digit-sprite overlay tuple, or None when the text is not atlas-packable."""
+    return (text, rect, rgba_tuple(color)) if can_use_digit_atlas(text) else None
 
 
 class GlassControl(QObject):
@@ -496,28 +523,14 @@ class GlassControl(QObject):
         bevel = lerp(DESIGN_HEIGHT * 0.42, 62.0, pc)
         refract = lerp(o.rest_refraction, o.refraction, pc) * lerp(0.06, 1.0, clear)
         return LensState(
-            x=c.x(),
-            y=c.y(),
-            hx=hx,
-            hy=hy,
-            radius=radius,
-            bevel=max(bevel, 2.0),
-            refract=refract,
-            mag=o.magnification * pc,
-            disp=o.dispersion * clear,
-            blur_center=lerp(o.blur_center, o.frost_blur, frost),
-            blur_edge=lerp(o.blur_edge, o.frost_blur, frost),
-            frost=frost,
-            rim=o.rim_intensity * lerp(0.04, 1.0, clear),
-            caustic=o.caustic_strength * clear,
-            inner=o.inner_shading * clear,
-            top_refl=o.top_reflection * clear,
+            x=c.x(), y=c.y(), hx=hx, hy=hy, radius=radius, bevel=max(bevel, 2.0), refract=refract,
+            mag=o.magnification * pc, disp=o.dispersion * clear,
+            blur_center=lerp(o.blur_center, o.frost_blur, frost), blur_edge=lerp(o.blur_edge, o.frost_blur, frost),
+            frost=frost, rim=o.rim_intensity * lerp(0.04, 1.0, clear), caustic=o.caustic_strength * clear,
+            inner=o.inner_shading * clear, top_refl=o.top_reflection * clear,
             shadow_opacity=o.shadow_opacity * lerp(0.55, 1.0, pc) * clear,
-            shadow_softness=o.shadow_softness * lerp(0.6, 1.0, pc),
-            shadow_offset=o.shadow_offset * lerp(0.5, 1.0, pc),
-            stretch_x=1.0,
-            stretch_y=1.0,
-            shift_x=0.0,
+            shadow_softness=o.shadow_softness * lerp(0.6, 1.0, pc), shadow_offset=o.shadow_offset * lerp(0.5, 1.0, pc),
+            stretch_x=1.0, stretch_y=1.0, shift_x=0.0,
             frost_center=int(self.tint.rgba()) if self.tint is not None else None,
             frost_edge=int(self.tint.darker(125).rgba()) if self.tint is not None else None,
             corner_style=corner_style_value(o),
@@ -652,3 +665,90 @@ class GlassControl(QObject):
         d = self._dirty
         self._dirty = False
         return d
+
+
+class _TrackControlBase(GlassControl):
+    """Shared track maths for slider / range-slider / progress / scrollbar controls:
+    value<->fraction normalization, margin-based track geometry and drag conversion.
+    Subclasses set ``minimum``/``maximum`` (and ``_unit``/``track_h``/``MARGIN`` where
+    the margin-based geometry applies) in their constructors."""
+
+    minimum: float
+    maximum: float
+    step_value: float
+    track_h: float
+    _unit: float
+    MARGIN: tuple[float, float, float, float]
+
+    def _fraction_of(self, value: float) -> float:
+        span = self.maximum - self.minimum
+        return saturate((value - self.minimum) / span) if span > 0 else 0.0
+
+    def _value_at_fraction(self, frac: float) -> float:
+        return self.minimum + saturate(frac) * (self.maximum - self.minimum)
+
+    def _clamp_value(self, value):
+        return max(self.minimum, min(value, self.maximum))
+
+    def _fraction_at_x(self, x: float, track: QRectF) -> float:
+        return saturate((x - track.x()) / max(track.width(), 1.0))
+
+    def _margin_track_rect(self) -> QRectF:
+        """Track rect for margin-anchored horizontal tracks (slider/progress)."""
+        c = self.canvas_rect()
+        u = self._unit
+        return QRectF(c.x() + self.MARGIN[0] * u, c.y() + self.MARGIN[1] * u, self.host_width(), self.track_h)
+
+    def _expanded_hit_rect(self) -> QRectF:
+        t = self._margin_track_rect()
+        return QRectF(t.x(), t.y() - t.height() * 2, t.width(), t.height() * 5)
+
+    def _design_length(self) -> float:
+        return max(self.host_width() / self._unit, 1.0)
+
+
+class _ToggleControlBase(GlassControl):
+    """Shared toggle behaviour for switch / checkbox / radio: the ``toggled``
+    signal + callback, the fill-spring animation, and Space/Enter activation.
+    Subclasses differ only in state attribute name (``on`` vs ``checked``) and in
+    whether a toggle also wakes the scene / refreshes both layers (see _apply_toggle)."""
+
+    toggled = Signal(bool)
+    fill: S
+
+    def _toggle_on(self) -> bool:
+        return bool(getattr(self, "on", getattr(self, "checked", False)))
+
+    def _apply_toggle(self, value: bool, attr: str, *, wake: bool = False, refresh_first: bool = False) -> bool:
+        value = bool(value)
+        if getattr(self, attr) == value:
+            return False
+        setattr(self, attr, value)
+        self.version += 1
+        if refresh_first:
+            self.front_version += 1
+            self.wake()
+        self.toggled.emit(value)
+        callback = getattr(self, "on_toggled", None)
+        if callback:
+            callback(value)
+        if wake:
+            self.wake()
+        return True
+
+    def step_extra(self, dt: float, reduced: bool) -> bool:
+        # Fill-spring subclasses (checkbox/radio); the switch overrides this (drag pos).
+        if reduced:
+            self.fill = S(1.0 if self._toggle_on() else 0.0)
+            return False
+        return step_spring(self.fill, 1.0 if self._toggle_on() else 0.0, 18.0, 1.0, dt)
+
+    def activate(self) -> None:
+        self._apply_toggle(not self._toggle_on(), "on" if hasattr(self, "on") else "checked",
+                           wake=hasattr(self, "fill") and hasattr(self, "on_toggled"))
+
+    def on_key(self, key: int, modifiers: int) -> bool:
+        if key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.activate()
+            return True
+        return False

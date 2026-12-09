@@ -7,7 +7,18 @@ from dataclasses import replace
 from . import painter as P
 from ._qt import QColor, QFontMetricsF, QKeyEvent, QPainter, QPointF, QRectF, Qt, Signal
 from .digit_atlas import can_use_digit_atlas
-from .layer import Ctx, GlassControl, SurfaceSpec, rgba_tuple
+from .layer import (
+    Ctx,
+    GlassControl,
+    SurfaceSpec,
+    _digit_overlay,
+    _margin_tuple,
+    _proc_tuple,
+    _theme_frost,
+    _ToggleControlBase,
+    _tokens,
+    _TrackControlBase,
+)
 from .physics import (
     PRESS,
     SLIDER_OPTICS,
@@ -25,10 +36,6 @@ from .runtime import LensView
 from .tokens import WHITE_FROST_CENTER, WHITE_FROST_EDGE, GlassTokens
 
 ACCENT = QColor("#3291FF")
-
-
-def _tokens(ctx: Ctx) -> GlassTokens:
-    return ctx.tokens  # type: ignore[return-value]
 
 
 class GlassButton(GlassControl):
@@ -87,10 +94,8 @@ class GlassButton(GlassControl):
         super().paint_front(p, box, ctx)
 
 
-class GlassSwitch(GlassControl):
+class GlassSwitch(_ToggleControlBase):
     """A track with a frosted knob that swells into a clear lens as it crosses (kit proportions)."""
-
-    toggled = Signal(bool)
 
     TRACK = (137.0, 60.0)
     KNOB = (81.0, 51.0)
@@ -121,8 +126,7 @@ class GlassSwitch(GlassControl):
         return self.track_h
 
     def margins(self) -> tuple[float, float, float, float]:
-        u = self._unit
-        return self.MARGIN[0] * u, self.MARGIN[1] * u, self.MARGIN[2] * u, self.MARGIN[3] * u
+        return _margin_tuple(self._unit, self.MARGIN)
 
     def track_rect(self) -> QRectF:
         c = self.canvas_rect()
@@ -190,17 +194,8 @@ class GlassSwitch(GlassControl):
             nxt = self.pos.x > 0.5
         self.set_on(nxt)
 
-    def activate(self) -> None:
-        self.set_on(not self.on)
-
     def set_on(self, value: bool) -> None:
-        if value == self.on:
-            return
-        self.on = value
-        self.version += 1
-        self.toggled.emit(value)
-        if self.on_toggled:
-            self.on_toggled(value)
+        self._apply_toggle(value, "on")
 
     def lens(self, ctx: Ctx) -> LensState:
         k = (self.KNOB[1] * self.lens_scale) / 120.0
@@ -211,13 +206,8 @@ class GlassSwitch(GlassControl):
         # Canvas-local, in design units (the shader's frame).
         x = self.MARGIN[0] + self.PAD + self.KNOB[0] / 2 + self.pos.x * (self.TRACK[0] - self.KNOB[0] - self.PAD * 2)
         y = self.MARGIN[1] + self.TRACK[1] / 2
-        return LensState(
-            x=x,
-            y=y,
-            frost_center=int(QColor(WHITE_FROST_CENTER).rgba()),
-            frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()),
-            **lens,
-        )
+        frost = (int(QColor(WHITE_FROST_CENTER).rgba()), int(QColor(WHITE_FROST_EDGE).rgba()))
+        return LensState(x=x, y=y, frost_center=frost[0], frost_edge=frost[1], **lens)
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
@@ -230,18 +220,11 @@ class GlassSwitch(GlassControl):
         t = _tokens(ctx)
         u = self._unit
         rect = (self.MARGIN[0] * u, self.MARGIN[1] * u, self.track_w, self.track_h)
-        return (
-            (3.0, saturate(self.pos.x), 0.0, self.track_h / 2),
-            rect,
-            rgba_tuple(QColor(t.track)),
-            rgba_tuple(self.track_color),
-        )
+        return _proc_tuple(3.0, saturate(self.pos.x), 0.0, self.track_h / 2, rect, QColor(t.track), self.track_color)
 
 
-class GlassCheckbox(GlassControl):
+class GlassCheckbox(_ToggleControlBase):
     """A recessed box under a cap of clear glass; the check draws itself in as the fill arrives."""
-
-    toggled = Signal(bool)
 
     BOX = 100.0
     MARGIN = (40.0, 40.0, 40.0, 120.0)
@@ -260,29 +243,11 @@ class GlassCheckbox(GlassControl):
         self.fill = S(1.0 if checked else 0.0)
 
     def margins(self) -> tuple[float, float, float, float]:
-        u = self._unit
-        return self.MARGIN[0] * u, self.MARGIN[1] * u, self.MARGIN[2] * u, self.MARGIN[3] * u
-
-    def step_extra(self, dt: float, reduced: bool) -> bool:
-        if reduced:
-            self.fill = S(1.0 if self.on else 0.0)
-            return False
-        return step_spring(self.fill, 1.0 if self.on else 0.0, 18.0, 1.0, dt)
+        return _margin_tuple(self._unit, self.MARGIN)
 
     def set_checked(self, checked: bool) -> None:
         """Set the state programmatically; emits toggled like a click."""
-        checked = bool(checked)
-        if checked == self.on:
-            return
-        self.on = checked
-        self.version += 1
-        self.toggled.emit(self.on)
-        if self.on_toggled:
-            self.on_toggled(self.on)
-        self.wake()
-
-    def activate(self) -> None:
-        self.set_checked(not self.on)
+        self._apply_toggle(checked, "on", wake=True)
 
     def lens(self, ctx: Ctx) -> LensState:
         scaled_o = scaled(SLIDER_OPTICS, (self.BOX * self.CAP * self.swell) / 120.0)
@@ -311,7 +276,7 @@ class GlassCheckbox(GlassControl):
             p.restore()
 
 
-class GlassSlider(GlassControl):
+class GlassSlider(_TrackControlBase):
     """The hero slider: a white pill that opens into a wide clear lens while held."""
 
     valueChanged = Signal(float)
@@ -340,20 +305,16 @@ class GlassSlider(GlassControl):
         self._drag: dict | None = None
 
     def margins(self) -> tuple[float, float, float, float]:
-        u = self._unit
-        return self.MARGIN[0] * u, self.MARGIN[1] * u, self.MARGIN[2] * u, self.MARGIN[3] * u
+        return _margin_tuple(self._unit, self.MARGIN)
 
     def track_rect(self) -> QRectF:
-        c = self.canvas_rect()
-        u = self._unit
-        return QRectF(c.x() + self.MARGIN[0] * u, c.y() + self.MARGIN[1] * u, self.host_width(), self.track_h)
+        return self._margin_track_rect()
 
     def hit_rect(self) -> QRectF:
-        t = self.track_rect()
-        return QRectF(t.x(), t.y() - t.height() * 2, t.width(), t.height() * 5)
+        return self._expanded_hit_rect()
 
     def length(self) -> float:
-        return max(self.host_width() / self._unit, 1.0)
+        return self._design_length()
 
     def _lens(self) -> tuple[LensState, float]:
         lens = pressed_lens(self.press.x, self.REST, self.LENS, 1.0)
@@ -361,14 +322,9 @@ class GlassSlider(GlassControl):
         inset = lens["hx"] * (1 - 0.44 * pc)
         x = min(self.length() - inset, max(inset, self.value_spring.x * self.length() - self.PRESS_LEAD * pc))
         ls = LensState(
-            x=0,
-            y=0,
-            frost_center=int(QColor(WHITE_FROST_CENTER).rgba()),
-            frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()),
-            stretch_x=1 + abs(self.stretch),
-            stretch_y=1 - abs(self.stretch) * 0.45,
-            shift_x=self.stretch * -60,
-            **lens,
+            x=0, y=0, frost_center=int(QColor(WHITE_FROST_CENTER).rgba()),
+            frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()), stretch_x=1 + abs(self.stretch),
+            stretch_y=1 - abs(self.stretch) * 0.45, shift_x=self.stretch * -60, **lens,
         )
         return ls, x
 
@@ -400,12 +356,12 @@ class GlassSlider(GlassControl):
         self.set_fraction(0.0 if span <= 0 else (value - self.minimum) / span)
 
     def set_fraction(self, f: float) -> None:
-        raw = self.minimum + saturate(f) * (self.maximum - self.minimum)
+        raw = self._value_at_fraction(f)
         value = min(self.maximum, max(self.minimum, round(raw / self.step_value) * self.step_value))
         if value == self.raw_value:
             return
         self.raw_value = value
-        self.fraction = saturate((value - self.minimum) / (self.maximum - self.minimum)) if self.maximum > self.minimum else 0.0
+        self.fraction = self._fraction_of(value)
         self.version += 1
         if not can_use_digit_atlas(str(round(value))):
             # Digit sprites redraw the value in-shader: no front texture churn.
@@ -470,12 +426,7 @@ class GlassSlider(GlassControl):
         u = self._unit
         # Painted track geometry (draw_track centers on MARGIN[1]*u), not track_rect().
         rect = (self.MARGIN[0] * u, self.MARGIN[1] * u - self.track_h / 2, self.host_width(), self.track_h)
-        return (
-            (1.0, saturate(self.value_spring.x), 0.0, self.track_h / 2),
-            rect,
-            rgba_tuple(QColor(t.track)),
-            rgba_tuple(self.color),
-        )
+        return _proc_tuple(1.0, saturate(self.value_spring.x), 0.0, self.track_h / 2, rect, QColor(t.track), self.color)
 
     def digit_overlay(self, ctx: Ctx):
         t = _tokens(ctx)
@@ -485,7 +436,7 @@ class GlassSlider(GlassControl):
         # their natural advance instead of stretching across the slot.
         tw = QFontMetricsF(P.font(10)).horizontalAdvance(text)
         rect = (self.MARGIN[0] * u + self.host_width() - tw, self.MARGIN[1] * u - 24, tw, 14.0)
-        return (text, rect, rgba_tuple(QColor(t.text_muted)))
+        return _digit_overlay(text, rect, QColor(t.text_muted))
 
     def paint_front(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
         t = _tokens(ctx)
@@ -601,29 +552,15 @@ class GlassTabs(GlassControl):
         hx = (self.lw.x / 2) * (1.0 + 0.12 * self.moving)
         hy = (self.lh.x / 2) * grow
         c = self.canvas_rect()
+        m = self.moving
         return LensState(
-            x=(self.lx.x - c.x()) / u,
-            y=(self.ly.x - c.y()) / u,
-            hx=hx / u,
-            hy=hy / u,
-            radius=min(hx, hy) / u,
-            bevel=34.0 / u * 0.5,
-            refract=lerp(2.0, 16.0, self.moving),
-            mag=0.55 * self.moving,
-            disp=0.1 * self.moving,
-            blur_center=lerp(1.2, 0.35, self.moving),
-            blur_edge=lerp(2.6, 1.8, self.moving),
-            frost=1.0 - self.moving,
-            rim=0.55 * self.moving,
-            caustic=0.08 * self.moving,
-            inner=0.1 * self.moving,
-            top_refl=0.3 * self.moving,
-            shadow_opacity=0.18 * self.moving,
-            shadow_softness=22.0,
-            shadow_offset=10.0,
-            frost_center=int(QColor("#ffffff").rgba()),
-            frost_edge=int(QColor("#e9ebef").rgba()),
-            visible=self.active or self.moving > 0.01,
+            x=(self.lx.x - c.x()) / u, y=(self.ly.x - c.y()) / u, hx=hx / u, hy=hy / u,
+            radius=min(hx, hy) / u, bevel=34.0 / u * 0.5, refract=lerp(2.0, 16.0, m),
+            mag=0.55 * m, disp=0.1 * m, blur_center=lerp(1.2, 0.35, m), blur_edge=lerp(2.6, 1.8, m),
+            frost=1.0 - m, rim=0.55 * m, caustic=0.08 * m, inner=0.1 * m, top_refl=0.3 * m,
+            shadow_opacity=0.18 * m, shadow_softness=22.0, shadow_offset=10.0,
+            frost_center=int(QColor("#ffffff").rgba()), frost_edge=int(QColor("#e9ebef").rgba()),
+            visible=self.active or m > 0.01,
         )
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
@@ -769,11 +706,9 @@ class GlassSlideToConfirm(GlassControl):
         track_w = self.host_width() / u
         x = min(max(self.thumb_x(), self.PAD + lens["hx"]), track_w - self.PAD - lens["hx"])
         return LensState(
-            x=center.x() / u - self.host_width() / u / 2 + x,
-            y=center.y() / u,
+            x=center.x() / u - self.host_width() / u / 2 + x, y=center.y() / u,
             frost_center=int(QColor(WHITE_FROST_CENTER).rgba()),
-            frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()),
-            **lens,
+            frost_edge=int(QColor(WHITE_FROST_EDGE).rgba()), **lens,
         )
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
@@ -1196,27 +1131,11 @@ class GlassDialog(GlassControl):
         k = saturate(self.rise.x)
         d = self.du
         return LensState(
-            x=d(pr.center().x() - c.x()),
-            y=d(pr.center().y() - c.y()),
-            hx=d(pr.width() / 2),
-            hy=d(pr.height() / 2),
-            radius=d(28.0),
-            bevel=d(42.0),
-            refract=d(22.0 * (0.4 + 0.6 * k)),
-            mag=0.0,
-            disp=0.1,
-            blur_center=0.9,
-            blur_edge=2.6,
-            frost=0.5,
-            rim=0.55,
-            caustic=0.08,
-            inner=0.1,
-            top_refl=0.35,
-            shadow_opacity=0.24,
-            shadow_softness=d(22.0),
-            shadow_offset=d(10.0),
-            frost_center=int(QColor("#3a3f4a").rgba()),
-            frost_edge=int(QColor("#1b1d23").rgba()),
+            x=d(pr.center().x() - c.x()), y=d(pr.center().y() - c.y()), hx=d(pr.width() / 2), hy=d(pr.height() / 2),
+            radius=d(28.0), bevel=d(42.0), refract=d(22.0 * (0.4 + 0.6 * k)), mag=0.0, disp=0.1,
+            blur_center=0.9, blur_edge=2.6, frost=0.5, rim=0.55, caustic=0.08, inner=0.1, top_refl=0.35,
+            shadow_opacity=0.24, shadow_softness=d(22.0), shadow_offset=d(10.0),
+            frost_center=int(QColor("#3a3f4a").rgba()), frost_edge=int(QColor("#1b1d23").rgba()),
         )
 
     def _buttons(self) -> tuple[QRectF, QRectF]:
@@ -1373,27 +1292,15 @@ class GlassSearch(GlassInput):
         ph = 10 + len(self.filtered) * 34
         hy = lerp(self.rect.height() / 2, (self.rect.height() + 6 + ph) / 2, k)
         cy = lerp(f.center().y(), f.center().y() + hy - self.rect.height() / 2, k)
+        fc, fe = _theme_frost(ctx)
         return LensState(
-            x=d(f.center().x()),
-            y=d(cy),
-            hx=d(self.rect.width() / 2),
-            hy=d(hy),
-            radius=d(lerp(self.rect.height() / 2, 16.0, k)),
-            bevel=d(lerp(26.0, 30.0, k)),
-            refract=d(lerp(8.0, 20.0, k)),
-            disp=0.12 * (1 - k),
-            blur_center=lerp(0.35, 1.0, k),
-            blur_edge=lerp(2.2, 2.8, k),
-            frost=lerp(0.06, 0.38, k),
-            rim=0.55,
-            caustic=0.08 * (1 - k),
-            inner=0.1 * (1 - k),
-            top_refl=0.35 * (1 - k * 0.5),
-            shadow_opacity=lerp(0.16, 0.28, k),
-            shadow_softness=d(lerp(20.0, 30.0, k)),
-            shadow_offset=d(lerp(10.0, 16.0, k)),
-            frost_center=int(QColor("#3a3f4a" if ctx.theme == "dark" else "#f9fafc").rgba()),
-            frost_edge=int(QColor("#1b1d23" if ctx.theme == "dark" else "#e2e4e9").rgba()),
+            x=d(f.center().x()), y=d(cy), hx=d(self.rect.width() / 2), hy=d(hy),
+            radius=d(lerp(self.rect.height() / 2, 16.0, k)), bevel=d(lerp(26.0, 30.0, k)),
+            refract=d(lerp(8.0, 20.0, k)), disp=0.12 * (1 - k), blur_center=lerp(0.35, 1.0, k),
+            blur_edge=lerp(2.2, 2.8, k), frost=lerp(0.06, 0.38, k), rim=0.55, caustic=0.08 * (1 - k),
+            inner=0.1 * (1 - k), top_refl=0.35 * (1 - k * 0.5), shadow_opacity=lerp(0.16, 0.28, k),
+            shadow_softness=d(lerp(20.0, 30.0, k)), shadow_offset=d(lerp(10.0, 16.0, k)),
+            frost_center=fc, frost_edge=fe,
         )
 
     def paint_back(self, p: QPainter, box: QRectF, ctx: Ctx) -> None:
