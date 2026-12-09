@@ -119,7 +119,7 @@ from .qt_widgets import (
     set_animation_clock,
 )
 from .ranges import GlassDoubleSpinBox, GlassRangeSlider
-from .runtime import GlassRuntime, LensView, Page
+from .runtime import GlassRuntime, LensView, Page, RenderQuality
 from .scene import GlassScene, request_glass_surface_format
 from .style import GlassStyle, apply_glass, glass_palette, glass_qss
 from .tables import GlassTable
@@ -245,6 +245,7 @@ __all__ = [
     "LiquidWizard",
     "MenuEntry",
     "Page",
+    "RenderQuality",
     "S",
     "SurfaceSpec",
     "__version__",

@@ -375,7 +375,113 @@ def gl_string(gl: _GLFunctions, which: int) -> str:
     return (gl.glGetString(which) or b"").decode("latin1")
 
 
+def _shader_cache_dir() -> str | None:
+    import os
+
+    override = os.environ.get("LIQUID_GLASS_SHADER_CACHE_DIR")
+    if override:
+        try:
+            os.makedirs(override, exist_ok=True)
+            return override
+        except OSError:
+            return None
+    try:
+        from PyQt6.QtCore import QStandardPaths
+
+        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
+    except (ImportError, RuntimeError, AttributeError):
+        return None
+    if not base:
+        return None
+    path = base + "/liquid_glass/shaders"
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        return None
+    return path
+
+
+def _program_cache_key(gl: _GLFunctions, vertex_src: str, fragment_src: str, attribs) -> str | None:
+    import hashlib
+
+    try:
+        vendor = gl_string(gl, GL_VENDOR)
+        renderer = gl_string(gl, GL_RENDERER)
+        version = gl_string(gl, GL_VERSION)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    payload = f"{vendor}|{renderer}|{version}|{attribs}|{vertex_src}|{fragment_src}"
+    return hashlib.sha256(payload.encode()).hexdigest()[:24]
+
+
+def _try_load_program_binary(gl: _GLFunctions, key: str, cache_dir: str) -> int | None:
+    """Load a cached program binary; returns the linked program or None."""
+    import struct
+
+    try:
+        if gl.glGetProgramBinary is None or gl.glProgramBinary is None:
+            return None
+        nformats = ctypes.c_int(0)
+        gl.glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, ctypes.byref(nformats))
+        if nformats.value <= 0:
+            return None
+        path = cache_dir + "/" + key + ".bin"
+        with open(path, "rb") as f:
+            data = f.read()
+        if len(data) < 5:
+            return None
+        (fmt,) = struct.unpack("<I", data[:4])
+        prog = gl.glCreateProgram()
+        buf = ctypes.create_string_buffer(data[4:], len(data) - 4)
+        gl.glProgramBinary(prog, fmt, ctypes.c_void_p(ctypes.addressof(buf)), len(data) - 4)
+        ok = ctypes.c_int(0)
+        gl.glGetProgramiv(prog, GL_LINK_STATUS, ctypes.byref(ok))
+        if not ok.value:
+            gl.glDeleteProgram(prog)
+            try:
+                import os as _os
+
+                _os.remove(path)
+            except OSError:
+                pass
+            return None
+        return prog
+    except (AttributeError, OSError, TypeError, ValueError, struct.error):
+        return None
+
+
+def _store_program_binary(gl: _GLFunctions, prog: int, key: str, cache_dir: str) -> None:
+    import struct
+
+    try:
+        if gl.glGetProgramBinary is None:
+            return
+        length = ctypes.c_int(0)
+        gl.glGetProgramiv(prog, GL_PROGRAM_BINARY_LENGTH, ctypes.byref(length))
+        if length.value <= 0:
+            return
+        buf = ctypes.create_string_buffer(length.value)
+        bin_len = ctypes.c_int(0)
+        fmt = ctypes.c_uint(0)
+        gl.glGetProgramBinary(prog, length.value, ctypes.byref(bin_len), ctypes.byref(fmt),
+                              ctypes.c_void_p(ctypes.addressof(buf)))
+        if bin_len.value <= 0:
+            return
+        with open(cache_dir + "/" + key + ".bin", "wb") as f:
+            f.write(struct.pack("<I", fmt.value))
+            f.write(buf.raw[: bin_len.value])
+    except (AttributeError, OSError, TypeError, ValueError, struct.error):
+        pass
+
+
 def compile_program(gl: _GLFunctions, vertex_src: str, fragment_src: str, attribs: list[tuple[int, str]]) -> int:
+    cache_dir = _shader_cache_dir()
+    cache_key = _program_cache_key(gl, vertex_src, fragment_src, attribs) if cache_dir else None
+    if cache_dir and cache_key:
+        cached = _try_load_program_binary(gl, cache_key, cache_dir)
+        if cached:
+            return cached
+
     def compile_shader(kind: int, src: str) -> int:
         sh = gl.glCreateShader(kind)
         buf = src.encode()
@@ -406,4 +512,6 @@ def compile_program(gl: _GLFunctions, vertex_src: str, fragment_src: str, attrib
         raise RuntimeError("program failed to link: " + log.value.decode(errors="replace"))
     gl.glDeleteShader(vs)
     gl.glDeleteShader(fs)
+    if cache_dir and cache_key:
+        _store_program_binary(gl, prog, cache_key, cache_dir)
     return prog

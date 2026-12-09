@@ -204,7 +204,7 @@ class GlassRuntime:
             FLAT_FRAG,
             [(0, "aPos"), (1, "aUv")],
         )
-        self.loc = {n: gl.glGetUniformLocation(self.program, n.encode()) for n in ("uBack", "uFront", "uPage", "uDigitAtlas")}
+        self.loc = {n: gl.glGetUniformLocation(self.program, n.encode()) for n in ("uBack", "uFront", "uPage", "uDigitAtlas", "uOpticsLut")}
         # The lens parameters live in one std140 block: one buffer update per lens draw.
         block = gl.glGetUniformBlockIndex(self.program, b"Lens")
         gl.glUniformBlockBinding(self.program, block, 0)
@@ -278,6 +278,7 @@ class GlassRuntime:
         # Shared 1x1 transparent texture bound for layers a control does not paint.
         self._dummy_tex = self._make_texture(_transparent_1x1(), False)
         self._digit_atlas = DigitAtlas()
+        self._lut_tex = self._build_optics_lut()
         self.quality = RenderQuality.BALANCED
         self._page_sharp_tex = 0
         # Phase-2 M3: dual-format front atlases + instanced batching state.
@@ -308,6 +309,7 @@ class GlassRuntime:
         gl.glUniform1i(self.loc["uFront"], 1)
         gl.glUniform1i(self.loc["uPage"], 2)
         gl.glUniform1i(self.loc["uDigitAtlas"], 3)
+        gl.glUniform1i(self.loc["uOpticsLut"], 4)
         gl.glUseProgram(self.copy_program)
         gl.glUniform1i(self.copy_loc["uTex"], 0)
         gl.glUseProgram(0)
@@ -1141,6 +1143,33 @@ class GlassRuntime:
         cache.front_tint = (0.0, 0.0, 0.0)
         cache.front_slot = None
 
+    def _build_optics_lut(self) -> int:
+        """64x1 RGBA16F optics LUT: (h, dh/dt, t^1.6, t^1.3) replacing per-pixel pow/sqrt."""
+        gl = self.gl
+        p_exp = 1.0 / 1.4
+        vals: list[float] = []
+        for i in range(64):
+            tt = i / 63.0
+            tp = tt ** p_exp if tt > 0 else 0.0
+            inner = 1.0 - tp
+            h = math.sqrt(max(1.0 - inner * inner, 0.0))
+            dh_dt = (p_exp * inner * (tp / tt) / h) if (0.0 < tt < 1.0 and h > 1e-4) else 0.0
+            vals.extend((h, dh_dt, tt ** 1.6 if tt > 0 else 0.0, tt ** 1.3 if tt > 0 else 0.0))
+        data = struct.pack("<256f", *vals)
+        self._lut_buf = ctypes.create_string_buffer(data, len(data))
+        tex = ctypes.c_uint(0)
+        gl.glGenTextures(1, ctypes.byref(tex))
+        gl.glBindTexture(G.GL_TEXTURE_2D, tex.value)
+        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_S, G.GL_CLAMP_TO_EDGE)
+        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_WRAP_T, G.GL_CLAMP_TO_EDGE)
+        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAG_FILTER, G.GL_LINEAR)
+        gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MIN_FILTER, G.GL_LINEAR)
+        gl.glTexImage2D(G.GL_TEXTURE_2D, 0, G.GL_RGBA16F, 64, 1, 0, G.GL_RGBA, G.GL_FLOAT,
+                        ctypes.c_void_p(ctypes.addressof(self._lut_buf)))
+        self._tex_size[tex.value] = (64, 1, 8, 0)
+        self._tex_fmt[tex.value] = G.GL_RGBA16F
+        return tex.value
+
     def _atlas_texture(self, kind: str) -> int:
         atlas = self._mono_atlas if kind == "mono" else self._color_atlas
         tex = self._mono_tex if kind == "mono" else self._color_tex
@@ -1240,6 +1269,8 @@ class GlassRuntime:
         gl.glBindTexture(G.GL_TEXTURE_2D, page_tex)
         gl.glActiveTexture(G.GL_TEXTURE0 + 3)
         gl.glBindTexture(G.GL_TEXTURE_2D, self._digit_atlas.texture(gl, dpr))
+        gl.glActiveTexture(G.GL_TEXTURE0 + 4)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._lut_tex or self._dummy_tex)
         # Batch flushes end with UseProgram(0): never assume the program stuck.
         gl.glUseProgram(self.program)
         gl.glBindVertexArray(self.vao.value)
@@ -1270,7 +1301,7 @@ class GlassRuntime:
             # sharing it would feed batch-packed data to single-lens draws.
             gl.glUniformBlockBinding(prog, block, 1)
         gl.glUseProgram(prog)
-        for name, unit in (("uPage", 0), ("uMonoAtlas", 1), ("uColorAtlas", 2), ("uDigitAtlas", 3), ("uBack", 4), ("uFront", 5)):
+        for name, unit in (("uPage", 0), ("uMonoAtlas", 1), ("uColorAtlas", 2), ("uDigitAtlas", 3), ("uOpticsLut", 4), ("uBack", 5), ("uFront", 6)):
             loc = gl.glGetUniformLocation(prog, name.encode())
             if loc >= 0:
                 gl.glUniform1i(loc, unit)
@@ -1402,8 +1433,10 @@ class GlassRuntime:
         gl.glActiveTexture(G.GL_TEXTURE0 + 3)
         gl.glBindTexture(G.GL_TEXTURE_2D, self._digit_atlas.texture(gl, page.dpr))
         gl.glActiveTexture(G.GL_TEXTURE0 + 4)
-        gl.glBindTexture(G.GL_TEXTURE_2D, self._dummy_tex)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._lut_tex or self._dummy_tex)
         gl.glActiveTexture(G.GL_TEXTURE0 + 5)
+        gl.glBindTexture(G.GL_TEXTURE_2D, self._dummy_tex)
+        gl.glActiveTexture(G.GL_TEXTURE0 + 6)
         gl.glBindTexture(G.GL_TEXTURE_2D, self._dummy_tex)
         gl.glUseProgram(prog)
         gl.glBindVertexArray(self._inst_vao)

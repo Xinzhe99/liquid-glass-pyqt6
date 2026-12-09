@@ -114,6 +114,7 @@ uniform sampler2D uPage;
 uniform sampler2D uMonoAtlas;
 uniform sampler2D uColorAtlas;
 uniform sampler2D uDigitAtlas;
+uniform sampler2D uOpticsLut;
 
 in vec2 vUv;
 out vec4 outColor;
@@ -351,19 +352,19 @@ void main() {
     // h(t), t = clamp(-d/uBevel), dh/dd = dh/dt * (-1/uBevel), and t^p is reused
     // (t^(p-1) = t^p / t) -- one sqrt, two pow total instead of six.
     float tH = clamp(-dist / uBevel, 0.0, 1.0);
-    float tp = pow(tH, 0.7142857142857143);
-    float inner = 1.0 - tp;
-    float h = sqrt(max(1.0 - inner * inner, 0.0));
-    float dhDt = (tH > 0.0 && tH < 1.0 && h > 0.0001) ? (0.7142857142857143 * inner * (tp / tH) / h) : 0.0;
+    vec4 lutH = textureLod(uOpticsLut, vec2(tH, 0.5), 0.0);
+    float h = lutH.r;
+    float dhDt = lutH.g;
     float dhDd = clamp(-dhDt / uBevel, -0.5, 0.5);
     vec3 normal = normalize(vec3(-dhDd * sdfDir * 42.0, 1.0));
     float depth = clamp(1.0 - h, 0.0, 1.0);
     float edge = smoothstep(uBevel * 0.35, 0.0, -dist);
 
-    vec2 refr = -(sdfDir * uRefract * pow(edge, 1.6));
+    vec4 lutE = textureLod(uOpticsLut, vec2(edge, 0.5), 0.0);
+    vec2 refr = -(sdfDir * uRefract * lutE.b);
     vec2 origin = uCenter + uShift;
     vec2 magnified = local / ((uMag * h) + 1.0);
-    float lod = max(mix(uBlurC, uBlurE, pow(edge, 1.3)) + uBlurShift, 0.0);
+    float lod = max(mix(uBlurC, uBlurE, lutE.a) + uBlurShift, 0.0);
 
     vec2 baseCuv = ((origin + magnified) * uUnit) / uSize;
     if (uDisp <= 0.001) {
@@ -396,7 +397,8 @@ void main() {
     // Top reflection (vec3 factor) stays separate: it applies before the frost mix.
     vec3 topF = clamp(vec3(1.0) - vec3(1.0, 1.0, 0.72) * (smoothstep(0.75, -0.05, local.y / uHalf.y) * (nx * -0.12 + 1.0) * uTopRefl * 0.6 + 0.02), vec3(0.0), vec3(1.0));
     glass *= pow(topF, vec3(0.45454545454545453));
-    glass = mix(glass, mix(uFrostCenter, uFrostEdge, pow(depth, 1.6)), uFrost);
+    float depthPow = textureLod(uOpticsLut, vec2(depth, 0.5), 0.0).b;
+    glass = mix(glass, mix(uFrostCenter, uFrostEdge, depthPow), uFrost);
 
     // Inner shading: the three scalar gamma factors multiply into one pow
     // (product of x^gamma terms == (product)^gamma for non-negative factors).

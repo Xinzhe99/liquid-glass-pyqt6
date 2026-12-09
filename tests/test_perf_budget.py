@@ -33,6 +33,36 @@ class ShaderBudgetTest(unittest.TestCase):
         self.assertIn("uDisp <= 0.001", FRAG, "single-sample dispersion branch missing")
         self.assertIn("uShOp > 0.001", FRAG, "shadow skip branch missing")
 
+    def test_program_binary_cache_roundtrip(self) -> None:
+        import os
+        import tempfile
+
+        os.environ["LIQUID_GLASS_SHADER_CACHE_DIR"] = tempfile.mkdtemp()
+        self.addCleanup(lambda: os.environ.pop("LIQUID_GLASS_SHADER_CACHE_DIR", None))
+        from liquid_glass import gl as G
+        from liquid_glass.offscreen import offscreen_runtime
+
+        cache_dir = os.environ["LIQUID_GLASS_SHADER_CACHE_DIR"]
+        vert = "#version 330 core\nvoid main() { gl_Position = vec4(0.0); }"
+        frag = "#version 330 core\nout vec4 o;\nvoid main() { o = vec4(1.0); }"
+        try:
+            with offscreen_runtime(64, 64) as off:
+                gl = off.gl
+                import ctypes
+
+                n = ctypes.c_int(0)
+                gl.glGetIntegerv(G.GL_NUM_PROGRAM_BINARY_FORMATS, ctypes.byref(n))
+                if n.value <= 0 or gl.glGetProgramBinary is None:
+                    self.skipTest("no program binary formats on this driver")
+                p1 = G.compile_program(gl, vert, frag, [])
+                files = os.listdir(cache_dir)
+                p2 = G.compile_program(gl, vert, frag, [])
+                gl.glDeleteProgram(p1)
+                gl.glDeleteProgram(p2)
+        except RuntimeError as e:  # pragma: no cover - no GL in this environment
+            self.skipTest(str(e))
+        self.assertTrue(files, "program binary cache file should be written after first compile")
+
     def test_page_is_shared_not_baked(self) -> None:
         self.assertIn("uniform sampler2D uPage", FRAG)
         self.assertIn("uPageRect", FRAG)
