@@ -121,7 +121,7 @@ from ._qt import (
     QWizard,
 )
 from .digit_atlas import can_use_digit_atlas, pack_digits
-from .physics import LensState, get_default_corner_style, is_reduced_motion
+from .physics import GlassOptics, LensState, get_default_corner_style, is_reduced_motion
 from .runtime import (
     GlassRuntime,
     LensView,
@@ -186,6 +186,11 @@ def _with_alpha(c: QColor, alpha: int) -> QColor:
     out.setAlpha(max(0, min(255, alpha)))
     return out
 
+
+
+def _scale_alpha(alpha: int, mul: float) -> int:
+    """Alpha scaled by a visual multiplier, clamped to a valid 0..255 byte."""
+    return max(0, min(255, round(alpha * mul)))
 
 
 _TOKEN_COLORS: dict[str, QColor] = {}
@@ -293,6 +298,7 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         # slider value change does not repaint+re-upload its static label layer.
         self._liquid_ver = 0
         self._liquid_front_ver = 0
+        self._liquid_optics: GlassOptics | None = None
         # Hot-path memo: paintEvent runs per visible frame, so avoid repeated
         # C++ dynamic-property hashes and QFont.key() string builds; both are
         # invalidated by the Qt change notifications below.
@@ -363,13 +369,79 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
 
     # -- theme -----------------------------------------------------------------
     def set_liquid_theme(self, theme: str, accent: str | QColor | None = None) -> None:
-        """Set this widget's glass theme (``"dark"``/``"light"``) and optional accent."""
-        self._liquid_theme = theme if theme in GLASS_TOKENS else "dark"
-        self.setProperty("liquidTheme", self._liquid_theme)
+        """Set this widget's glass theme (``"dark"``/``"light"``/``"auto"``/custom) and optional accent."""
+        from .tokens import resolve_theme_name
+
+        resolved = resolve_theme_name(theme)
+        self._liquid_theme = resolved if resolved in GLASS_TOKENS else "dark"
+        self.setProperty("liquidTheme", theme if theme in ("auto", "system") else self._liquid_theme)
         if accent is not None:
             self.setProperty("liquidAccent", QColor(accent).name() if isinstance(accent, QColor) else str(accent))
-        self._bump_liquid_ver()
+        self._invalidate_composed()
+        self._bump_both_ver()
         self.update()
+
+    def _invalidate_composed(self) -> None:
+        """Drop per-instance composed pixmap & property memoization."""
+        self._composed_key: tuple | None = None
+        self._composed_pix: QPixmap | None = None
+        if hasattr(self, "_cached_props"):
+            self._cached_props.clear()
+
+    def configure(
+        self,
+        *,
+        theme: str | None = None,
+        accent: str | QColor | None = None,
+        radius: float | None = None,
+        corner_style: str | None = None,      # "round" | "squircle"
+        variant: str | None = None,           # "default" | "primary"
+        tone: str | None = None,
+        frost: float | None = None,           # 0.0..2.0 frost opacity multiplier (default 1.0)
+        rim: float | None = None,             # 0.0..2.0 rim highlight multiplier (default 1.0)
+        specular_follow: bool | None = None,
+        gl_assisted: bool | None = None,
+        optics: GlassOptics | None = None,    # per-widget optical override in GL-assisted mode
+    ):
+        """Configure visual and optical properties on any Liquid* widget in one call."""
+        if theme is not None:
+            self.set_liquid_theme(theme, accent=accent)
+        elif accent is not None:
+            self.setProperty("liquidAccent", QColor(accent).name() if isinstance(accent, QColor) else str(accent))
+        if radius is not None:
+            self.setProperty("liquidRadius", max(0.0, float(radius)))
+        if corner_style is not None:
+            if corner_style not in ("round", "squircle"):
+                raise ValueError(f"corner_style must be 'round' or 'squircle', got {corner_style!r}")
+            self.setProperty("liquidCornerStyle", corner_style)
+        if variant is not None:
+            self.setProperty("liquidVariant", str(variant))
+        if tone is not None:
+            self.setProperty("liquidTone", str(tone))
+        if frost is not None:
+            self.setProperty("liquidFrost", max(0.0, min(2.0, float(frost))))
+        if rim is not None:
+            self.setProperty("liquidRim", max(0.0, min(2.0, float(rim))))
+        if specular_follow is not None:
+            self.specular_follow = bool(specular_follow)
+        if optics is not None:
+            self._liquid_optics = optics
+        if gl_assisted is not None:
+            self.set_gl_assisted(bool(gl_assisted))
+        self._invalidate_composed()
+        self._bump_both_ver()
+        self.update()
+        host = getattr(self, "_glass_host", None)
+        if host is not None:
+            host.schedule_update()
+        return self
+
+    def _radius_for(self, rect: QRectF, default: float) -> float:
+        """The widget's ``liquidRadius`` (clamped to ``rect``) or the control default."""
+        prop_r = self._prop("liquidRadius")
+        if isinstance(prop_r, (int, float)) and prop_r >= 0:
+            return min(float(prop_r), min(rect.width(), rect.height()) / 2)
+        return default
 
     def liquid_theme(self) -> str:
         return str(self.property("liquidTheme") or getattr(self, "_liquid_theme", "dark"))
@@ -441,12 +513,17 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             return
         dpr = max(self.devicePixelRatioF(), 1.0)
         tokens = _tokens_of(self)
+        frost_scale = self._prop("liquidFrost")
+        frost_mul = float(frost_scale) if isinstance(frost_scale, (int, float)) else 1.0
+        rim_scale = self._prop("liquidRim")
+        rim_mul = float(rim_scale) if isinstance(rim_scale, (int, float)) else 1.0
         corner = "squircle" if (self._prop("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle") else "round"
         key = (
             corner, round(rect.width()), round(rect.height()), round(radius * 2) / 2,
             tokens.surface, tokens.frost_center, tokens.frost_edge,
             _accent_of(self).rgba() if accent_fill else 0,
             accent_fill, pressed, flat, self.isEnabled(), round(dpr, 2),
+            round(frost_mul, 2), round(rim_mul, 2),
         )
         pix = _GLASS_PIXMAP_CACHE.get(key)
         if pix is None:
@@ -467,6 +544,10 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         """Frosted gradient + rim + top highlight, strictly inside ``rect``."""
         tokens = _tokens_of(self)
         dark = tokens.surface.startswith("#1") or tokens.surface in ("#17181c",)
+        frost_scale = self._prop("liquidFrost")
+        frost_mul = float(frost_scale) if isinstance(frost_scale, (int, float)) else 1.0
+        rim_scale = self._prop("liquidRim")
+        rim_mul = float(rim_scale) if isinstance(rim_scale, (int, float)) else 1.0
         r = QRectF(rect)
         if r.width() <= 2 or r.height() <= 2:
             return
@@ -483,8 +564,8 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         grad = QLinearGradient(r.topLeft(), r.bottomLeft())
         if flat and not accent_fill:
             base = QColor(tokens.frost_center)
-            grad.setColorAt(0.0, _with_alpha(base, 26 if pressed else 12))
-            grad.setColorAt(1.0, _with_alpha(base, 8))
+            grad.setColorAt(0.0, _with_alpha(base, _scale_alpha(26 if pressed else 12, frost_mul)))
+            grad.setColorAt(1.0, _with_alpha(base, _scale_alpha(8, frost_mul)))
         elif accent_fill:
             accent = _accent_of(self)
             # NOTE: QColor.light() segfaults in some PyQt6 builds (verified on
@@ -501,8 +582,8 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             edge = _tok_color(tokens.frost_edge)
             # Translucent frost: what is behind the widget (page, canvas, siblings)
             # stays partly visible, as with a real glass surface.
-            grad.setColorAt(0.0, _with_alpha(center, 196 if pressed else 176))
-            grad.setColorAt(1.0, _with_alpha(edge, 168 if pressed else 148))
+            grad.setColorAt(0.0, _with_alpha(center, _scale_alpha(196 if pressed else 176, frost_mul)))
+            grad.setColorAt(1.0, _with_alpha(edge, _scale_alpha(168 if pressed else 148, frost_mul)))
         p.fillRect(r, grad)
         # Top highlight band and bottom shade, clipped to the rounded shape.
         p.fillRect(QRectF(r.x(), r.y(), r.width(), max(1.0, r.height() * 0.16)), QColor(255, 255, 255, 34 if dark else 70))
@@ -510,15 +591,16 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         p.restore()
         # Rim light: bright 1px stroke just inside the edge.
         if not flat or accent_fill:
-            rim_alpha = 92 if dark else 170
-            p.setPen(QPen(QColor(255, 255, 255, rim_alpha if not accent_fill else 110), 1.0))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            if self._prop("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
-                from .painter import squircle_path
+            rim_alpha = _scale_alpha(110, rim_mul) if accent_fill else _scale_alpha(92 if dark else 170, rim_mul)
+            if rim_alpha > 0:
+                p.setPen(QPen(QColor(255, 255, 255, rim_alpha), 1.0))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                if self._prop("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
+                    from .painter import squircle_path
 
-                p.drawPath(squircle_path(r.adjusted(0.5, 0.5, -0.5, -0.5), radius))
-            else:
-                p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+                    p.drawPath(squircle_path(r.adjusted(0.5, 0.5, -0.5, -0.5), radius))
+                else:
+                    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
         if not self.isEnabled():
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -536,7 +618,17 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         p.restore()
 
     def _theme_cache_version(self) -> tuple:
-        return (theme_version(), self._prop("liquidTheme"), self._prop("liquidAccent"))
+        return (
+            theme_version(),
+            self._prop("liquidTheme"),
+            self._prop("liquidAccent"),
+            self._prop("liquidCornerStyle"),
+            self._prop("liquidRadius"),
+            self._prop("liquidFrost"),
+            self._prop("liquidRim"),
+            self._prop("liquidVariant"),
+            self._prop("liquidTone"),
+        )
 
     def _paint_composed(self, e, state_key: tuple, draw_fn) -> None:
         """Fast-path whole-widget paint: 1 blit on cache hit, rasterize on miss.
@@ -654,7 +746,7 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
 
     def _paint_button_full(self, p: QPainter) -> None:
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        radius = min(rect.width(), rect.height()) / 2
+        radius = self._radius_for(rect, min(rect.width(), rect.height()) / 2)
         if not getattr(self, "_gl_assisted", False):
             checked_accent = self.isCheckable() and self.isChecked()
             self._paint_glass_fill(
@@ -1930,17 +2022,40 @@ class GlassOverlay(QOpenGLWidget):
             is_accent = is_accent or bool(_is_default())
         frost_center = _accent_of(widget) if is_accent else _tok_color(tokens.frost_center)
         frost_edge = _accent_of(widget) if is_accent else _tok_color(tokens.frost_edge)
+        opt: GlassOptics | None = getattr(widget, "_liquid_optics", None)
+        prop_r = widget.property("liquidRadius")
+        max_r = min(widget.width(), widget.height()) / 2
+        eff_r = min(float(prop_r), max_r) if isinstance(prop_r, (int, float)) and prop_r >= 0 else max_r
+        prop_frost = widget.property("liquidFrost")
+        frost_mul = float(prop_frost) if isinstance(prop_frost, (int, float)) else 1.0
+        prop_rim = widget.property("liquidRim")
+        rim_mul = float(prop_rim) if isinstance(prop_rim, (int, float)) else 1.0
+        corner_prop = widget.property("liquidCornerStyle") or (opt.corner_style if opt is not None else get_default_corner_style())
+        corner_val = 1.0 if corner_prop == "squircle" else 0.0
+
         lens = LensState(
             x=(margin + widget.width() / 2) / unit,
             y=(margin + widget.height() / 2) / unit,
             hx=widget.width() / 2 / unit,
             hy=widget.height() / 2 / unit,
-            radius=min(widget.width(), widget.height()) / 2 / unit,
-            bevel=42.0, refract=22.0, disp=0.12, blur_center=0.5, blur_edge=2.4,
-            frost=0.55 if is_accent else 0.12, rim=0.6, caustic=0.08, inner=0.1, top_refl=0.35,
-            shadow_opacity=0.16, shadow_softness=26.0, shadow_offset=12.0,
+            radius=eff_r / unit,
+            bevel=opt.bevel_width if opt is not None else 42.0,
+            refract=opt.refraction if opt is not None else 22.0,
+            mag=opt.magnification if opt is not None else 0.0,
+            disp=opt.dispersion if opt is not None else 0.12,
+            blur_center=opt.blur_center if opt is not None else 0.5,
+            blur_edge=opt.blur_edge if opt is not None else 2.4,
+            frost=max(0.0, min(1.0, (0.55 if is_accent else 0.12) * frost_mul)),
+            rim=max(0.0, (opt.rim_intensity if opt is not None else 0.6) * rim_mul),
+            caustic=opt.caustic_strength if opt is not None else 0.08,
+            inner=opt.inner_shading if opt is not None else 0.1,
+            top_refl=opt.top_reflection if opt is not None else 0.35,
+            shadow_opacity=opt.shadow_opacity if opt is not None else 0.16,
+            shadow_softness=opt.shadow_softness if opt is not None else 26.0,
+            shadow_offset=opt.shadow_offset if opt is not None else 12.0,
             frost_center=int(frost_center.rgba()),
             frost_edge=int(frost_edge.rgba()),
+            corner_style=corner_val,
         )
 
         def front(p: QPainter, w=widget, m=margin) -> None:

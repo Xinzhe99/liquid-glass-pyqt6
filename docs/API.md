@@ -50,6 +50,29 @@ button.refresh()                            # after setting attributes yourself
 - `refresh()` bumps both layer versions and wakes the scene after you set attributes
   directly.
 
+### Native `Liquid*` widgets: `configure(...)`
+
+`Liquid*` QWidgets (buttons, sliders, switches, labels, cards, ...) share one keyword-only
+visual configuration, chainable in a single call:
+
+```python
+btn.configure(
+    theme="auto", accent="#ff6b35", radius=8, corner_style="squircle",
+    variant="primary", tone="accent", frost=0.5, rim=1.5,
+    specular_follow=False, gl_assisted=True,
+    optics=GlassOptics(refraction=55.0, corner_style="squircle"),
+).show()
+```
+
+- `theme` takes `"dark"`, `"light"`, `"auto"`/`"system"` (follows the OS colour scheme)
+  or a registered custom theme; `accent` is a colour name, hex string or `QColor`.
+- `radius` (px, clamped to the widget), `corner_style` (`"round"`/`"squircle"`),
+  `variant` (`"default"`/`"primary"`), `tone`, `frost` and `rim` (0.0–2.0 multipliers,
+  1.0 = unchanged) are stored as dynamic properties and repaint immediately.
+- `specular_follow` toggles the cursor highlight, `gl_assisted` opts into the `GlassHost`
+  overlay, and `optics` overrides the optical parameters used for this widget there.
+- It returns the widget, so calls chain. An invalid `corner_style` raises `ValueError`.
+
 ## Geometry
 
 - `rect` is the host rectangle in page coordinates (what the user sees and clicks).
