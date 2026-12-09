@@ -35,6 +35,8 @@ float uShOp;
 vec4 uPageRect;
 float uHasBack;
 float uHasFront;
+vec4 uBackRect;
+vec4 uFrontRect;
 };
 uniform sampler2D uBack;
 uniform sampler2D uFront;
@@ -43,46 +45,18 @@ uniform sampler2D uPage;
 in vec2 vUv;
 out vec4 outColor;
 
-vec2 px;
-vec2 p;
-vec2 local;
-vec2 q;
-float dist;
-float h;
-vec3 normal;
-float depth;
-float edge;
-vec2 sdfDir;
-vec2 refr;
-vec2 origin;
-vec2 magnified;
-float lod;
-vec3 glass;
-float nx;
-float up;
-float left;
-float right;
-float down;
-float lightCos;
-float facing;
-vec3 rimCol;
-float away;
-float lean;
-float rimW;
-float aa;
-float mask;
-vec4 fg;
-vec4 backBase;
-float shadowA;
-vec2 cuv;
-
 float sdfDist(vec2 qq) {
   return length(max(qq, 0.0)) + min(max(qq.x, qq.y), 0.0) - uRadius;
 }
 
-float heightAt(float d) {
-  float t = clamp(-d / uBevel, 0.0, 1.0);
-  return sqrt(max(1.0 - pow(1.0 - pow(t, 0.7142857142857143), 2.0), 0.0));
+// Sample a tight-bounds layer texture: rect is (x, y, w, h) in canvas device px.
+// Outside the rect the layer is transparent (its painter never drew there).
+vec4 sampleLayer(sampler2D tex, vec2 c, vec4 rect, float lodV, vec2 uSizeV) {
+  vec2 fuv = (c * uSizeV - rect.xy) / rect.zw;
+  if (fuv.x < 0.0 || fuv.x > 1.0 || fuv.y < 0.0 || fuv.y > 1.0) {
+    return vec4(0.0);
+  }
+  return textureLod(tex, fuv, lodV);
 }
 
 // The backdrop at canvas-normalised coords (top-left origin): the shared page texture
@@ -99,11 +73,15 @@ vec4 sampleBackdrop(vec2 c, float lodV) {
   if (uHasBack < 0.5) {
     return pg;
   }
-  vec4 bk = textureLod(uBack, clamp(c, vec2(0.0), vec2(1.0)), lodV);
+  vec4 bk = sampleLayer(uBack, c, uBackRect, lodV, uSize);
   return vec4(bk.rgb + pg.rgb * (1.0 - bk.a), bk.a + pg.a * (1.0 - bk.a));
 }
 
-float shadowAlpha() {
+float shadowAlpha(vec2 local, float dist, vec2 px) {
+  // Cheap bound: beyond the far shadow's reach both smoothsteps saturate to 0.
+  if (dist > uShSoft * 1.5 + uShOff * 1.6) {
+    return 0.0;
+  }
   float shNear = (1.0 - smoothstep(-6.0, uShSoft, sdfDist((abs(local - vec2(0.0, uShOff)) - uHalf) + vec2(uRadius)))) * uShOp;
   float shFar = (1.0 - smoothstep(-10.0, uShSoft * 1.5, sdfDist((abs(local - vec2(0.0, uShOff * 1.6)) - uHalf) + vec2(uRadius)))) * uShOp;
   float yFade = smoothstep(-0.1, 0.9, local.y / uHalf.y) * 0.92 + 0.08;
@@ -114,46 +92,61 @@ float shadowAlpha() {
 }
 
 void main() {
-  px = vec2(vUv.x, 1.0 - vUv.y) * uSize;
-  p = px / uUnit;
-  cuv = px / uSize;
+  vec2 px = vec2(vUv.x, 1.0 - vUv.y) * uSize;
+  vec2 p = px / uUnit;
+  vec2 cuv = px / uSize;
 
-  local = (p - uCenter) / uStretch;
-  q = (abs(local) - uHalf) + vec2(uRadius);
-  dist = sdfDist(q);
+  vec2 local = (p - uCenter) / uStretch;
+  vec2 q = (abs(local) - uHalf) + vec2(uRadius);
+  float dist = sdfDist(q);
 
-  aa = max(fwidth(dist), 0.0001);
-  mask = smoothstep(aa, -aa, dist) * uLensOn;
+  float aa = max(fwidth(dist), 0.0001);
+  float mask = smoothstep(aa, -aa, dist) * uLensOn;
+
+  // Glass drop shadow as a premultiplied black: blended over the framebuffer it dims
+  // what is underneath by exactly the old `keep` factor, without replacing it.
+  float shadowA = (mask < 0.999 && uShOp > 0.001) ? shadowAlpha(local, dist, px) : 0.0;
+
+  // Fully transparent pixel (outside lens and shadow, nothing of our own here):
+  // discard instead of paying for blending and framebuffer write bandwidth.
+  if (mask <= 0.001 && shadowA <= 0.001 && uHasBack < 0.5 && uHasFront < 0.5) {
+    discard;
+  }
 
   // Foreground (premultiplied, transparent where empty), optionally hidden in clear glass.
-  vec4 fgTexel = (uHasFront > 0.5) ? texture(uFront, cuv) : vec4(0.0);
-  fg = fgTexel * (1.0 - mask * (1.0 - uFrost) * uFgHide);
+  vec4 fgTexel = (uHasFront > 0.5) ? sampleLayer(uFront, cuv, uFrontRect, 0.0, uSize) : vec4(0.0);
+  vec4 fg = fgTexel * (1.0 - mask * (1.0 - uFrost) * uFgHide);
 
   // The control's own back content at this pixel (transparent where it drew nothing).
   // This is the ONLY backdrop-derived term outside the lens: page pixels are never
   // re-emitted, so the quad is transparent elsewhere and cannot occlude siblings.
-  backBase = (uHasBack > 0.5) ? texture(uBack, cuv) : vec4(0.0);
+  vec4 backBase = (uHasBack > 0.5) ? sampleLayer(uBack, cuv, uBackRect, 0.0, uSize) : vec4(0.0);
 
-  // Glass drop shadow as a premultiplied black: blended over the framebuffer it dims
-  // what is underneath by exactly the old `keep` factor, without replacing it.
-  shadowA = (mask < 0.999 && uShOp > 0.001) ? shadowAlpha() : 0.0;
-
-  glass = vec3(0.0);
+  vec3 glass = vec3(0.0);
   if (mask > 0.001) {
-    // Bevel height field: dist is reused for h (its query was previously duplicated), and the
-    // two offset SDFs serve both the normal and sdfDir (3 evaluations, not 6).
-    h = heightAt(dist);
-    float dx = sdfDist((abs(local + vec2(1.25, 0.0)) - uHalf) + vec2(uRadius));
-    float dy = sdfDist((abs(local + vec2(0.0, 1.25)) - uHalf) + vec2(uRadius));
-    normal = normalize(vec3(-((vec2(heightAt(dx) - h, heightAt(dy) - h) / 1.25) * 42.0), 1.0));
-    depth = clamp(1.0 - h, 0.0, 1.0);
-    edge = smoothstep(uBevel * 0.35, 0.0, -dist);
-    sdfDir = normalize(vec2(dx - dist, dy - dist));
+    // Analytic SDF gradient (rounded-box closed form) -- no extra SDF evaluations.
+    vec2 gOut = max(q, vec2(0.0));
+    vec2 gradRaw = (gOut.x > 0.0 || gOut.y > 0.0) ? gOut : (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+    vec2 sgn = vec2(local.x < 0.0 ? -1.0 : 1.0, local.y < 0.0 ? -1.0 : 1.0);
+    vec2 sdfDir = normalize(gradRaw * sgn + vec2(0.00001));
 
-    refr = -(sdfDir * uRefract * pow(edge, 1.6));
-    origin = uCenter + uShift;
-    magnified = local / ((uMag * h) + 1.0);
-    lod = max(mix(uBlurC, uBlurE, pow(edge, 1.3)) + uBlurShift, 0.0);
+    // Bevel height field and its analytic derivative along sdfDir for the normal:
+    // h(t), t = clamp(-d/uBevel), dh/dd = dh/dt * (-1/uBevel), and t^p is reused
+    // (t^(p-1) = t^p / t) -- one sqrt, two pow total instead of six.
+    float tH = clamp(-dist / uBevel, 0.0, 1.0);
+    float tp = pow(tH, 0.7142857142857143);
+    float inner = 1.0 - tp;
+    float h = sqrt(max(1.0 - inner * inner, 0.0));
+    float dhDt = (tH > 0.0 && tH < 1.0 && h > 0.0001) ? (0.7142857142857143 * inner * (tp / tH) / h) : 0.0;
+    float dhDd = clamp(-dhDt / uBevel, -0.5, 0.5);
+    vec3 normal = normalize(vec3(-dhDd * sdfDir * 42.0, 1.0));
+    float depth = clamp(1.0 - h, 0.0, 1.0);
+    float edge = smoothstep(uBevel * 0.35, 0.0, -dist);
+
+    vec2 refr = -(sdfDir * uRefract * pow(edge, 1.6));
+    vec2 origin = uCenter + uShift;
+    vec2 magnified = local / ((uMag * h) + 1.0);
+    float lod = max(mix(uBlurC, uBlurE, pow(edge, 1.3)) + uBlurShift, 0.0);
 
     vec2 baseCuv = ((origin + magnified) * uUnit) / uSize;
     if (uDisp <= 0.001) {
@@ -170,7 +163,7 @@ void main() {
         // One back sample at the green (unshifted) coords composited over all three
         // channels: dispersion offsets are a fraction of the refraction itself, so
         // shifting the back layer per channel is invisible but costs two samples.
-        vec4 bk = textureLod(uBack, clamp(baseCuv + refrPx, vec2(0.0), vec2(1.0)), lod);
+        vec4 bk = sampleLayer(uBack, baseCuv + refrPx, uBackRect, lod, uSize);
         glass = bk.rgb + glass * (1.0 - bk.a);
         glass += vec3(1.0 - (bk.a + texelG.w * (1.0 - bk.a))) * uSurface;
       } else {
@@ -178,26 +171,35 @@ void main() {
       }
     }
 
-    nx = local.x / uHalf.x;
-    glass *= pow(clamp(vec3(1.0) - vec3(1.0, 1.0, 0.72) * (smoothstep(0.75, -0.05, local.y / uHalf.y) * (nx * -0.12 + 1.0) * uTopRefl * 0.6 + 0.02), vec3(0.0), vec3(1.0)), vec3(0.45454545454545453));
+    float nx = local.x / uHalf.x;
+    // Top reflection (vec3 factor) stays separate: it applies before the frost mix.
+    vec3 topF = clamp(vec3(1.0) - vec3(1.0, 1.0, 0.72) * (smoothstep(0.75, -0.05, local.y / uHalf.y) * (nx * -0.12 + 1.0) * uTopRefl * 0.6 + 0.02), vec3(0.0), vec3(1.0));
+    glass *= pow(topF, vec3(0.45454545454545453));
     glass = mix(glass, mix(uFrostCenter, uFrostEdge, pow(depth, 1.6)), uFrost);
 
-    up = clamp(-sdfDir.y, 0.0, 1.0);
-    left = clamp(-sdfDir.x, 0.0, 1.0);
-    right = clamp(sdfDir.x, 0.0, 1.0);
-    down = clamp(sdfDir.y, 0.0, 1.0);
-    glass *= vec3(pow(clamp(1.0 - smoothstep(uBevel * -0.19, uBevel * -0.024, dist) * (up + left * 0.6 + right * 0.3 + down * 0.15) * uInner * 2.2, 0.0, 1.0), 0.45454545454545453));
-    glass *= vec3(pow(clamp(1.0 - smoothstep(uBevel * -0.73, uBevel * -0.13, dist) * left * uInner * 2.0, 0.0, 1.0), 0.45454545454545453));
-    glass *= vec3(pow(clamp(1.0 - exp(-pow((dist + uBevel * 0.45) / (uBevel * 0.26), 2.0)) * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * uInner * 1.5, 0.0, 1.0), 0.45454545454545453));
+    // Inner shading: the three scalar gamma factors multiply into one pow
+    // (product of x^gamma terms == (product)^gamma for non-negative factors).
+    float up = clamp(-sdfDir.y, 0.0, 1.0);
+    float left = clamp(-sdfDir.x, 0.0, 1.0);
+    float right = clamp(sdfDir.x, 0.0, 1.0);
+    float down = clamp(sdfDir.y, 0.0, 1.0);
+    float in1 = clamp(1.0 - smoothstep(uBevel * -0.19, uBevel * -0.024, dist) * (up + left * 0.6 + right * 0.3 + down * 0.15) * uInner * 2.2, 0.0, 1.0);
+    float in2 = clamp(1.0 - smoothstep(uBevel * -0.73, uBevel * -0.13, dist) * left * uInner * 2.0, 0.0, 1.0);
+    float ez = (dist + uBevel * 0.45) / (uBevel * 0.26);
+    float in3 = clamp(1.0 - exp(-ez * ez) * (right * 0.9 + up * 0.5 + left * 0.4 + down * 0.3) * uInner * 1.5, 0.0, 1.0);
+    glass *= pow(in1 * in2 * in3, 0.45454545454545453);
 
-    lightCos = dot(sdfDir, uLightDir);
-    facing = clamp(lightCos, 0.0, 1.0);
-    rimCol = mix(vec3(1.0, 1.0, 1.0), mix(vec3(0.82, 0.9, 1.08), vec3(1.2, 0.95, 0.78), smoothstep(0.1, -0.5, nx)), down * 0.6);
-    away = clamp(-lightCos, 0.0, 1.0);
-    lean = uLightMix * 0.4;
+    float lightCos = dot(sdfDir, uLightDir);
+    float facing = clamp(lightCos, 0.0, 1.0);
+    vec3 rimCol = mix(vec3(1.0, 1.0, 1.0), mix(vec3(0.82, 0.9, 1.08), vec3(1.2, 0.95, 0.78), smoothstep(0.1, -0.5, nx)), down * 0.6);
+    float away = clamp(-lightCos, 0.0, 1.0);
+    float lean = uLightMix * 0.4;
     rimCol = mix(rimCol, vec3(0.12, 0.6, 1.2), mix(left, away, lean) * 0.85);
-    rimW = max(uDevicePx * 1.1, 1.0);
-    glass += rimCol * ((smoothstep(rimW * 1.6, 0.0, abs(dist + rimW * 1.8)) * mix(pow(right, 2.0) * exp(-pow(local.y / 30.0, 2.0)) * 0.9 + pow(down, 2.0) * 0.2 + pow(left, 2.0) * 0.55, pow(facing, 2.0) * 0.9 + pow(away, 2.0) * 0.55, lean) * uRim) + pow(clamp(1.0 - normal.z, 0.0, 1.0), 6.0) * mix(right, facing, lean) * 0.02);
+    float rimW = max(uDevicePx * 1.1, 1.0);
+    float nz = clamp(1.0 - normal.z, 0.0, 1.0);
+    float nz2 = nz * nz;
+    float ly = local.y / 30.0;
+    glass += rimCol * ((smoothstep(rimW * 1.6, 0.0, abs(dist + rimW * 1.8)) * mix(right * right * exp(-ly * ly) * 0.9 + down * down * 0.2 + left * left * 0.55, facing * facing * 0.9 + away * away * 0.55, lean) * uRim) + (nz2 * nz2 * nz2) * mix(right, facing, lean) * 0.02);
     glass += vec3(1.0, 0.92, 0.86) * (smoothstep(0.72, 0.98, depth) * down * uCaustic);
 
     glass = mix(glass, vec3(1.0), uLight.w * max(1.0 - length((p - uCenter) - uLight.xy) / max(uLight.z, 0.001), 0.0));

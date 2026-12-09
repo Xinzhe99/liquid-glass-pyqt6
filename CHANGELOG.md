@@ -26,6 +26,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Hot-path performance pass (see SPEC.md §6 for before/after numbers): persistent
+  `GlassOverlay` page with versioned half-resolution backdrops and zero full-screen
+  overdraw (`draw_page_quad=False`, PartialUpdate), local half-resolution backdrop
+  captures merged per Z-layer (one blit+mipmap per overlapping group, 14.4 MB → 2.0 MB
+  backdrop VRAM in the multi-overlay bench), analytic SDF gradient/normal in the lens
+  shader with merged gamma factors and shadow/discard early-outs, `Page.image` released
+  after GPU upload (`keep_image` opt-out) freeing ~10 MB CPU RAM on the gallery page,
+  tight layer bounds for back/front textures, `slots=True` hot dataclasses, precomputed
+  uniform offsets, QPainter glass-fill pixmap LRU + icon cache + token colour cache.
+  `tools/bench_suite.py` tracks five scenarios (overlay HUD, QPainter grid, multi-overlay,
+  scene gallery, idle/leak) plus an SSIM compare mode. `GlassScene`/`GlassOverlay`
+  dispose now actually releases GL objects (PyQt6 `makeCurrent()` returns None, which
+  previously short-circuited disposal).
 - Occlusion root-cause fix: the page is now sampled from one shared texture (`uPage` +
   `uPageUvRect`) instead of being baked into every control's back texture, and the lens
   shader emits only the control's own layers plus its soft shadow outside the lens

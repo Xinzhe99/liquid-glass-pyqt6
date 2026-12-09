@@ -28,6 +28,7 @@ If no OpenGL 3.3 context is available the overlay stays transparent and the
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import time
@@ -49,8 +50,10 @@ from PyQt6.QtGui import (
     QFont,
     QFontMetricsF,
     QImage,
+    QLinearGradient,
     QPainter,
     QPainterPath,
+    QPalette,
     QPen,
     QPixmap,
 )
@@ -137,8 +140,6 @@ def _tokens_of(widget: QWidget) -> GlassTokens:
         # No explicit theme: follow the widget palette (apply_glass sets it), so a
         # standalone Liquid widget on a light window gets light glass, not dark.
         try:
-            from PyQt6.QtGui import QPalette
-
             theme = "dark" if widget.palette().color(QPalette.ColorRole.Window).lightness() < 128 else "light"
         except (RuntimeError, AttributeError, TypeError):
             theme = "dark"
@@ -160,6 +161,77 @@ def _with_alpha(c: QColor, alpha: int) -> QColor:
     return out
 
 
+
+_TOKEN_COLORS: dict[str, QColor] = {}
+
+
+def _tok_color(value: str) -> QColor:
+    """Cached token-string -> QColor (callers must not mutate the result;
+    _with_alpha copies before setting alpha)."""
+    c = _TOKEN_COLORS.get(value)
+    if c is None:
+        c = _TOKEN_COLORS[value] = _parse_color(value)
+    return c
+
+
+class _GlassPixmapCache:
+    """LRU cache of pre-rendered glass fills (9-slice equivalent for pills).
+
+    Keyed by size/radius/theme/state/dpr; a hit draws one pixmap blit instead
+    of a QPainterPath + clip + gradient rasterization per widget per frame.
+    """
+
+    def __init__(self, max_bytes: int = 8 * 1024 * 1024) -> None:
+        from collections import OrderedDict
+
+        self._cache: OrderedDict[tuple, QPixmap] = OrderedDict()
+        self._bytes = 0
+        self.max_bytes = max_bytes
+
+    def get(self, key: tuple) -> QPixmap | None:
+        pix = self._cache.pop(key, None)
+        if pix is not None:
+            self._cache[key] = pix
+        return pix
+
+    def put(self, key: tuple, pix: QPixmap) -> None:
+        old = self._cache.pop(key, None)
+        if old is not None:
+            self._bytes -= old.width() * old.height() * 4
+        size = pix.width() * pix.height() * 4
+        if size > self.max_bytes:
+            return
+        while self._bytes + size > self.max_bytes and self._cache:
+            _k, evicted = self._cache.popitem(last=False)
+            self._bytes -= evicted.width() * evicted.height() * 4
+        self._cache[key] = pix
+        self._bytes += size
+
+
+_GLASS_PIXMAP_CACHE = _GlassPixmapCache()
+_ICON_CACHE: dict[tuple, QPixmap] = {}
+
+
+def _scaled_icon(widget: QWidget, icon, size) -> QPixmap:
+    """Cached device-scaled icon pixmap (ratio set so drawPixmap uses logical size)."""
+    if icon.isNull():
+        return QPixmap()
+    dpr = max(widget.devicePixelRatioF(), 1.0)
+    key = (icon.cacheKey(), size.width(), size.height(), round(dpr, 2))
+    pix = _ICON_CACHE.get(key)
+    if pix is None:
+        src = icon.pixmap(size)
+        if src.isNull():
+            return src
+        dev = max(1, round(size.width() * dpr))
+        pix = src.scaled(dev, dev, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        pix.setDevicePixelRatio(dpr)
+        if len(_ICON_CACHE) > 256:
+            _ICON_CACHE.clear()
+        _ICON_CACHE[key] = pix
+    return pix
+
+
 class LiquidGlassMixin:
     """Shared liquid-glass behaviour: theme/accent properties, host hooks, painting."""
 
@@ -168,7 +240,22 @@ class LiquidGlassMixin:
     def _init_liquid(self) -> None:
         self._glass_host = None
         self._gl_assisted = False
+        # Lightweight content version for GlassHost's LensView cache: bumped by
+        # move/resize/focus events and common value signals, instead of the host
+        # reflecting over the widget every frame to build a signature tuple.
+        self._liquid_ver = 0
         self.setMouseTracking(True)
+        for _sig_name in ("textChanged", "valueChanged", "toggled", "currentIndexChanged", "currentTextChanged"):
+            _sig = getattr(self, _sig_name, None)
+            if _sig is not None:
+                with contextlib.suppress(TypeError, RuntimeError):
+                    _sig.connect(self._bump_liquid_ver)
+
+    def _bump_liquid_ver(self, *_args) -> None:
+        self._liquid_ver = getattr(self, "_liquid_ver", 0) + 1
+        host = getattr(self, "_glass_host", None)
+        if host is not None:
+            host.schedule_update()
 
     # -- theme -----------------------------------------------------------------
     def set_liquid_theme(self, theme: str, accent: str | QColor | None = None) -> None:
@@ -177,6 +264,7 @@ class LiquidGlassMixin:
         self.setProperty("liquidTheme", self._liquid_theme)
         if accent is not None:
             self.setProperty("liquidAccent", QColor(accent).name() if isinstance(accent, QColor) else str(accent))
+        self._bump_liquid_ver()
         self.update()
 
     def liquid_theme(self) -> str:
@@ -205,9 +293,7 @@ class LiquidGlassMixin:
             host.schedule_update()
 
     def _notify_host(self) -> None:
-        host = getattr(self, "_glass_host", None)
-        if host is not None:
-            host.schedule_update()
+        self._bump_liquid_ver()
 
     # Qt event hooks (MRO: mixin first, so super() reaches the Qt base).
     def showEvent(self, e) -> None:
@@ -224,15 +310,16 @@ class LiquidGlassMixin:
 
     def focusInEvent(self, e) -> None:
         super().focusInEvent(e)  # type: ignore[misc]
+        self._notify_host()
         self.update()
 
     def focusOutEvent(self, e) -> None:
         super().focusOutEvent(e)  # type: ignore[misc]
+        self._notify_host()
         self.update()
 
     # -- painting helpers --------------------------------------------------------
     def _text_color(self) -> QColor:
-        from PyQt6.QtGui import QPalette
 
         group = QPalette.ColorGroup.Active if self.isEnabled() else QPalette.ColorGroup.Disabled
         try:
@@ -241,6 +328,33 @@ class LiquidGlassMixin:
             return QColor(_tokens_of(self).text)
 
     def _paint_glass_fill(
+        self, p: QPainter, rect: QRectF, radius: float, *, accent_fill: bool = False,
+        pressed: bool = False, flat: bool = False,
+    ) -> None:
+        """Glass fill via the pixmap LRU cache (misses rasterize once, then blit)."""
+        if rect.width() <= 2 or rect.height() <= 2:
+            return
+        dpr = max(self.devicePixelRatioF(), 1.0)
+        tokens = _tokens_of(self)
+        key = (
+            round(rect.width()), round(rect.height()), round(radius * 2) / 2,
+            tokens.surface, tokens.frost_center, tokens.frost_edge,
+            _accent_of(self).rgba() if accent_fill else 0,
+            accent_fill, pressed, flat, self.isEnabled(), round(dpr, 2),
+        )
+        pix = _GLASS_PIXMAP_CACHE.get(key)
+        if pix is None:
+            pix = QPixmap(max(2, round(rect.width() * dpr)), max(2, round(rect.height() * dpr)))
+            pix.fill(Qt.GlobalColor.transparent)  # QPixmap defaults to opaque black
+            pix.setDevicePixelRatio(dpr)
+            pp = QPainter(pix)
+            self._draw_glass_fill(pp, QRectF(0, 0, rect.width(), rect.height()), radius,
+                                  accent_fill=accent_fill, pressed=pressed, flat=flat)
+            pp.end()
+            _GLASS_PIXMAP_CACHE.put(key, pix)
+        p.drawPixmap(QRectF(rect.x(), rect.y(), rect.width(), rect.height()), pix, QRectF(pix.rect()))
+
+    def _draw_glass_fill(
         self, p: QPainter, rect: QRectF, radius: float, *, accent_fill: bool = False,
         pressed: bool = False, flat: bool = False,
     ) -> None:
@@ -255,8 +369,6 @@ class LiquidGlassMixin:
         path = QPainterPath()
         path.addRoundedRect(r, radius, radius)
         p.setClipPath(path)
-        from PyQt6.QtGui import QLinearGradient
-
         grad = QLinearGradient(r.topLeft(), r.bottomLeft())
         if flat and not accent_fill:
             base = QColor(tokens.frost_center)
@@ -274,8 +386,8 @@ class LiquidGlassMixin:
             grad.setColorAt(0.0, _with_alpha(lighter, 242))
             grad.setColorAt(1.0, _with_alpha(accent, 238))
         else:
-            center = _parse_color(tokens.frost_center)
-            edge = _parse_color(tokens.frost_edge)
+            center = _tok_color(tokens.frost_center)
+            edge = _tok_color(tokens.frost_edge)
             # Translucent frost: what is behind the widget (page, canvas, siblings)
             # stays partly visible, as with a real glass surface.
             grad.setColorAt(0.0, _with_alpha(center, 196 if pressed else 176))
@@ -294,7 +406,7 @@ class LiquidGlassMixin:
         if not self.isEnabled():
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            p.fillRect(r, QColor(_parse_color(tokens.surface).red(), _parse_color(tokens.surface).green(), _parse_color(tokens.surface).blue(), 120))
+            p.fillRect(r, QColor(_tok_color(tokens.surface).red(), _tok_color(tokens.surface).green(), _tok_color(tokens.surface).blue(), 120))
             p.restore()
 
     def _paint_focus_rim(self, p: QPainter, rect: QRectF, radius: float) -> None:
@@ -362,7 +474,7 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
         dy = 1.0 if self.isDown() else 0.0
         text = self.text()
         icon = self.icon()
-        pix = icon.pixmap(self.iconSize()) if not icon.isNull() else QPixmap()
+        pix = _scaled_icon(self, icon, self.iconSize())
         fm = QFontMetricsF(p.font())
         advance = fm.horizontalAdvance(text) if text else 0.0
         icon_w = pix.width() / max(self.devicePixelRatioF(), 1.0) if not pix.isNull() else 0.0
@@ -370,7 +482,7 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
         x = rect.center().x() - total / 2
         cy = rect.center().y() + dy
         if not pix.isNull():
-            p.drawPixmap(int(x), int(cy - icon_w / 2), pix.scaled(int(icon_w * self.devicePixelRatioF()), int(icon_w * self.devicePixelRatioF()), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            p.drawPixmap(int(x), int(cy - icon_w / 2), pix)
         text_rect = QRectF(x + (icon_w + 6 if icon_w and text else icon_w), rect.y(), max(1.0, rect.width() - (x + (icon_w + 6 if icon_w and text else 0) - rect.x())), rect.height())
         shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, int(text_rect.width())) if text else ""
         p.drawText(text_rect, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), shown)
@@ -445,7 +557,7 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
         p.setFont(self.font())
         p.setPen(QColor("#ffffff") if (self.isChecked() and self.isEnabled()) else self._text_color())
         icon = self.icon()
-        pix = icon.pixmap(self.iconSize()) if not icon.isNull() else QPixmap()
+        pix = _scaled_icon(self, icon, self.iconSize())
         dpr = max(self.devicePixelRatioF(), 1.0)
         icon_w = pix.width() / dpr if not pix.isNull() else 0.0
         text = self.text()
@@ -455,7 +567,7 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
             th = icon_w + 4 + fm.height() if icon_w and text else max(icon_w, fm.height())
             y = rect.center().y() - th / 2
             if not pix.isNull():
-                p.drawPixmap(int(rect.center().x() - icon_w / 2), int(y), pix.scaled(int(icon_w * dpr), int(icon_w * dpr), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                p.drawPixmap(int(rect.center().x() - icon_w / 2), int(y), pix)
                 y += icon_w + 4
             if text:
                 p.drawText(QRectF(rect.x(), y, rect.width(), fm.height()), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), fm.elidedText(text, Qt.TextElideMode.ElideRight, int(rect.width())))
@@ -463,7 +575,7 @@ class LiquidToolButton(LiquidGlassMixin, QToolButton):
             total = (fm.horizontalAdvance(text) if text else 0) + (icon_w + 6 if icon_w and text else icon_w)
             x = rect.center().x() - total / 2
             if not pix.isNull():
-                p.drawPixmap(int(x), int(rect.center().y() - icon_w / 2), pix.scaled(int(icon_w * dpr), int(icon_w * dpr), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                p.drawPixmap(int(x), int(rect.center().y() - icon_w / 2), pix)
                 x += icon_w + 6 if text else icon_w
             if text:
                 p.drawText(QRectF(x, rect.y(), max(1.0, rect.right() - x), rect.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), fm.elidedText(text, Qt.TextElideMode.ElideRight, int(rect.right() - x)))
@@ -502,12 +614,12 @@ class LiquidCommandLinkButton(LiquidGlassMixin, QCommandLinkButton):
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         icon = self.icon()
-        pix = icon.pixmap(self.iconSize()) if not icon.isNull() else QPixmap()
+        pix = _scaled_icon(self, icon, self.iconSize())
         dpr = max(self.devicePixelRatioF(), 1.0)
         icon_w = pix.width() / dpr if not pix.isNull() else 0.0
         x = rect.x() + 12
         if not pix.isNull():
-            p.drawPixmap(int(x), int(rect.center().y() - icon_w / 2), pix.scaled(int(icon_w * dpr), int(icon_w * dpr), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            p.drawPixmap(int(x), int(rect.center().y() - icon_w / 2), pix)
             x += icon_w + 10
 
         title_font = QFont(self.font())
@@ -552,7 +664,7 @@ class LiquidSlider(LiquidGlassMixin, QSlider):
         handle = QRectF(self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self))
         horiz = self.orientation() == Qt.Orientation.Horizontal
         tokens = _tokens_of(self)
-        track_c = _parse_color(tokens.track)
+        track_c = _tok_color(tokens.track)
         if not getattr(self, "_gl_assisted", False):
             # Track + fill (not part of the GL lens; the thumb is the glass).
             p.setPen(Qt.PenStyle.NoPen)
@@ -763,7 +875,7 @@ class LiquidSwitch(LiquidGlassMixin, QCheckBox):
         t = self._switch_pos if hasattr(self, "_switch_pos") else (1.0 if self.isChecked() else 0.0)
         if not getattr(self, "_gl_assisted", False):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_accent_of(self) if t > 0.5 else _with_alpha(_parse_color(_tokens_of(self).track), 210))
+            p.setBrush(_accent_of(self) if t > 0.5 else _with_alpha(_tok_color(_tokens_of(self).track), 210))
             p.drawRoundedRect(track, track_h / 2, track_h / 2)
         knob_d = track_h - 5
         kx = track.x() + 2.5 + t * (track.width() - knob_d - 5)
@@ -829,7 +941,7 @@ class LiquidProgressBar(LiquidGlassMixin, QProgressBar):
             frac = max(0.0, min(1.0, (self.value() - self.minimum()) / (self.maximum() - self.minimum())))
         if not getattr(self, "_gl_assisted", False):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_with_alpha(_parse_color(_tokens_of(self).track), 200))
+            p.setBrush(_with_alpha(_tok_color(_tokens_of(self).track), 200))
             p.drawRoundedRect(rect, radius, radius)
             p.save()
             path = QPainterPath()
@@ -1130,7 +1242,7 @@ def _paint_rim_overlay(self) -> None:
     rect = self._liquid_frame_rect()
     radius = min(10.0, min(rect.width(), rect.height()) / 2) if rect.height() > 4 else 4.0
     tokens = _tokens_of(self)
-    dark = _parse_color(tokens.surface).lightness() < 128
+    dark = _tok_color(tokens.surface).lightness() < 128
     if self.hasFocus() and self.isEnabled():
         p.setPen(QPen(_with_alpha(_accent_of(self), 230), 2.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -1276,17 +1388,20 @@ class GlassOverlay(QOpenGLWidget):
         self._host = host
         self._runtime: GlassRuntime | None = None
         self._gl_ok = False
+        self._page: Page | None = None
+        self._view_cache: dict[int, tuple[tuple, LensView]] = {}
+        self._cache_win_size: tuple[int, int] = (0, 0)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAutoFillBackground(False)
-        self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.NoPartialUpdate)
+        self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
     def initializeGL(self) -> None:
         try:
             self._runtime = GlassRuntime(_glmod.make_current())
-            self._runtime.preserve_frame = False
+            self._runtime.preserve_frame = True
             self._gl_ok = True
         except (RuntimeError, AttributeError, OSError, TypeError):
             self._runtime = None
@@ -1307,10 +1422,9 @@ class GlassOverlay(QOpenGLWidget):
         if ctx is None or not ctx.isValid():
             return
         try:
-            current = self.makeCurrent()
+            # PyQt6's makeCurrent() returns None (not a bool): never branch on it.
+            self.makeCurrent()
         except RuntimeError:
-            return
-        if not current:
             return
         try:
             runtime.dispose()
@@ -1327,6 +1441,11 @@ class GlassOverlay(QOpenGLWidget):
             return None
         window = self._host.window
         pos = widget.mapTo(window, QPoint(0, 0))
+        ver = getattr(widget, "_liquid_ver", 0)
+        cache_key = (ver, pos.x(), pos.y(), widget.width(), widget.height(), self._host.theme)
+        cached = self._view_cache.get(id(widget))
+        if cached is not None and cached[0] == cache_key:
+            return cached[1]
         margin = 18.0
         unit = max(widget.height() / 120.0, 0.01)
         tokens = _tokens_of(widget)
@@ -1335,8 +1454,8 @@ class GlassOverlay(QOpenGLWidget):
         _is_default = getattr(widget, "isDefault", None)
         if callable(_is_default):
             is_accent = is_accent or bool(_is_default())
-        frost_center = _accent_of(widget) if is_accent else _parse_color(tokens.frost_center)
-        frost_edge = _accent_of(widget) if is_accent else _parse_color(tokens.frost_edge)
+        frost_center = _accent_of(widget) if is_accent else _tok_color(tokens.frost_center)
+        frost_edge = _accent_of(widget) if is_accent else _tok_color(tokens.frost_edge)
         lens = LensState(
             x=(margin + widget.width() / 2) / unit,
             y=(margin + widget.height() / 2) / unit,
@@ -1356,34 +1475,48 @@ class GlassOverlay(QOpenGLWidget):
             w._gl_draw_content(p)  # type: ignore[attr-defined]
             p.restore()
 
-        sig = self._host._signature(widget)
-        version = self._host._bump_version(widget, sig)
-        return LensView(
+        view = LensView(
             key=("liquid", id(widget)),
             left=float(pos.x() - margin), top=float(pos.y() - margin),
             width=widget.width() + 2 * margin, height=widget.height() + 2 * margin,
             unit=unit, lens=lens,
             paint_back=None, paint_front=front,
             paints_back=False, paints_front=True, overlay=False,
-            back_version=0, front_version=version,
+            back_version=0, front_version=ver,
             surface=(0.0, 0.0, 0.0),
         )
+        self._view_cache[id(widget)] = (cache_key, view)
+        return view
 
     def paintGL(self) -> None:
         if not self._gl_ok or self._runtime is None or self._host._backdrop is None:
             return
         window = self._host.window
-        backdrop = self._host._backdrop
+        host = self._host
         dpr = max(1.0, min(window.devicePixelRatioF(), 2.0))
-
-        def paint_page(p: QPainter) -> None:
-            p.drawImage(QRectF(0, 0, window.width(), window.height()), backdrop)
-
-        page = Page(width=float(window.width()), height=float(window.height()), dpr=dpr,
-                    theme=self._host.theme, surface=QColor(0, 0, 0, 0), paint=paint_page)
-        lenses = [v for w in list(self._host._widgets) if (v := self._lens_view_for(w)) is not None]
-        page.lenses = lenses
-        self._runtime.render(page)
+        win_size = (window.width(), window.height())
+        if self._page is None:
+            self._page = Page(
+                width=float(window.width()), height=float(window.height()), dpr=dpr,
+                theme=host.theme, surface=QColor(0, 0, 0, 0), paint=None, keep_image=True,
+            )
+            self._page.image = host._backdrop
+            self._page.version = host._backdrop_version
+            self._cache_win_size = win_size
+        else:
+            page = self._page
+            if win_size != self._cache_win_size:
+                self._view_cache.clear()
+                self._cache_win_size = win_size
+            page.width = float(window.width())
+            page.height = float(window.height())
+            page.dpr = dpr
+            page.theme = host.theme
+            if page.version != host._backdrop_version:
+                page.image = host._backdrop
+                page.version = host._backdrop_version
+        self._page.lenses = [v for w in list(host._widgets) if (v := self._lens_view_for(w)) is not None]
+        self._runtime.render(self._page, draw_page_quad=False)
 
     def resizeGL(self, w: int, h: int) -> None:
         super().resizeGL(w, h)
@@ -1406,9 +1539,12 @@ class GlassHost(QObject):
         self.theme = theme if theme in GLASS_TOKENS else "dark"
         self.accent = QColor(accent) if accent is not None else None
         self._widgets: list[QWidget] = []
-        self._sigs: dict[int, tuple] = {}
-        self._versions: dict[int, int] = {}
         self._backdrop: QImage | None = None
+        self._backdrop_version = 0
+        self._backdrop_key: int | None = None
+        # Refraction backdrops upload at this fraction of their size (the glass
+        # blurs them anyway); 1.0 keeps full resolution.
+        self.backdrop_scale = 0.5
         self.overlay = GlassOverlay(self)
         self.overlay.setGeometry(window.rect())
         self.overlay.show()
@@ -1433,8 +1569,7 @@ class GlassHost(QObject):
     def unregister(self, widget: QWidget) -> None:
         if widget in self._widgets:
             self._widgets.remove(widget)
-        self._sigs.pop(id(widget), None)
-        self._versions.pop(id(widget), None)
+        self.overlay._view_cache.pop(id(widget), None)
         self.schedule_update()
 
     def attach(self, widget: QWidget, *, gl_assisted: bool = False) -> QWidget:
@@ -1463,8 +1598,28 @@ class GlassHost(QObject):
 
     # -- backdrop ----------------------------------------------------------------
     def set_backdrop_image(self, image: QImage) -> None:
-        """Use ``image`` (device px, e.g. an image canvas) as the refraction source."""
-        self._backdrop = QImage(image)
+        """Use ``image`` (device px, e.g. an image canvas) as the refraction source.
+
+        No-op when the same image (by cacheKey) is set again; otherwise the image
+        is format-normalized and downscaled once to ``backdrop_scale`` -- the
+        per-frame overlay path never copies or repaints it.
+        """
+        key = image.cacheKey()
+        if key == self._backdrop_key and self._backdrop is not None:
+            return
+        img = image
+        if img.format() != QImage.Format.Format_RGBA8888_Premultiplied:
+            img = img.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+        if self.backdrop_scale != 1.0 and not img.isNull():
+            img = img.scaled(
+                max(1, round(img.width() * self.backdrop_scale)),
+                max(1, round(img.height() * self.backdrop_scale)),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        self._backdrop = img
+        self._backdrop_key = key
+        self._backdrop_version += 1
         self.overlay.show()
         self.schedule_update()
 
@@ -1500,31 +1655,6 @@ class GlassHost(QObject):
         except RuntimeError:
             pass
 
-    def _signature(self, widget: QWidget) -> tuple:
-        sig: list = [widget.x(), widget.y(), widget.width(), widget.height(), widget.isEnabled()]
-        for attr in ("text",):
-            fn = getattr(widget, attr, None)
-            if callable(fn):
-                try:
-                    sig.append(fn())
-                except (RuntimeError, TypeError, AttributeError):
-                    sig.append(None)
-        for attr in ("value", "isChecked"):
-            fn = getattr(widget, attr, None)
-            if callable(fn):
-                try:
-                    sig.append(fn())
-                except (RuntimeError, TypeError, AttributeError):
-                    sig.append(None)
-        return tuple(sig)
-
-    def _bump_version(self, widget: QWidget, sig: tuple) -> int:
-        key = id(widget)
-        if self._sigs.get(key) != sig:
-            self._sigs[key] = sig
-            self._versions[key] = self._versions.get(key, 0) + 1
-        return self._versions[key]
-
     def eventFilter(self, watched, event) -> bool:
         if watched is self.window:
             if event.type() == QEvent.Type.Resize:
@@ -1540,6 +1670,7 @@ class GlassHost(QObject):
         except (RuntimeError, AttributeError):
             _logger.debug("removeEventFilter failed during dispose", exc_info=True)
         GlassHost._by_window.pop(self.window, None)
+        self.overlay._view_cache.clear()
         self.overlay._dispose_runtime()
         self.overlay.hide()
         self.overlay.deleteLater()

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import cache
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class GlassTokens:
     """Page colors the glass refracts and frosts with."""
 

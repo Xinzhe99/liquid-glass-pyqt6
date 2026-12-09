@@ -44,7 +44,7 @@ def step_spring(s: Spring, target: float, omega: float, zeta: float, dt: float) 
     return not settled
 
 
-@dataclass
+@dataclass(slots=True)
 class S:
     x: float = 0.0
     v: float = 0.0
@@ -78,7 +78,7 @@ HOVER_X = {"omega": 17.0, "zeta": 0.42}
 HOVER_Y = {"omega": 12.0, "zeta": 0.34}
 
 
-@dataclass
+@dataclass(slots=True)
 class LensState:
     """One lens in design units (a 120-unit-tall frame, as in the kit)."""
 
@@ -111,7 +111,7 @@ class LensState:
     uvals: tuple | None = field(default=None, compare=False, repr=False)
 
 
-@dataclass
+@dataclass(slots=True)
 class GlassOptics:
     refraction: float = 37.0
     rest_refraction: float = 6.0

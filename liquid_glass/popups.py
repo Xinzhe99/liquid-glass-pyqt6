@@ -58,6 +58,10 @@ class GlassPopup(GlassControl):
     def _overlay_active(self) -> bool:
         return bool(getattr(self, "is_open", False))
 
+    def layer_bounds(self):
+        # Panels unfold well outside the trigger rect: keep full-canvas layers.
+        return None, None
+
     # -- geometry -------------------------------------------------------------------------
     def unit(self) -> float:
         return 1.0  # popups are drawn in plain px
@@ -389,6 +393,10 @@ class GlassMenuBar(GlassControl):
         self._down_item = -1
         self.open_spring = S()
         self.open_amount = 0.0
+
+    def layer_bounds(self):
+        # Open menus draw panels below the bar: keep full-canvas layers.
+        return None, None
 
     # -- geometry -------------------------------------------------------------------------
     def title_rects(self) -> list[QRectF]:

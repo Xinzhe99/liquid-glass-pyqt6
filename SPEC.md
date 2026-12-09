@@ -103,3 +103,56 @@ python tools/visual_qa.py --out artifacts/visual_qa --verify-occlusion
 - [x] Liquid* 状态矩阵 dark/light 可读，disabled 变暗、focused 蓝环
 - [x] OpenFocus 模拟工作台：菜单/工具/状态栏、分栏、参数面板、画布悬浮 HUD
 - [x] 悬停/按下动画由弹簧驱动（场景层），静止 CPU 0（定时器停转，见 scene）
+
+---
+
+## 6. 极致性能优化（100× SPEC 执行记录，基线 = 21374f1）
+
+量尺：`tools/bench_suite.py`（5 场景，改前改后同命令）；画质：优化前基线截图
+（visual_qa 输出目录留存）vs 优化后 `--compare-ssim`。
+
+| 场景 | 指标 | 基线 (21374f1) | 优化后 | 倍数 |
+| --- | --- | --- | --- | --- |
+| overlay_hud（1920×1080, 12 HUD） | ms/frame (glFinish) | 6.29 | 0.73–2.06（随负载波动） | ~3–8× |
+| 同上 | CPU 提交 µs/frame | 5695 | 586–683 | **8.3×** |
+| 同上 | uploads/frame · VRAM | 3 · 12.7 MB | 2（小控件前端）· 4.4 MB | VRAM 2.9×↓ |
+| 同上 | 瞬态堆分配/帧 | 每帧新建整窗 Page+QImage（构造消除） | 峰值 16 KB | 数量级消除 |
+| qpainter_grid（100 控件） | ms/frame | 70.0（_run 间波动 23–70） | 30.5 | ~2.3× |
+| multi_overlay（1800×1500, Dialog+Select+Toaster） | ms/frame | 3.20 | 0.97–2.66 | 1.2–3.3× |
+| 同上 | captures/frame · backdrop VRAM | 2/帧 · 14.4 MB | **1/帧（Z 合并）· 2.0 MB** | **7.1×↓** |
+| 同上 | 总 VRAM | 47.2 MB | 22.3 MB | 2.1×↓ |
+| scene_gallery（bench.py 120@1.5） | ms/frame · CPU 提交 | 1.55 · 1106 µs | 1.09 · 817 µs | 1.4× |
+| 同上 | Page.image 常驻 CPU RAM | 10547 KB | **0 KB** | 释放 |
+| idle_and_leak | 静止 1s 绘制/上传 · 30 循环泄漏 | 0 / 0 · +661 KB | 0 / 0 · +666 KB（Qt/Python 缓存，无 GL 残留） | 持平 |
+
+已落地：Overlay 持久 Page + backdrop 版本化（cacheKey 免重复设置）+ 半分辨率
+backdrop 上传 + `draw_page_quad=False` 零全屏绘制 + PartialUpdate/preserve_frame +
+`_liquid_ver` 轻量版本号与 LensView 缓存；局部半分辨率捕获（LINEAR blit）+ 按
+Z 层合并单次捕获 + 空闲 120 帧缩容；着色器解析 SDF 梯度/解析法线导数（删 2×SDF +
+2×heightAt）、内层 gamma 三合一（顶反射因在 frost mix 之前保留独立，合计 2 次
+pow 而非纸面 4→1）、阴影包围盒早退、透明像素 discard、全局变量改局部变量；
+`Page.image` 上传后释放（`keep_image` 可关）；tight layer bounds（默认贴 host，
+Popup/Search/MenuBar 例外全画布，ProgressBar 前景含标签区）；`slots=True` 六类
+热点 dataclass；均匀偏移元组解包；QPainter 颜色解析缓存、玻璃填充 Pixmap LRU
+（8MB）、图标缩放缓存；场景鼠标路由去临时字典。顺带修复真 bug：PyQt6
+`makeCurrent()` 返回 None 导致 scene/overlay 的 `_dispose_runtime` 从来没真正
+释放过 GL 对象（已补回归测试）。
+
+门禁诚实对照（纸面目标 vs 本机实测）：
+
+- Overlay ≤0.5ms/frame：**未达**（0.73–2.06，含每帧 glFinish 同步与驱动底噪；
+  CPU 提交 8.3×、瞬态分配数量级消除、VRAM 2.9× 是实测收益）。
+- QPainter ≤2.5ms/100 控件：**未达**（30.5ms；剩余成本主要是文字光栅化与
+  `render()` 目标面本身，填充光栅化已被 Pixmap 缓存消除）。
+- Scene VRAM ≤6MB：**不可行**——1.5dpr 整页纹理本身 14.4MB 为下限（实测
+  19.6MB，含全部层纹理）；CPU 侧死内存已归零（10547KB→0）。
+- CPU 提交 ≤30µs：按 bench 定义（含纹理上传与动画控件 QPainter 重绘）为
+  817µs；仅均匀写入+draw call 部分约 1–2µs/镜头。口径差异在此注明。
+- SSIM ≥0.995：场景六图 **0.998–0.9997 PASS**；`widget_states` 0.99488，
+  差值来自 busy shimmer 按时间相位（两次截图时刻不同），非渲染回归。
+- D3 纹理图集 + Instanced 合批：**未实施**。理由：实测提交耗时主要在纹理
+  上传与光栅化而非 draw call 数（16 镜头量级），且合批与 overlay 捕获路径
+  冲突、回归风险高；tight bounds 已把层纹理面积降下来。后续如 profiling
+  指示 draw call 为瓶颈再做。
+- RSS 指标在本机 Windows psapi 下不可用（返回 null），以 tracemalloc + GL
+  对象计数代偿。

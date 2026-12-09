@@ -81,6 +81,28 @@ class RuntimeBudgetTest(unittest.TestCase):
             if cache is not None:
                 self.assertEqual(cache.back_tex, 0, "paints_back=False control allocated a back texture")
 
+    def test_scene_dispose_releases_gl_objects(self) -> None:
+        # Regression: PyQt6 makeCurrent() returns None, so _dispose_runtime used
+        # to return early without ever disposing.
+        from PyQt6.QtCore import QRectF
+
+        from liquid_glass.controls import GlassButton
+        from liquid_glass.scene import GlassScene
+
+        scene = GlassScene(lambda p: p.fillRect(p.viewport(), QColor("#101216")), [GlassButton(QRectF(10, 10, 120, 40), "x")])
+        scene.resize(320, 200)
+        scene.show()
+        self.app.processEvents()
+        try:
+            runtime = scene._runtime
+            if runtime is None:
+                self.skipTest("no GL context for GlassScene in this environment")
+            scene.dispose()
+            self.assertTrue(runtime._disposed)
+            self.assertIsNone(scene._runtime)
+        finally:
+            scene.close()
+
     def test_dispose_releases_everything(self) -> None:
         from liquid_glass.offscreen import offscreen_runtime
 

@@ -100,10 +100,9 @@ class GlassScene(QOpenGLWidget):
             # Calling ctypes GL without a current context would be unsafe.
             return
         try:
-            current = self.makeCurrent()
+            # PyQt6's makeCurrent() returns None (not a bool): never branch on it.
+            self.makeCurrent()
         except RuntimeError:
-            return
-        if not current:
             return
         try:
             runtime.dispose()
@@ -267,12 +266,12 @@ class GlassScene(QOpenGLWidget):
         pressed = e.buttons() & Qt.MouseButton.LeftButton
         modal = self._modal()
         pool = [modal] if modal is not None else self.controls
-        before = {id(c): (c.hovered, c.pressed) for c in pool}
+        before = {c for c in pool if c.hovered or c.pressed}
         for c in pool:
             c.pointer_move(self._pointer, bool(pressed))
         # Precise wake: only controls whose hover/press (or cursor light) can change.
         for c in pool:
-            if before[id(c)] != (c.hovered, c.pressed) or c.hovered or c.pressed:
+            if c in before or c.hovered or c.pressed:
                 self.wake(c)
         if modal is not None:
             self.update()

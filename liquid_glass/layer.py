@@ -38,7 +38,7 @@ LIGHT = {"strength": 0.30, "size": 0.9, "size_min": 36.0, "size_max": 180.0, "ri
 PULL = {"small_until": 72.0, "small_reach": 4.0, "small_reach_per_px": 0.15, "reach": 3.0, "reach_per_px": 0.04, "reach_max": 10.0, "resistance": 0.55, "follow": 0.18, "follow_per_px": 5e-4, "release": 0.5, "release_bounce": 0.42, "stretch": 0.5, "small_stretch_max": 0.2, "stretch_max": 0.12}
 
 
-@dataclass
+@dataclass(slots=True)
 class Ctx:
     """What the controls read from the page around them."""
 
@@ -67,7 +67,7 @@ class _LayerPainter:
             self._control.paint_front(p, self._box, self._ctx)
 
 
-@dataclass
+@dataclass(slots=True)
 class SurfaceSpec:
     """Per-control optics and material."""
 
@@ -228,6 +228,18 @@ class GlassControl(QObject):
 
     def isEnabled(self) -> bool:
         return self.enabled
+
+    def layer_bounds(self) -> tuple[QRectF | None, QRectF | None]:
+        """Tight (back, front) layer bounds in canvas logical px, or (None, None)
+        for the whole canvas. Default hugs the host box (front generous upward
+        for labels/value text, e.g. the slider's); controls that paint panels
+        outside their host rect (popups, search results, menu panels) override
+        this to return (None, None)."""
+        box = self.box()
+        canvas = QRectF(0, 0, self.canvas_rect().width(), self.canvas_rect().height())
+        back = box.adjusted(-4, -4, 4, 4).intersected(canvas)
+        front = box.adjusted(-6, -30, 6, 12).intersected(canvas)
+        return back, front
 
     def paints_front(self) -> bool:
         """Whether paint_front can draw anything: an override, or the focus ring."""
@@ -519,7 +531,10 @@ class GlassControl(QObject):
         light_dir, light_mix, light = self._light_cached(ctx)
         r = self.rect
         box = QRectF(r.x() - c.x(), r.y() - c.y(), r.width(), r.height())
+        back_b, front_b = self.layer_bounds()
         return LensView(
+            back_rect=(back_b.x(), back_b.y(), back_b.width(), back_b.height()) if back_b is not None else None,
+            front_rect=(front_b.x(), front_b.y(), front_b.width(), front_b.height()) if front_b is not None else None,
             key=id(self),
             left=c.x(),
             top=c.y(),

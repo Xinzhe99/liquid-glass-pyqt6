@@ -50,7 +50,7 @@ void main() { outColor = texture(uTex, vec2(vUv.x, (1.0 - vUv.y))); }
 """
 
 
-@dataclass
+@dataclass(slots=True)
 class LensView:
     """One glass surface: where its canvas is, one lens in design units, and what paints it."""
 
@@ -79,9 +79,18 @@ class LensView:
     # True: this surface floats over already-drawn siblings (dialog, popup, menu...), so
     # the runtime captures the framebuffer beneath it as its backdrop before drawing.
     overlay: bool = False
+    # Transient (set by the runtime while drawing a captured lens): this lens's canvas
+    # rect in normalized uPage coordinates inside the backdrop-capture texture.
+    # None means "sample the shared page texture".
+    backdrop_rect: tuple[float, float, float, float] | None = None
+    # Tight layer bounds in canvas logical px (x, y, w, h); None = whole canvas.
+    # Scratch textures are allocated at tight size and the shader maps via
+    # uBackRect/uFrontRect, so margins-heavy canvases don't waste VRAM.
+    back_rect: tuple[float, float, float, float] | None = None
+    front_rect: tuple[float, float, float, float] | None = None
 
 
-@dataclass
+@dataclass(slots=True)
 class Page:
     """The page a glass sits on: its content, size in logical px, and the surfaces drawn on it."""
 
@@ -95,6 +104,10 @@ class Page:
     version: int = 0
     dim: float = 0.0
     image: QImage | None = None
+    # False (default): the runtime releases the CPU image right after uploading it
+    # to page_tex (tens of MB saved); it is regenerated from paint on the next
+    # version/size change. True: keep the image (overlay backdrops we own anyway).
+    keep_image: bool = False
 
     def tokens(self):
         return GLASS_TOKENS[self.theme]
@@ -182,6 +195,10 @@ class GlassRuntime:
         gl.glGetActiveUniformsiv(self.program, n, indices, G.GL_UNIFORM_OFFSET, offsets)
         # Float index of each member, as the driver laid the block out.
         self._ubo_off = {name: off // 4 for name, off in zip(UNIFORMS, offsets)}
+        # Precomputed offset tuples in UNIFORMS/_LENS_SCALARS order (hot path:
+        # one unpack instead of ~35 dict lookups per lens per frame).
+        self._ubo_tuple = tuple(self._ubo_off[name] for name in UNIFORMS)
+        self._lens_scalar_pairs = tuple((self._ubo_off[name], k) for name, k in _LENS_SCALARS)
         self.copy_loc = {n: gl.glGetUniformLocation(self.copy_program, n.encode()) for n in ("uTex",)}
         self.flat_loc = gl.glGetUniformLocation(self.flat_program, b"uColor")
         self.vao = ctypes.c_uint(0)
@@ -217,6 +234,10 @@ class GlassRuntime:
         self._backdrop_fbo = 0
         self._backdrop_tex = 0
         self._backdrop_size: tuple[int, int] = (0, 0)
+        self._backdrop_last_frame = 0
+        # Local captures are hardware-downsampled to this fraction of the region
+        # (the glass blurs refracted samples anyway). Set 1.0 for full resolution.
+        self.backdrop_scale = 0.5
         # Shared 1x1 transparent texture bound for layers a control does not paint.
         self._dummy_tex = self._make_texture(_transparent_1x1(), False)
         self.lens_cache: dict[object, _LensCache] = {}
@@ -401,11 +422,17 @@ class GlassRuntime:
         gl.glClearColor(color.redF(), color.greenF(), color.blueF(), color.alphaF())
         gl.glClear(G.GL_COLOR_BUFFER_BIT)
 
-    def render(self, page: Page, band: tuple[float, tuple[str, ...]] | None = None) -> None:
+    def render(
+        self, page: Page, band: tuple[float, tuple[str, ...]] | None = None, *, draw_page_quad: bool = True
+    ) -> None:
         """Draws the page, an optional sweep band and every lens into the bound framebuffer.
 
         With ``preserve_frame`` the framebuffer still holds the previous frame, so only the page
         under the lenses that changed is redrawn, clipped to their bounds.
+
+        ``draw_page_quad=False`` (GlassOverlay mode): the page quad is never drawn --
+        the framebuffer is cleared (transparent, or the dirty box only) and just the
+        lenses are drawn, sampling the already-uploaded page texture. Zero overdraw.
         """
         self._check_alive()
         dpr = page.dpr
@@ -421,12 +448,31 @@ class GlassRuntime:
             page.dim = dim
             page.image = None
             page.version += 1
-        page_img = page.ensure_image()
-        key = (page.version, page_img.cacheKey(), dev_w, dev_h)
-        page_changed = key != self.page_key
-        if page_changed:
-            self.page_key = key
-            self.page_tex = self._upload(self.page_tex, page_img, True)
+        # Upload the page texture only when its identity changed, then (unless the
+        # page asked to keep it) release the CPU image immediately: the GPU copy is
+        # all the shader needs, and a full-window QImage is tens of MB of dead RAM.
+        # The stored key switches to the version-only form after release, so later
+        # frames recognize the uploaded texture without regenerating the image.
+        if page.image is not None:
+            key = (page.version, page.image.cacheKey(), dev_w, dev_h)
+            page_changed = key != self.page_key
+            if page_changed:
+                self.page_tex = self._upload(self.page_tex, page.image, True)
+                if page.keep_image:
+                    self.page_key = key
+                else:
+                    page.image = None
+                    self.page_key = (page.version, None, dev_w, dev_h)
+        else:
+            key = (page.version, None, dev_w, dev_h)
+            page_changed = key != self.page_key
+            if page_changed:
+                # Version/size changed while the image was released: regenerate once.
+                self.page_key = key
+                img = page.ensure_image()
+                self.page_tex = self._upload(self.page_tex, img, True)
+                if not page.keep_image:
+                    page.image = None
 
         drawn = [v for v in page.lenses if v.dim <= 0]
         keys = [v.key for v in drawn]
@@ -440,7 +486,7 @@ class GlassRuntime:
         )
         self._band_active = band is not None
         if full:
-            self._render_all(page, drawn, band, dev_w, dev_h)
+            self._render_all(page, drawn, band, dev_w, dev_h, draw_page_quad)
             self._last_keys = keys
             self._last_size = (dev_w, dev_h)
             for view in drawn:
@@ -454,30 +500,38 @@ class GlassRuntime:
             return
         x0, y0, x1, y1 = box
         if (x1 - x0) * (y1 - y0) >= 0.55 * dev_w * dev_h:
-            self._render_all(page, drawn, None, dev_w, dev_h)
+            self._render_all(page, drawn, None, dev_w, dev_h, draw_page_quad)
             return
-        self._render_dirty(page, drawn, box, dev_w, dev_h)
+        self._render_dirty(page, drawn, box, dev_w, dev_h, draw_page_quad)
 
     def _render_all(
-        self, page: Page, drawn: list[LensView], band: tuple[float, tuple[str, ...]] | None, w: int, h: int
+        self,
+        page: Page,
+        drawn: list[LensView],
+        band: tuple[float, tuple[str, ...]] | None,
+        w: int,
+        h: int,
+        draw_page_quad: bool = True,
     ) -> None:
         gl = self.gl
         gl.glDisable(G.GL_BLEND)
         gl.glDisable(G.GL_DEPTH_TEST)
         gl.glViewport(0, 0, w, h)
-        gl.glActiveTexture(G.GL_TEXTURE0)
-        gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
-        self._draw_quad(self.copy_program)
-        if band is not None:
-            self._draw_band(w, h, band[0], band[1])
+        if draw_page_quad:
+            gl.glActiveTexture(G.GL_TEXTURE0)
+            gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
+            self._draw_quad(self.copy_program)
+            if band is not None:
+                self._draw_band(w, h, band[0], band[1])
+        else:
+            # Overlay mode: transparent clear only, lenses draw the glass.
+            gl.glClearColor(0.0, 0.0, 0.0, 0.0)
+            gl.glClear(G.GL_COLOR_BUFFER_BIT)
         gl.glEnable(G.GL_BLEND)
         gl.glBlendFunc(0x0001, 0x0303)  # ONE, ONE_MINUS_SRC_ALPHA: layers are premultiplied
         gl.glUseProgram(self.program)
         gl.glBindVertexArray(self.vao.value)
-        self._drawn_rects = []
-        for lens in drawn:
-            self._draw_lens(page, lens)
-        self._drawn_rects = []
+        self._draw_sequence(page, drawn)
         gl.glDisable(G.GL_BLEND)
         gl.glUseProgram(0)
         gl.glBindVertexArray(0)
@@ -512,6 +566,7 @@ class GlassRuntime:
             view.left, view.top, view.width, view.height, view.unit, view.lens, view.surface,
             view.light_dir, view.light_mix, view.light, view.fg_hide, view.back_version,
             view.front_version, view.paints_back, view.paints_front, view.overlay,
+            view.back_rect, view.front_rect,
             page.version, page.dpr, page.theme, page.surface.rgba(),
         )
 
@@ -541,7 +596,8 @@ class GlassRuntime:
         return (x0, y0, x1, y1)
 
     def _render_dirty(
-        self, page: Page, drawn: list[LensView], box: tuple[int, int, int, int], w: int, h: int
+        self, page: Page, drawn: list[LensView], box: tuple[int, int, int, int], w: int, h: int,
+        draw_page_quad: bool = True,
     ) -> None:
         gl = self.gl
         x0, y0, x1, y1 = box
@@ -549,20 +605,23 @@ class GlassRuntime:
         gl.glScissor(x0, y0, x1 - x0, y1 - y0)
         gl.glDisable(G.GL_BLEND)
         gl.glViewport(0, 0, w, h)
-        gl.glActiveTexture(G.GL_TEXTURE0)
-        gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
-        self._draw_quad(self.copy_program)
+        if draw_page_quad:
+            gl.glActiveTexture(G.GL_TEXTURE0)
+            gl.glBindTexture(G.GL_TEXTURE_2D, self.page_tex)
+            self._draw_quad(self.copy_program)
+        else:
+            gl.glClearColor(0.0, 0.0, 0.0, 0.0)
+            gl.glClear(G.GL_COLOR_BUFFER_BIT)  # scissored to the dirty box
         gl.glEnable(G.GL_BLEND)
         gl.glBlendFunc(0x0001, 0x0303)
         gl.glUseProgram(self.program)
         gl.glBindVertexArray(self.vao.value)
-        self._drawn_rects = []
         self._scissor_box = box
-        for view in drawn:
-            cache = self.lens_cache.get(view.key)
-            if cache is not None and _overlaps(cache.rect, box):
-                self._draw_lens(page, view)
-        self._drawn_rects = []
+        todo = [
+            v for v in drawn
+            if (c := self.lens_cache.get(v.key)) is not None and _overlaps(c.rect, box)
+        ]
+        self._draw_sequence(page, todo)
         self._scissor_box = None
         gl.glDisable(G.GL_SCISSOR_TEST)
         gl.glDisable(G.GL_BLEND)
@@ -587,9 +646,68 @@ class GlassRuntime:
             gl.glBindVertexArray(self.vao.value)
             gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
 
+    def _draw_sequence(self, page: Page, views: list[LensView]) -> None:
+        """Draw lenses in order, capturing the backdrop once per overlay group.
+
+        Consecutive capture-needing lenses whose glass bodies don't overlap each
+        other share a single local capture (union rect): none of them refracts
+        another group member, so one snapshot taken before the group is valid
+        for all of them -- 1 blit + 1 mipmap for the whole floating group.
+        """
+        self._drawn_rects = []
+        views = list(views)
+        i = 0
+        while i < len(views):
+            view = views[i]
+            grect = self._glass_rect(view, page)
+            needs = view.overlay or any(_overlaps(grect, r) for r in self._drawn_rects)
+            if not needs:
+                self._draw_lens(page, view, None)
+                self._drawn_rects.append(grect)
+                i += 1
+                continue
+            group = [(view, grect)]
+            j = i + 1
+            while j < len(views):
+                v2 = views[j]
+                g2 = self._glass_rect(v2, page)
+                if not (v2.overlay or any(_overlaps(g2, r) for r in self._drawn_rects)):
+                    break
+                if any(_overlaps(g2, g) for _gv, g in group):
+                    break
+                group.append((v2, g2))
+                j += 1
+            cap: tuple[int, int, int, int] | None = None
+            infos: list[tuple[LensView, int, int]] = []
+            for gv, _gg in group:
+                cw = max(2, round(gv.width * page.dpr))
+                ch = max(2, round(gv.height * page.dpr))
+                cr = self._cap_rect_for(page, gv, cw, ch)
+                infos.append((gv, cw, ch))
+                cap = cr if cap is None else (min(cap[0], cr[0]), min(cap[1], cr[1]), max(cap[2], cr[2]), max(cap[3], cr[3]))
+            tex = self._capture_region(page, cap) if cap is not None else 0
+            for gv, cw, ch in infos:
+                capture = (tex, self._uv_rect_for(page, gv, cw, ch, cap)) if tex and cap is not None else None
+                self._draw_lens(page, gv, capture)
+            for _gv, gg in group:
+                self._drawn_rects.append(gg)
+            i = j
+        self._drawn_rects = []
+
     def _ensure_backdrop(self, w: int, h: int) -> bool:
-        """The ping-pong backdrop FBO/texture at full-frame size, created on first use."""
-        if self._backdrop_tex and self._backdrop_size == (w, h):
+        """The reusable backdrop FBO/texture. Grows to demand; an idle texture
+        (no capture for 120 frames) is dropped so the next capture allocates tight."""
+        if self._backdrop_tex and self._frame - self._backdrop_last_frame > 120:
+            gl = self.gl
+            gl.glDeleteTextures(1, (ctypes.c_uint * 1)(self._backdrop_tex))
+            self._tex_size.pop(self._backdrop_tex, None)
+            self._tex_mip.discard(self._backdrop_tex)
+            if self._backdrop_fbo:
+                gl.glDeleteFramebuffers(1, (ctypes.c_uint * 1)(self._backdrop_fbo))
+            self._backdrop_tex = 0
+            self._backdrop_fbo = 0
+            self._backdrop_size = (0, 0)
+        if self._backdrop_tex and self._backdrop_size[0] >= w and self._backdrop_size[1] >= h:
             return True
         gl = self.gl
         if self._backdrop_tex:
@@ -626,25 +744,55 @@ class GlassRuntime:
             self._tex_mip.discard(tex.value)
         return ok
 
-    def _capture_backdrop(self, page: Page, view: LensView, cw: int, ch: int) -> int:
-        """Copy the framebuffer region under this lens into the backdrop texture.
-
-        Returns the texture to sample as uPage, or 0 to fall back to the page texture.
-        The copy covers the whole frame (one blit) so mipmaps stay valid for the
-        refracted samples just outside the canvas; the region is what the shader reads.
-        """
-        gl = self.gl
+    def _cap_rect_for(self, page: Page, view: LensView, cw: int, ch: int) -> tuple[int, int, int, int]:
+        """Device-px capture rect (bottom-left origin): the canvas plus a refraction
+        pad, clamped to the frame. Refraction samples a little outside the canvas,
+        so the pad keeps those texels valid without copying the whole frame."""
         dpr = page.dpr
         dev_w, dev_h = round(page.width * dpr), round(page.height * dpr)
-        gl.glActiveTexture(G.GL_TEXTURE0 + 2)
-        if not self._ensure_backdrop(dev_w, dev_h):
-            return 0
-        x0 = max(0, round(view.left * dpr))
-        x1 = min(dev_w, x0 + cw)
-        y0 = max(0, round((page.height - view.top - view.height) * dpr))
-        y1 = min(dev_h, y0 + ch)
+        pad = math.ceil((abs(view.lens.refract) + 10.0) * view.unit * dpr)
+        pad = max(24, min(pad, 128))
+        x0 = round(view.left * dpr)
+        y0 = round((page.height - view.top - view.height) * dpr)
+        return (max(0, x0 - pad), max(0, y0 - pad), min(dev_w, x0 + cw + pad), min(dev_h, y0 + ch + pad))
+
+    def _uv_rect_for(
+        self, page: Page, view: LensView, cw: int, ch: int, cap: tuple[int, int, int, int]
+    ) -> tuple[float, float, float, float]:
+        """This canvas's normalized rect inside the capture texture.
+
+        The capture texture is bottom-origin (blit destination), so v at the canvas
+        top (cuv.y=0) is the larger value: (u0, v_top, u1, v_bottom) with v_top > v_bottom.
+        """
+        dpr = page.dpr
+        cx0 = round(view.left * dpr)
+        cyb = round((page.height - view.top - view.height) * dpr)
+        capw = max(cap[2] - cap[0], 1)
+        caph = max(cap[3] - cap[1], 1)
+        return (
+            (cx0 - cap[0]) / capw,
+            (cyb + ch - cap[1]) / caph,
+            (cx0 + cw - cap[0]) / capw,
+            (cyb - cap[1]) / caph,
+        )
+
+    def _capture_region(self, page: Page, cap: tuple[int, int, int, int]) -> int:
+        """Hardware-downsampled local capture of ``cap`` into the backdrop texture.
+
+        Half resolution (``backdrop_scale``) is enough -- the glass blurs refracted
+        samples anyway -- and cuts blit pixels, mipmap cost and VRAM by ~4x versus
+        a full-frame capture. Returns the texture id, or 0 to fall back to uPage.
+        """
+        gl = self.gl
+        x0, y0, x1, y1 = cap
         if x1 <= x0 or y1 <= y0:
             return 0
+        bw = max(2, round((x1 - x0) * self.backdrop_scale))
+        bh = max(2, round((y1 - y0) * self.backdrop_scale))
+        gl.glActiveTexture(G.GL_TEXTURE0 + 2)
+        if not self._ensure_backdrop(bw, bh):
+            return 0
+        self._backdrop_last_frame = self._frame
         # Save both bindings first: _ensure_backdrop rebinds DRAW, and Qt may render
         # into a non-default framebuffer bound only as DRAW (offscreen FBOs do).
         read0 = ctypes.c_int(0)
@@ -656,9 +804,7 @@ class GlassRuntime:
             gl.glDisable(G.GL_SCISSOR_TEST)
         gl.glBindFramebuffer(G.GL_READ_FRAMEBUFFER, src)
         gl.glBindFramebuffer(G.GL_DRAW_FRAMEBUFFER, self._backdrop_fbo)
-        # Copy the whole frame, not just the canvas: refraction samples a little
-        # outside the canvas, and stale texels there would show through at the rim.
-        gl.glBlitFramebuffer(0, 0, dev_w, dev_h, 0, 0, dev_w, dev_h, G.GL_COLOR_BUFFER_BIT, G.GL_NEAREST)
+        gl.glBlitFramebuffer(x0, y0, x1, y1, 0, 0, bw, bh, G.GL_COLOR_BUFFER_BIT, G.GL_LINEAR)
         gl.glBindFramebuffer(G.GL_DRAW_FRAMEBUFFER, draw0.value)
         gl.glBindFramebuffer(G.GL_READ_FRAMEBUFFER, read0.value)
         gl.glActiveTexture(G.GL_TEXTURE0 + 2)
@@ -670,7 +816,17 @@ class GlassRuntime:
             gl.glScissor(bx0, by0, bx1 - bx0, by1 - by0)
         return self._backdrop_tex
 
-    def _draw_lens(self, page: Page, view: LensView) -> None:
+    # Back-compat alias (bench tools monkeypatch/count this name).
+    def _capture_backdrop(self, page: Page, view: LensView, cw: int, ch: int) -> int:
+        cap = self._cap_rect_for(page, view, cw, ch)
+        tex = self._capture_region(page, cap)
+        if tex:
+            view.backdrop_rect = self._uv_rect_for(page, view, cw, ch, cap)
+        return tex
+
+    def _draw_lens(
+        self, page: Page, view: LensView, capture: tuple[int, tuple[float, float, float, float]] | None = None
+    ) -> None:
         gl = self.gl
         dpr = page.dpr
         cw = max(2, round(view.width * dpr))
@@ -694,9 +850,12 @@ class GlassRuntime:
             cache.w, cache.h = cw, ch
 
         if back_changed:
+            # Tight bounds: allocate/paint only the visible layer region, with the
+            # painter translated so callbacks still draw in canvas coordinates.
+            bw, bh = _tight_size(view.back_rect, cw, ch, dpr)
             back = self._back_scratch
-            if back is None or back.width() != cw or back.height() != ch:
-                back = self._back_scratch = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
+            if back is None or back.width() != bw or back.height() != bh:
+                back = self._back_scratch = QImage(bw, bh, QImage.Format.Format_RGBA8888_Premultiplied)
             # Transparent base: only what paint_back draws ends up in uBack. Baking the
             # page slice in here was the occlusion bug (an opaque rectangle per control).
             back.fill(Qt.GlobalColor.transparent)
@@ -706,6 +865,8 @@ class GlassRuntime:
                 bp.setRenderHint(QPainter.RenderHint.TextAntialiasing)
                 bp.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                 bp.scale(dpr, dpr)
+                if view.back_rect is not None:
+                    bp.translate(-view.back_rect[0], -view.back_rect[1])
                 view.paint_back(bp)
                 bp.end()
             cache.back_tex = self._upload(cache.back_tex, back, True)
@@ -716,15 +877,18 @@ class GlassRuntime:
             cache.back_tex = 0
 
         if front_changed:
+            fw, fh = _tight_size(view.front_rect, cw, ch, dpr)
             front = self._front_scratch
-            if front is None or front.width() != cw or front.height() != ch:
-                front = self._front_scratch = QImage(cw, ch, QImage.Format.Format_RGBA8888_Premultiplied)
+            if front is None or front.width() != fw or front.height() != fh:
+                front = self._front_scratch = QImage(fw, fh, QImage.Format.Format_RGBA8888_Premultiplied)
             front.fill(Qt.GlobalColor.transparent)
             if view.paint_front is not None:
                 fp = QPainter(front)
                 fp.setRenderHint(QPainter.RenderHint.Antialiasing)
                 fp.setRenderHint(QPainter.RenderHint.TextAntialiasing)
                 fp.scale(dpr, dpr)
+                if view.front_rect is not None:
+                    fp.translate(-view.front_rect[0], -view.front_rect[1])
                 view.paint_front(fp)
                 fp.end()
             cache.front_tex = self._upload(cache.front_tex, front, False)
@@ -745,34 +909,45 @@ class GlassRuntime:
         gl.glActiveTexture(G.GL_TEXTURE1)
         gl.glBindTexture(G.GL_TEXTURE_2D, cache.front_tex or self._dummy_tex)
         # Overlay surfaces (and any lens overlapping one already drawn) refract what is
-        # actually underneath them, captured from the framebuffer just before this draw.
+        # actually underneath them. _draw_sequence normally supplies a grouped local
+        # capture; the fallback here captures just this lens.
         page_tex = self.page_tex
-        self._page_flipped = False
-        if view.overlay or any(_overlaps(rect, r) for r in self._drawn_rects):
+        view.backdrop_rect = None
+        if capture is not None:
+            tex, uv = capture
+            if tex:
+                page_tex = tex
+                view.backdrop_rect = uv
+        elif view.overlay or any(_overlaps(rect, r) for r in self._drawn_rects):
             captured = self._capture_backdrop(page, view, cw, ch)
             if captured:
                 page_tex = captured
-                # A framebuffer blit lands row 0 at the bottom; the page texture is
-                # top-down. The shader's rect must flip V for captured backdrops.
-                self._page_flipped = True
         gl.glActiveTexture(G.GL_TEXTURE0 + 2)
         gl.glBindTexture(G.GL_TEXTURE_2D, page_tex)
         gl.glBindVertexArray(self.vao.value)
         self._set_uniforms(view, cw, ch, dpr, page)
         gl.glDrawArrays(G.GL_TRIANGLES, 0, 6)
-        self._drawn_rects.append(rect)
+        view.backdrop_rect = None
 
     def _set_uniforms(self, view: LensView, cw: int, ch: int, dpr: float, page: Page) -> None:
         lens = view.lens
         unit = view.unit * dpr
         buf = self._ubo_f
-        o = self._ubo_off
-        i = o["uSize"]
+        # Offsets precomputed in UNIFORMS order at init: one tuple unpack replaces
+        # ~35 dict lookups per lens per frame. Keep the order in sync with UNIFORMS.
+        (
+            o_size, o_unit, o_center, o_stretch, o_half, _o_radius, _o_bevel, _o_refract,
+            o_shift, _o_mag, _o_disp, _o_blurc, _o_blure, o_blurshift, o_surface, _o_toprefl,
+            o_frostc, o_froste, _o_frost, _o_inner, o_lightdir, o_lightmix, o_devicepx, _o_rim,
+            _o_caustic, o_light, _o_lenson, o_fghide, _o_shsoft, _o_shoff, _o_shop,
+            o_pagerect, o_hasback, o_hasfront, o_backrect, o_frontrect,
+        ) = self._ubo_tuple
+        i = o_size
         buf[i] = cw
         buf[i + 1] = ch
-        buf[o["uUnit"]] = unit
-        buf[o["uDevicePx"]] = 1.0 / unit if unit else 1.0
-        buf[o["uBlurShift"]] = math.log2(max(unit / SHADER_DPR_REF, 1e-3))
+        buf[o_unit] = unit
+        buf[o_devicepx] = 1.0 / unit if unit else 1.0
+        buf[o_blurshift] = math.log2(max(unit / SHADER_DPR_REF, 1e-3))
         v = lens.uvals
         if v is None:
             v = lens.uvals = (
@@ -785,60 +960,70 @@ class GlassRuntime:
                 lens.shadow_softness, lens.shadow_offset, lens.shadow_opacity,
                 lens.frost_center, lens.frost_edge,
             )
-        i = o["uCenter"]
+        i = o_center
         buf[i] = v[0]
         buf[i + 1] = v[1]
-        i = o["uStretch"]
+        i = o_stretch
         buf[i] = v[2]
         buf[i + 1] = v[3]
-        i = o["uHalf"]
+        i = o_half
         buf[i] = v[4]
         buf[i + 1] = v[5]
-        i = o["uShift"]
+        i = o_shift
         buf[i] = v[9]
         buf[i + 1] = 0.0
-        for name, k in _LENS_SCALARS:
-            buf[o[name]] = v[k]
+        for off, k in self._lens_scalar_pairs:
+            buf[off] = v[k]
         fci, fei = v[23], v[24]
-        i = o["uSurface"]
+        i = o_surface
         surf = view.surface if view.surface is not None else _rgb(page.surface)
         buf[i] = surf[0]
         buf[i + 1] = surf[1]
         buf[i + 2] = surf[2]
         fc = _rgb_int(fci) if fci is not None else rgb(page.tokens().frost_center)
-        i = o["uFrostCenter"]
+        i = o_frostc
         buf[i] = fc[0]
         buf[i + 1] = fc[1]
         buf[i + 2] = fc[2]
         fe = _rgb_int(fei) if fei is not None else rgb(page.tokens().frost_edge)
-        i = o["uFrostEdge"]
+        i = o_froste
         buf[i] = fe[0]
         buf[i + 1] = fe[1]
         buf[i + 2] = fe[2]
-        i = o["uLightDir"]
+        i = o_lightdir
         buf[i] = view.light_dir[0]
         buf[i + 1] = view.light_dir[1]
-        buf[o["uLightMix"]] = view.light_mix
+        buf[o_lightmix] = view.light_mix
         li = view.light
-        i = o["uLight"]
+        i = o_light
         buf[i] = li[0]
         buf[i + 1] = li[1]
         buf[i + 2] = li[2]
         buf[i + 3] = li[3]
-        buf[o["uFgHide"]] = view.fg_hide
-        # Where this canvas sits in the shared page texture (normalised, top-left origin).
-        # The same values hold for a captured backdrop: both are the full frame in device px.
-        i = o["uPageRect"]
-        buf[i] = view.left / page.width if page.width else 0.0
-        buf[i + 2] = (view.left + view.width) / page.width if page.width else 0.0
-        if getattr(self, "_page_flipped", False):
-            buf[i + 1] = 1.0 - view.top / page.height if page.height else 0.0
-            buf[i + 3] = 1.0 - (view.top + view.height) / page.height if page.height else 0.0
+        buf[o_fghide] = view.fg_hide
+        # Where this canvas sits in the sampled page texture (normalised). For a
+        # captured backdrop the runtime supplies the rect inside the capture texture
+        # (bottom-origin, hence v_top > v_bottom); otherwise the rect inside the
+        # shared top-down page texture.
+        i = o_pagerect
+        if view.backdrop_rect is not None:
+            br = view.backdrop_rect
+            buf[i], buf[i + 1], buf[i + 2], buf[i + 3] = br[0], br[1], br[2], br[3]
         else:
+            buf[i] = view.left / page.width if page.width else 0.0
             buf[i + 1] = view.top / page.height if page.height else 0.0
+            buf[i + 2] = (view.left + view.width) / page.width if page.width else 0.0
             buf[i + 3] = (view.top + view.height) / page.height if page.height else 0.0
-        buf[o["uHasBack"]] = 1.0 if view.paints_back else 0.0
-        buf[o["uHasFront"]] = 1.0 if view.paints_front else 0.0
+        buf[o_hasback] = 1.0 if view.paints_back else 0.0
+        buf[o_hasfront] = 1.0 if view.paints_front else 0.0
+        for off, rect in ((o_backrect, view.back_rect), (o_frontrect, view.front_rect)):
+            if rect is None:
+                buf[off], buf[off + 1], buf[off + 2], buf[off + 3] = 0.0, 0.0, float(cw), float(ch)
+            else:
+                buf[off] = rect[0] * dpr
+                buf[off + 1] = rect[1] * dpr
+                buf[off + 2] = max(rect[2] * dpr, 1.0)
+                buf[off + 3] = max(rect[3] * dpr, 1.0)
         self.gl.glBufferSubData(G.GL_UNIFORM_BUFFER, 0, self._ubo_size, ctypes.byref(buf))
 
 
@@ -847,6 +1032,7 @@ UNIFORMS = (
     "uMag", "uDisp", "uBlurC", "uBlurE", "uBlurShift", "uSurface", "uTopRefl", "uFrostCenter",
     "uFrostEdge", "uFrost", "uInner", "uLightDir", "uLightMix", "uDevicePx", "uRim", "uCaustic",
     "uLight", "uLensOn", "uFgHide", "uShSoft", "uShOff", "uShOp", "uPageRect", "uHasBack", "uHasFront",
+    "uBackRect", "uFrontRect",
 )
 
 # Scalar block members, with their index in the tuple LensState.uvals.
@@ -855,6 +1041,13 @@ _LENS_SCALARS = (
     ("uBlurC", 12), ("uBlurE", 13), ("uTopRefl", 14), ("uFrost", 15), ("uInner", 16),
     ("uRim", 17), ("uCaustic", 18), ("uLensOn", 19), ("uShSoft", 20), ("uShOff", 21), ("uShOp", 22),
 )
+
+
+def _tight_size(rect: tuple[float, float, float, float] | None, cw: int, ch: int, dpr: float) -> tuple[int, int]:
+    """Device-px size of a tight layer rect (whole canvas when rect is None)."""
+    if rect is None:
+        return cw, ch
+    return max(2, round(rect[2] * dpr)), max(2, round(rect[3] * dpr))
 
 
 def _transparent_1x1() -> QImage:

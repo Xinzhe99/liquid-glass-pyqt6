@@ -1247,6 +1247,10 @@ class GlassSearch(GlassInput):
         self.open_amount = 0.0
         self.textChanged.connect(self._filter)
 
+    def layer_bounds(self):
+        # Results unfold below the field: keep full-canvas layers.
+        return None, None
+
     def _filter(self, text: str) -> None:
         needle = text.strip().lower()
         self.filtered = [r for r in self.all_results if needle in r.lower()][: self.max_rows] if needle else self.all_results[: self.max_rows]
