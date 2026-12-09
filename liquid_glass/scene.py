@@ -5,14 +5,15 @@ import weakref
 from collections.abc import Callable
 from functools import partial
 
-from PyQt6.QtCore import QElapsedTimer, QPointF, Qt, QTimer
+from PyQt6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QSurfaceFormat
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 
 from . import gl as G
 from .layer import Ctx, GlassControl
 from .physics import is_reduced_motion
-from .runtime import GlassRuntime, Page
+from .runtime import GlassRuntime, Page, check_gl_capability, get_active_backend
+from .runtime import _logger as _runtime_logger
 from .tokens import (
     GLASS_TOKENS,
     bump_theme_version,
@@ -74,6 +75,8 @@ class GlassScene(QOpenGLWidget):
         self._timer.timeout.connect(self._tick)
         self._clock = QElapsedTimer()
         self._reduced = False
+        self._gl_unavailable = False
+        self._screen_bound = False
         # Controls whose springs may still move: only these are stepped each tick. Any
         # event or wake re-arms every control, so a settled page costs one membership test.
         self._moving: set = set(controls)
@@ -99,9 +102,24 @@ class GlassScene(QOpenGLWidget):
 
     # -- lifecycle ------------------------------------------------------------------------
     def initializeGL(self) -> None:
-        self._gl = G.make_current()
-        self._runtime = GlassRuntime(self._gl)
-        self._runtime.preserve_frame = True
+        if get_active_backend() == "qpainter":
+            self._gl_unavailable = True
+            self._runtime = None
+            _runtime_logger.warning("liquid_glass: QPainter backend selected; GlassScene falls back to QPainter rendering")
+            return
+        try:
+            self._gl = G.make_current()
+            ok, version = check_gl_capability(self._gl)
+            if not ok:
+                raise RuntimeError(f"OpenGL version {version!r} is below the required 3.3")
+            self._runtime = GlassRuntime(self._gl)
+            self._runtime.preserve_frame = True
+            self._gl_unavailable = False
+        except (RuntimeError, AttributeError, OSError, TypeError, ValueError) as exc:
+            _runtime_logger.warning("liquid_glass: OpenGL unavailable (%s); GlassScene falls back to QPainter rendering", exc)
+            self._runtime = None
+            self._gl_unavailable = True
+            return
         ctx = self.context()
         if ctx is not None:
             try:
@@ -206,7 +224,32 @@ class GlassScene(QOpenGLWidget):
         # The framebuffer may have been discarded while hidden: start from a full frame.
         if self._runtime is not None:
             self._runtime.invalidate()
+        self._bind_screen_changed()
         super().showEvent(e)
+
+    def _bind_screen_changed(self) -> None:
+        if self._screen_bound:
+            return
+        handle = self.windowHandle()
+        signal = getattr(handle, "screenChanged", None) if handle is not None else None
+        if signal is None:
+            return
+        try:
+            signal.connect(self._on_screen_changed)
+            self._screen_bound = True
+        except (RuntimeError, TypeError):
+            pass
+
+    def _on_screen_changed(self, *_args) -> None:
+        """The window moved to a screen with another DPI: drop stale caches."""
+        self._page = None
+        if self._runtime is not None:
+            self._runtime.invalidate_caches()
+        for c in self.controls:
+            c._views_key = ()
+            c._lens_key = ()
+            c._light_key = ()
+        self.update()
 
     def _modal(self) -> GlassControl | None:
         for c in reversed(self.controls):
@@ -232,8 +275,48 @@ class GlassScene(QOpenGLWidget):
         self._page.surface = self.surface
         return self._page
 
+    def paintEvent(self, e) -> None:
+        if self._gl_unavailable:
+            painter = QPainter(self)
+            try:
+                self._paint_qpainter_fallback(painter)
+            finally:
+                painter.end()
+            return
+        super().paintEvent(e)
+
+    def _paint_qpainter_fallback(self, p: QPainter) -> None:
+        """QPainter degradation path: page image + basic frosted control forms."""
+        page = self._page_now()
+        img = page.ensure_image()
+        p.drawImage(QRectF(0, 0, self.width(), self.height()), img)
+        ctx = self._ctx()
+        for c in self.controls:
+            if not c.visible:
+                continue
+            try:
+                box = c.box()
+                canvas = c.canvas_rect()
+                radius = c.radius if c.radius is not None else min(box.width(), box.height()) / 2
+                p.save()
+                p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                p.setPen(Qt.PenStyle.NoPen)
+                frost = QColor(ctx.tokens.frost_center)
+                frost.setAlpha(140)
+                p.setBrush(frost)
+                host = QRectF(box.x() + canvas.x(), box.y() + canvas.y(), box.width(), box.height())
+                p.drawRoundedRect(host, radius, radius)
+                p.translate(-canvas.x(), -canvas.y())
+                if c.paints_back:
+                    c.paint_back(p, box, ctx)
+                if c.paints_front():
+                    c.paint_front(p, box, ctx)
+                p.restore()
+            except (RuntimeError, AttributeError, TypeError, ValueError):
+                continue
+
     def paintGL(self) -> None:
-        if self._runtime is None:
+        if self._gl_unavailable or self._runtime is None:
             return
         page = self._page_now()
         ctx = self._ctx()

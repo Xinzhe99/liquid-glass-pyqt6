@@ -27,6 +27,7 @@ classifiers = [
 
 [project.scripts]
 liquid-glass = "liquid_glass.gallery:demo"
+liquid-glass-doctor = "liquid_glass.doctor:main"
 
 [project.urls]
 Homepage = "https://github.com/Xinzhe99/liquid-glass-pyqt6"

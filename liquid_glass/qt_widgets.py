@@ -124,7 +124,13 @@ from PyQt6.QtWidgets import (
 from . import gl as _glmod
 from .digit_atlas import can_use_digit_atlas, pack_digits
 from .physics import LensState, is_reduced_motion
-from .runtime import GlassRuntime, LensView, Page
+from .runtime import (
+    GlassRuntime,
+    LensView,
+    Page,
+    check_gl_capability,
+    get_active_backend,
+)
 from .style import _parse_color
 from .tokens import (
     GLASS_TOKENS,
@@ -1667,6 +1673,8 @@ class GlassOverlay(QOpenGLWidget):
         self._host = host
         self._runtime: GlassRuntime | None = None
         self._gl_ok = False
+        self._gl_unavailable = False
+        self._screen_bound = False
         self._page: Page | None = None
         self._view_cache: dict[int, tuple[tuple, LensView]] = {}
         self._cache_win_size: tuple[int, int] = (0, 0)
@@ -1677,17 +1685,43 @@ class GlassOverlay(QOpenGLWidget):
         self.setAutoFillBackground(False)
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.PartialUpdate)
 
+    def _mark_gl_unavailable(self, reason: str) -> None:
+        self._gl_unavailable = True
+        self._gl_ok = False
+        self._runtime = None
+        _logger.warning("liquid_glass: %s; GlassOverlay disabled, widgets use QPainter rendering", reason)
+        for w in list(self._host._widgets):
+            set_assisted = getattr(w, "set_gl_assisted", None)
+            if callable(set_assisted):
+                try:
+                    set_assisted(False)
+                except (RuntimeError, TypeError, AttributeError):
+                    pass
+            else:
+                try:
+                    w._gl_assisted = False  # type: ignore[attr-defined]
+                except (RuntimeError, AttributeError):
+                    pass
+        self.hide()
+
     def initializeGL(self) -> None:
+        if get_active_backend() == "qpainter":
+            self._mark_gl_unavailable("QPainter backend selected")
+            return
         try:
-            self._runtime = GlassRuntime(_glmod.make_current())
+            gl = _glmod.make_current()
+            ok, version = check_gl_capability(gl)
+            if not ok:
+                raise RuntimeError(f"OpenGL version {version!r} is below the required 3.3")
+            self._runtime = GlassRuntime(gl)
             self._runtime.preserve_frame = True
             _pending_q = getattr(self._host, "_pending_quality", None)
             if _pending_q is not None:
                 self._runtime.set_quality(_pending_q)
             self._gl_ok = True
-        except (RuntimeError, AttributeError, OSError, TypeError):
-            self._runtime = None
-            self._gl_ok = False
+            self._gl_unavailable = False
+        except (RuntimeError, AttributeError, OSError, TypeError, ValueError) as exc:
+            self._mark_gl_unavailable(f"OpenGL unavailable ({exc})")
         ctx = self.context()
         if self._gl_ok and ctx is not None:
             try:
@@ -1832,6 +1866,27 @@ class GlassOverlay(QOpenGLWidget):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        self._bind_screen_changed()
+        self.update()
+
+    def _bind_screen_changed(self) -> None:
+        if self._screen_bound:
+            return
+        handle = self.windowHandle() or self._host.window.windowHandle()
+        signal = getattr(handle, "screenChanged", None) if handle is not None else None
+        if signal is None:
+            return
+        try:
+            signal.connect(self._on_screen_changed)
+            self._screen_bound = True
+        except (RuntimeError, TypeError):
+            pass
+
+    def _on_screen_changed(self, *_args) -> None:
+        self._view_cache.clear()
+        _COMPOSED_WIDGET_CACHE.clear()
+        if self._runtime is not None:
+            self._runtime.invalidate_caches()
         self.update()
 
 

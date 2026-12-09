@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import ctypes
 import enum
+import logging
 import math
+import os
+import re
 import struct
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -21,7 +24,7 @@ from . import gl as G
 from .atlas import TextureAtlas, is_monochrome_image, tight_rgba_bytes
 from .digit_atlas import DigitAtlas
 from .physics import LensState
-from .tokens import GLASS_TOKENS, rgb
+from .tokens import rgb, tokens_for
 
 SHADER_DPR_REF = 2.27
 LENS_CACHE_GRACE = 60  # frames a hidden view keeps its layers
@@ -126,7 +129,7 @@ class Page:
     keep_image: bool = False
 
     def tokens(self):
-        return GLASS_TOKENS[self.theme]
+        return tokens_for(self.theme)
 
     def ensure_image(self) -> QImage:
         if self.image is not None:
@@ -179,6 +182,87 @@ class RenderQuality(enum.Enum):
     ULTRA = "ultra"
     BALANCED = "balanced"
     PERFORMANCE = "performance"
+
+
+_logger = logging.getLogger("liquid_glass")
+
+_BACKEND_MODES = ("auto", "opengl", "qpainter")
+_backend_override: str | None = None
+
+
+def set_backend(mode: str | None) -> None:
+    """Select the rendering backend: ``"auto"``, ``"opengl"`` or ``"qpainter"``.
+
+    ``None`` clears the programmatic override and falls back to the
+    ``LIQUID_GLASS_BACKEND`` environment variable (default ``"auto"``).
+    """
+    global _backend_override
+    if mode is None:
+        _backend_override = None
+        return
+    normalized = mode.strip().lower()
+    if normalized not in _BACKEND_MODES:
+        raise ValueError(f"Unknown backend {mode!r}; expected one of {_BACKEND_MODES}")
+    _backend_override = normalized
+
+
+def get_backend_mode() -> str:
+    """The requested backend mode (programmatic override, else env, else auto)."""
+    if _backend_override is not None:
+        return _backend_override
+    env = os.environ.get("LIQUID_GLASS_BACKEND", "auto").strip().lower()
+    return env if env in _BACKEND_MODES else "auto"
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def is_rdp_session() -> bool:
+    """True on a Windows Remote Desktop session (best-effort, never raises)."""
+    import sys
+
+    if sys.platform != "win32":
+        return False
+    try:
+        return ctypes.windll.user32.GetSystemMetrics(0x1000) != 0  # SM_REMOTESESSION
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
+
+
+def get_active_backend() -> str:
+    """The backend new surfaces will use: ``"opengl"`` or ``"qpainter"``.
+
+    Explicit ``"qpainter"`` always wins. In ``"auto"`` mode a Windows RDP
+    session (where GL is commonly software/black) falls back to QPainter
+    unless ``LIQUID_GLASS_FORCE_GL`` is set; explicit ``"opengl"`` is honoured.
+    """
+    mode = get_backend_mode()
+    if mode == "qpainter":
+        return "qpainter"
+    if mode == "auto" and is_rdp_session() and not _env_flag("LIQUID_GLASS_FORCE_GL"):
+        return "qpainter"
+    return "opengl"
+
+
+def parse_gl_version(text: str) -> tuple[int, int] | None:
+    """Parse ``"3.3.0 NVIDIA ..."``-style GL_VERSION strings to ``(major, minor)``."""
+    match = re.match(r"\s*(\d+)\.(\d+)", text or "")
+    if match is None:
+        return None
+    return (int(match.group(1)), int(match.group(2)))
+
+
+def check_gl_capability(gl, minimum: tuple[int, int] = (3, 3)) -> tuple[bool, str]:
+    """(ok, version_string): whether ``gl`` reports at least ``minimum``."""
+    try:
+        version = G.gl_string(gl, G.GL_VERSION)
+    except (AttributeError, TypeError, ValueError, OSError):
+        return False, ""
+    parsed = parse_gl_version(version)
+    if parsed is None:
+        return False, version
+    return parsed >= minimum, version
 
 
 class GlassRuntime:
@@ -574,6 +658,18 @@ class GlassRuntime:
         """Forget the previous frame: the next render redraws everything (after a hide, restore...)."""
         self._last_keys = None
         self._last_size = None
+
+    def invalidate_caches(self) -> None:
+        """Drop page/atlas/layer caches (e.g. after a screen/DPI change)."""
+        self.invalidate()
+        self.page_key = None
+        self._last_page = None
+        self._mono_atlas.clear()
+        self._color_atlas.clear()
+        for cache in self.lens_cache.values():
+            cache.fp = None
+            cache.back_version = -1
+            cache.front_version = -1
 
     def _draw_quad(self, program: int) -> None:
         gl = self.gl

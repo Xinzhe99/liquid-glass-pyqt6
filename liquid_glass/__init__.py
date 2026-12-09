@@ -131,7 +131,14 @@ from .qt_widgets import (
     set_animation_clock,
 )
 from .ranges import GlassDoubleSpinBox, GlassRangeSlider
-from .runtime import GlassRuntime, LensView, Page, RenderQuality
+from .runtime import (
+    GlassRuntime,
+    LensView,
+    Page,
+    RenderQuality,
+    get_active_backend,
+    set_backend,
+)
 from .scene import GlassScene, request_glass_surface_format
 from .style import GlassStyle, apply_glass, glass_palette, glass_qss
 from .tables import GlassTable
@@ -271,6 +278,7 @@ __all__ = [
     "apply_glass",
     "clamp",
     "extend_theme",
+    "get_active_backend",
     "get_font_families",
     "glass_palette",
     "glass_qss",
@@ -283,6 +291,7 @@ __all__ = [
     "resolve_theme_name",
     "saturate",
     "set_animation_clock",
+    "set_backend",
     "set_font_families",
     "set_reduced_motion",
     "step_spring",
