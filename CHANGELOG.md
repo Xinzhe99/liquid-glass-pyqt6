@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-10
+
+- `LiquidPushButton`: `sizeHint()` now folds in the QSS contents size (padding /
+  min-width), and the label elides against the full pill width instead of
+  clipping short labels to "OpenFoc..." after an in-place QPushButton swap.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

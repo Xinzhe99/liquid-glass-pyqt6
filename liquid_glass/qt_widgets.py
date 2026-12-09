@@ -726,6 +726,24 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
         self._init_liquid()
         self.setAutoFillBackground(False)
 
+    def sizeHint(self):
+        # Fold QSS padding/min-width back in: the stylesheet's contents size can
+        # exceed the base hint once we paint the pill ourselves, and a too-tight
+        # layout width elides short labels.
+        hint = super().sizeHint()
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        fm = self.fontMetrics()
+        content = fm.size(0, self.text())
+        if not self.icon().isNull():
+            icon = self.iconSize()
+            content.setWidth(content.width() + icon.width() + (6 if self.text() else 0))
+            content.setHeight(max(content.height(), icon.height()))
+        styled = self.style().sizeFromContents(
+            QStyle.ContentsType.CT_PushButton, opt, content, self,
+        )
+        return hint.expandedTo(styled)
+
     def _is_accent_fill(self) -> bool:
         # Standard dynamic properties first; the objectName check is a legacy
         # compatibility path for apps that name their primary button that way.
@@ -769,19 +787,25 @@ class LiquidPushButton(LiquidGlassMixin, QPushButton):
         p.setPen(color)
         dy = 1.0 if self.isDown() else 0.0
         text = self.text()
-        icon = self.icon()
-        pix = _scaled_icon(self, icon, self.iconSize())
+        pix = _scaled_icon(self, self.icon(), self.iconSize())
         fm = QFontMetricsF(p.font())
-        advance = fm.horizontalAdvance(text) if text else 0.0
         icon_w = pix.width() / max(self.devicePixelRatioF(), 1.0) if not pix.isNull() else 0.0
-        total = advance + (icon_w + 6 if icon_w and text else icon_w)
+        gap = 6.0 if icon_w and text else 0.0
+        # Elide against the whole band the label may occupy (both pill paddings,
+        # the icon and its gap), then centre the content that actually remains.
+        pad = 8.0
+        avail = max(1.0, rect.width() - 2.0 * pad - icon_w - gap)
+        shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, int(avail)) if text else ""
+        advance = fm.horizontalAdvance(shown)
+        total = advance + icon_w + gap
         x = rect.center().x() - total / 2
         cy = rect.center().y() + dy
         if not pix.isNull():
             p.drawPixmap(int(x), int(cy - icon_w / 2), pix)
-        text_rect = QRectF(x + (icon_w + 6 if icon_w and text else icon_w), rect.y(), max(1.0, rect.width() - (x + (icon_w + 6 if icon_w and text else 0) - rect.x())), rect.height())
-        shown = fm.elidedText(text, Qt.TextElideMode.ElideRight, int(text_rect.width())) if text else ""
-        p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, shown)
+            x += icon_w + gap
+        if shown:
+            text_rect = QRectF(x, rect.y(), max(1.0, rect.right() - x), rect.height())
+            p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, shown)
         p.restore()
 
     # GL-assist front painter: content in widget-local coords (host translates).

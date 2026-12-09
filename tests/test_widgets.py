@@ -129,5 +129,18 @@ class LiquidWidgetsTest(unittest.TestCase):
         self.assertEqual(plain.property("controlId"), "keep_me")
 
 
+    def test_push_button_short_label_not_elided_at_hint(self) -> None:
+        from liquid_glass._qt import QFontMetricsF, QPushButton, Qt
+
+        qss = "QPushButton { padding: 20px; min-width: 150px; }"
+        btn = lg.LiquidPushButton("OpenFocus")
+        btn.setStyleSheet(qss)
+        stock = QPushButton("OpenFocus")
+        stock.setStyleSheet(qss)
+        self.assertGreaterEqual(btn.sizeHint().width(), stock.sizeHint().width())
+        fm = QFontMetricsF(btn.font())
+        budget = btn.sizeHint().width() - 2 * 8  # pill padding in _draw_button_content
+        self.assertEqual(fm.elidedText(btn.text(), Qt.TextElideMode.ElideRight, budget), "OpenFocus")
+
 if __name__ == "__main__":
     unittest.main()
