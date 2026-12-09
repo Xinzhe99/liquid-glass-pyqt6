@@ -37,7 +37,7 @@ class AtlasSlot:
 class TextureAtlas:
     """Shelf packer for one atlas texture of a fixed pixel format kind."""
 
-    def __init__(self, kind: str, width: int = 1024, height: int = 1024) -> None:
+    def __init__(self, kind: str, width: int = 512, height: int = 512) -> None:
         if kind not in ("mono", "color"):
             raise ValueError(f"unknown atlas kind {kind!r}")
         self.kind = kind

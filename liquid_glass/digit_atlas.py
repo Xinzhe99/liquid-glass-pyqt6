@@ -73,7 +73,6 @@ class DigitAtlas:
             G.GL_RED, G.GL_UNSIGNED_BYTE, ctypes.c_void_p(ctypes.addressof(buf)),
         )
         gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 4)
-        gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)  # runtime-wide convention (RGBA rows stay correct)
         tex = tex_obj.value
         self._tex[dpr] = tex
         return tex

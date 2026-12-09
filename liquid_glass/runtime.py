@@ -341,7 +341,6 @@ class GlassRuntime:
         # canvas seen in the current frame (reset each render()).
         self._scratch_big_frames = 0
         self._frame_max_area = 0
-        gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
         self.page_tex = 0
         self.page_key: tuple[int, object, int, int] | None = None
         # Strong ref to the last rendered Page (slots classes cannot be weakly
@@ -442,11 +441,14 @@ class GlassRuntime:
         self._disposed = True
         gl = self.gl
         self._digit_atlas.dispose(gl)
-        tex_ids = [t for t in self._tex_size if t]
+        tex_ids = [t for t in self._tex_size if t and t != self._lut_tex]
         if self._dummy_tex and self._dummy_tex not in tex_ids:
             tex_ids.append(self._dummy_tex)
         if tex_ids:
             gl.glDeleteTextures(len(tex_ids), (ctypes.c_uint * len(tex_ids))(*tex_ids))
+        if self._lut_tex:
+            gl.glDeleteTextures(1, (ctypes.c_uint * 1)(self._lut_tex))
+            self._lut_tex = 0
         self._tex_size.clear()
         self._tex_fmt.clear()
         self._tex_mip.clear()
@@ -513,7 +515,14 @@ class GlassRuntime:
         if mipmap and max_level is not None:
             gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAX_LEVEL, max_level)
         ptr, _keep = _tight_ptr(img, bpp)
-        self._tex_image(G.GL_TEXTURE_2D, 0, internal, img.width(), img.height(), 0, fmt, typ, ptr)
+        tight_rows = bpp < 4
+        if tight_rows:
+            gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
+        try:
+            self._tex_image(G.GL_TEXTURE_2D, 0, internal, img.width(), img.height(), 0, fmt, typ, ptr)
+        finally:
+            if tight_rows:
+                gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 4)
         levels = _mip_levels(img.width(), img.height(), max_level) if mipmap else 1
         self._tex_size[tex.value] = (img.width(), img.height(), bpp, levels - 1)
         self._tex_fmt[tex.value] = internal
@@ -538,13 +547,20 @@ class GlassRuntime:
         ptr, _keep = _tight_ptr(img, bpp)
         size = (img.width(), img.height())
         info = self._tex_size.get(tex)
-        if info is not None and info[:2] == size and info[2] == bpp:
-            self._tex_sub(G.GL_TEXTURE_2D, 0, 0, 0, size[0], size[1], fmt, typ, ptr)
-        else:
-            self._tex_image(G.GL_TEXTURE_2D, 0, internal, size[0], size[1], 0, fmt, typ, ptr)
-            levels = _mip_levels(size[0], size[1], max_level) if mipmap else 1
-            self._tex_size[tex] = (size[0], size[1], bpp, levels - 1)
-            self._tex_fmt[tex] = internal
+        tight_rows = bpp < 4
+        if tight_rows:
+            gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
+        try:
+            if info is not None and info[:2] == size and info[2] == bpp:
+                self._tex_sub(G.GL_TEXTURE_2D, 0, 0, 0, size[0], size[1], fmt, typ, ptr)
+            else:
+                self._tex_image(G.GL_TEXTURE_2D, 0, internal, size[0], size[1], 0, fmt, typ, ptr)
+                levels = _mip_levels(size[0], size[1], max_level) if mipmap else 1
+                self._tex_size[tex] = (size[0], size[1], bpp, levels - 1)
+                self._tex_fmt[tex] = internal
+        finally:
+            if tight_rows:
+                gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 4)
         if mipmap:
             if max_level is not None:
                 gl.glTexParameteri(G.GL_TEXTURE_2D, G.GL_TEXTURE_MAX_LEVEL, max_level)
@@ -553,7 +569,7 @@ class GlassRuntime:
         self.uploads += 1
         return tex
 
-    def _upload_page_textures(self, img: QImage) -> None:
+    def _upload_page_textures(self, img: QImage, *, need_sharp: bool = True) -> None:
         """Dual-track page upload (M4): sharp RGB565/RGB8 background for the copy
         quad (no mips) + half-res refract pyramid (mips, MAX_LEVEL-capped) for
         shader sampling. Blur LOD is compensated by log2(scale) in _set_uniforms."""
@@ -566,8 +582,9 @@ class GlassRuntime:
         else:
             sharp_conv = QImage.Format.Format_RGB888
             sharp_fmt = (G.GL_RGB8, G.GL_RGB, G.GL_UNSIGNED_BYTE, 3)
-        sharp = img.convertToFormat(sharp_conv)
-        self._page_sharp_tex = self._upload(self._page_sharp_tex, sharp, False, *sharp_fmt, None)
+        if need_sharp:
+            sharp = img.convertToFormat(sharp_conv)
+            self._page_sharp_tex = self._upload(self._page_sharp_tex, sharp, False, *sharp_fmt, None)
         if self.quality is RenderQuality.ULTRA:
             refr_conv = QImage.Format.Format_RGB888
             refr_fmt = (G.GL_RGB8, G.GL_RGB, G.GL_UNSIGNED_BYTE, 3)
@@ -722,7 +739,7 @@ class GlassRuntime:
             key = (page.version, page.image.cacheKey(), dev_w, dev_h)
             page_changed = (not same_page) or key != self.page_key
             if page_changed:
-                self._upload_page_textures(page.image)
+                self._upload_page_textures(page.image, need_sharp=draw_page_quad)
                 if page.keep_image:
                     self.page_key = key
                 else:
@@ -735,7 +752,7 @@ class GlassRuntime:
                 # Version/size changed while the image was released: regenerate once.
                 self.page_key = key
                 img = page.ensure_image()
-                self._upload_page_textures(img)
+                self._upload_page_textures(img, need_sharp=draw_page_quad)
                 if not page.keep_image:
                     page.image = None
 
@@ -1309,8 +1326,15 @@ class GlassRuntime:
         gl.glBufferData(G.GL_PIXEL_UNPACK_BUFFER, nbytes, None, G.GL_STREAM_DRAW)
         gl.glBufferSubData(G.GL_PIXEL_UNPACK_BUFFER, 0, nbytes, src)
         gl.glBindTexture(G.GL_TEXTURE_2D, tex)
-        self._tex_sub(G.GL_TEXTURE_2D, 0, x, y, w, h, fmt, typ, ctypes.c_void_p(0))
-        gl.glBindBuffer(G.GL_PIXEL_UNPACK_BUFFER, 0)
+        tight_rows = fmt == G.GL_RED
+        if tight_rows:
+            gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 1)
+        try:
+            self._tex_sub(G.GL_TEXTURE_2D, 0, x, y, w, h, fmt, typ, ctypes.c_void_p(0))
+        finally:
+            if tight_rows:
+                gl.glPixelStorei(G.GL_UNPACK_ALIGNMENT, 4)
+            gl.glBindBuffer(G.GL_PIXEL_UNPACK_BUFFER, 0)
 
     def _atlas_upload(self, atlas: TextureAtlas, slot, img: QImage, mono: bool) -> bool:
         tex = self._atlas_texture(atlas.kind)

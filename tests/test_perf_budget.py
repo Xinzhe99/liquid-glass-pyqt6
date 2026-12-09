@@ -17,6 +17,10 @@ FRAG = (Path(__file__).resolve().parent.parent / "liquid_glass" / "lens.frag").r
 
 
 class ShaderBudgetTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
     def test_no_duplicate_sdf_variables(self) -> None:
         # The old shader declared duplicate SDF queries (qH==q, qHx/qHy==qDx/qDy):
         # 6 SDF evaluations per pixel. Only 3 remain (dist + dx + dy).
@@ -156,6 +160,21 @@ class RuntimeBudgetTest(unittest.TestCase):
         finally:
             scene.close()
 
+    def test_overlay_mode_skips_sharp_page_texture(self) -> None:
+        from liquid_glass.offscreen import offscreen_runtime
+
+        def paint(p: QPainter) -> None:
+            p.fillRect(p.viewport(), QColor("#202030"))
+
+        page = Page(width=320, height=200, dpr=1.0, theme="dark", surface=QColor("#202030"), paint=paint)
+        try:
+            with offscreen_runtime(320, 200) as off:
+                off.runtime.render(page, draw_page_quad=False)
+                self.assertEqual(off.runtime._page_sharp_tex, 0)
+                self.assertNotEqual(off.runtime.page_tex, 0)
+        except RuntimeError as e:  # pragma: no cover
+            self.skipTest(str(e))
+
     def test_dispose_releases_everything(self) -> None:
         from liquid_glass.offscreen import offscreen_runtime
 
@@ -180,6 +199,7 @@ class RuntimeBudgetTest(unittest.TestCase):
             self.assertTrue(rt._disposed, "offscreen_runtime must dispose its GL objects on exit")
             self.assertEqual(len(rt.lens_cache), 0, "lens cache must be empty after dispose")
             self.assertEqual(len(rt._tex_size), 0, "no tracked texture may survive dispose")
+            self.assertEqual(rt._lut_tex, 0, "the optics LUT must be released by dispose")
 
 
 if __name__ == "__main__":
