@@ -11,6 +11,7 @@ function simply returns ``False`` and the window is an ordinary frameless
 from __future__ import annotations
 
 import ctypes
+import inspect
 import sys
 import types
 import weakref
@@ -589,6 +590,18 @@ class LiquidTitleBar(QWidget):
         super().mouseDoubleClickEvent(e)
 
 
+def _live_title_bar(window: QWidget) -> QWidget | None:
+    """The window's title bar, or None once its C++ object is gone."""
+    bar = getattr(window, "title_bar", None)
+    if bar is None:
+        return None
+    try:
+        bar.height()
+    except RuntimeError:
+        window.title_bar = None
+        return None
+    return bar
+
 class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
     """``LiquidMainWindow`` with an immersive title bar and native backdrop.
 
@@ -754,7 +767,7 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
 
     def _sync_max_button_kind(self) -> None:
         """Maximised windows show the restore (double-box) glyph, else max."""
-        title_bar = getattr(self, "title_bar", None)
+        title_bar = _live_title_bar(self)
         btn = getattr(title_bar, "max_btn", None) if title_bar is not None else None
         if btn is None:
             return
@@ -774,10 +787,18 @@ class LiquidFramelessWindow(LiquidMainWindow):  # type: ignore[misc,valid-type]
         setter("restore" if maximized else "max")
 
     def _place_overlay_title_bar(self) -> None:
-        title_bar = getattr(self, "title_bar", None)
+        title_bar = _live_title_bar(self)
         if title_bar is None:
             return
-        title_bar.setGeometry(0, 0, self.width(), title_bar.height())
+        x = 0
+        height = title_bar.height()
+        menu = self.menuBar() if hasattr(self, "menuBar") else None
+        if menu is not None and menu.actions() and menu.sizeHint().width() > 0:
+            # Dock beside the menu row: the menus keep every click and the bar
+            # (traffic lights included) shares the row to their right.
+            x = menu.sizeHint().width()
+            height = max(height, menu.height() or menu.sizeHint().height())
+        title_bar.setGeometry(x, 0, self.width() - x, height)
         title_bar.raise_()
 
     # -- edge resizing ---------------------------------------------------------
@@ -1104,7 +1125,7 @@ def install_frameless_window(
     traffic_lights: bool = True,
     show_title: bool = True,
     overlay_title_bar: bool = True,
-) -> LiquidTitleBar:
+) -> LiquidTitleBar | None:
     """Add Liquid Glass frameless chrome to an existing window, in place.
 
     The window's class is untouched: a :class:`LiquidTitleBar` is inserted above
@@ -1115,8 +1136,12 @@ def install_frameless_window(
     """
     if getattr(window, "_liquid_frameless_installed", False):
         return window.title_bar
-    from ._qt import QVBoxLayout
+    from ._qt import QDialog, QVBoxLayout
 
+    if isinstance(window, QDialog):
+        # Dialogs keep their native title bar; only main windows get chrome.
+        return None
+    window._liquid_frameless_flags = window.windowFlags()
     if sys.platform != "darwin":
         window.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
     bar = LiquidTitleBar(
@@ -1131,6 +1156,7 @@ def install_frameless_window(
     window.show_title = show_title
     window._overlay_title_bar = bool(overlay_title_bar)
     old_content = window.centralWidget() if hasattr(window, "centralWidget") else None
+    window._liquid_frameless_content = old_content
     host = QWidget(window)
     host.setAutoFillBackground(False)
     lay = QVBoxLayout(host)
@@ -1156,7 +1182,13 @@ def install_frameless_window(
         "_resize_edges", "_cursor_for_edges", "_device_pixel_ratio", "_local_rect_of",
         "_win_nc_calc_size", "_win_hit_code", "_sync_max_button_kind", "_place_overlay_title_bar",
     ):
-        setattr(window, name, types.MethodType(getattr(LiquidFramelessWindow, name), window))
+        descriptor = inspect.getattr_static(LiquidFramelessWindow, name)
+        if isinstance(descriptor, staticmethod):
+            # Keep static semantics: a plain function set on the instance is
+            # called without binding, exactly like the class staticmethod.
+            setattr(window, name, descriptor.__func__)
+        else:
+            setattr(window, name, types.MethodType(getattr(LiquidFramelessWindow, name), window))
     window.RESIZE_EDGE = LiquidFramelessWindow.RESIZE_EDGE
     hook = _FramelessHook(window)
     native: _FramelessNativeFilter | None = None
@@ -1167,6 +1199,18 @@ def install_frameless_window(
         app.installNativeEventFilter(native)
     window._liquid_frameless_hook = hook
     window._liquid_frameless_native = native
+
+    def _on_destroyed(*_args, _hook=hook, _native=native, _app=app) -> None:
+        # The window may die while the app filter lives on: unhook first.
+        try:
+            if _app is not None:
+                _app.removeEventFilter(_hook)
+                if _native is not None:
+                    _app.removeNativeEventFilter(_native)
+        except (RuntimeError, TypeError):
+            pass
+
+    window.destroyed.connect(_on_destroyed)
     dark = resolve_theme_name(theme) != "light"
     bar.apply_theme(dark)
     if accent is not None:
@@ -1177,3 +1221,51 @@ def install_frameless_window(
         window.setWindowTitle(title)
     window._liquid_frameless_installed = True
     return bar
+
+
+def uninstall_frameless_window(window: QWidget) -> None:
+    """Undo :func:`install_frameless_window`: remove the title bar and filters,
+    restore the original window flags and central content. Safe to call twice."""
+    if not getattr(window, "_liquid_frameless_installed", False):
+        return
+    app = QApplication.instance()
+    hook = getattr(window, "_liquid_frameless_hook", None)
+    native = getattr(window, "_liquid_frameless_native", None)
+    try:
+        if app is not None and hook is not None:
+            app.removeEventFilter(hook)
+        if app is not None and native is not None:
+            app.removeNativeEventFilter(native)
+    except (RuntimeError, TypeError):
+        pass
+    content = getattr(window, "_liquid_frameless_content", None)
+    host = window.centralWidget() if hasattr(window, "centralWidget") else None
+    if content is not None and hasattr(window, "setCentralWidget"):
+        window.setCentralWidget(content)
+    elif content is not None:
+        content.setParent(window)
+        content.show()
+    bar = getattr(window, "title_bar", None)
+    if bar is not None:
+        bar.setParent(None)
+        bar.deleteLater()
+    if hook is not None:
+        hook.deleteLater()
+
+    flags = getattr(window, "_liquid_frameless_flags", None)
+    if flags is not None:
+        was_visible = window.isVisible()
+        window.setWindowFlags(flags)
+        if was_visible:
+            window.show()
+    for name in (
+        "title_bar", "title_bar_style", "show_title", "_overlay_title_bar",
+        "_liquid_frameless_hook", "_liquid_frameless_native", "_liquid_frameless_installed",
+        "_liquid_frameless_content", "_liquid_frameless_flags",
+    ):
+        try:
+            delattr(window, name)
+        except AttributeError:
+            pass
+    if host is not None and host is not window and host is not content:
+        host.deleteLater()

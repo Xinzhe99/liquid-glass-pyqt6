@@ -63,5 +63,17 @@ class StyleTest(unittest.TestCase):
         colors = {image.pixelColor(x, y).name() for x in (2, 60, 118) for y in (2, 40, 78)}
         self.assertGreater(len(colors), 1)
 
+    def test_own_stylesheet_false_keeps_host_qss(self) -> None:
+        host_qss = "QWidget#keep { color: red; }"
+        w = QWidget()
+        w.setObjectName("keep")
+        w.setStyleSheet(host_qss)
+        apply_glass(w, theme="dark")
+        self.assertNotEqual(w.styleSheet(), host_qss)
+        w.setStyleSheet(host_qss)
+        apply_glass(w, theme="dark", accent="#ff0000", own_stylesheet=False)
+        self.assertEqual(w.styleSheet(), host_qss)
+        self.assertNotEqual(w.palette(), QWidget().palette())
+
 if __name__ == "__main__":
     unittest.main()

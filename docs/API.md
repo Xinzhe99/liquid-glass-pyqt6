@@ -129,6 +129,41 @@ is an ordinary frameless `QMainWindow`.
   supports it (Wayland/X11 system drag), falling back to a plain offset
   drag; double-clicking blank bar toggles maximise. Edge resizing and the
   Windows `WM_NCHITTEST`/`WM_NCCALCSIZE` handling are built in.
+- `uninstall_frameless_window(window)` removes the bar and filters and restores
+  the original window flags and central content. Dialogs passed to
+  `install_frameless_window` keep their native title bar (it returns `None`).
+- With a visible `QMenuBar`, the overlay bar docks to the right of the menu row
+  so menus keep every click.
+
+## Embeddable lens surface
+
+`GlassSurface(widget, ...)` puts a true-lens layer inside an existing widget
+hierarchy: it samples what the widget paints behind it (parent/own content,
+never screen pixels) and runs the same lens shader as the gallery when an
+OpenGL 3.3 context exists; otherwise it degrades to the QPainter material.
+
+```python
+from liquid_glass import GlassSurface
+
+glass = GlassSurface(
+    settings_panel,
+    material="frosted",         # "frosted" | "clear" | "tinted"
+    blur=18, refraction=1.15, dispersion=0.02,
+    radius=12,                  # or per corner: (tl, tr, br, bl)
+    tint=0.08, rim=True, specular=True,
+)
+glass.set_region(rect)          # cover part of the widget (default: all of it)
+glass.remove()                 # delete it; is_gl_assisted() tells which tier ran
+```
+
+The view is click-through (`WA_TransparentForMouseEvents`), focus-less and
+never in a layout. Backdrops re-capture on paint/resize/move of the window,
+debounced and limited to the surface region. Nested surfaces hide descendant
+lenses while capturing, so a lens never samples another lens (no feedback).
+
+For hosts that keep their own stylesheet: `apply_glass(widget, ...,
+own_stylesheet=False)` applies the palette and style without replacing the
+widget's QSS.
 
 ## Theming
 

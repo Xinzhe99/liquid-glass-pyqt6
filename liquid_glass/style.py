@@ -535,6 +535,7 @@ def apply_glass(
     extra_qss: str = "", font_family: str | None = None, font_size: float | None = None,
     tokens: GlassTokens | None = None, font_fallbacks: tuple[str, ...] | list[str] | None = None,
     surface_opacity: float | None = None,
+    own_stylesheet: bool = True,
 ) -> None:
     """Apply palette+stylesheet to an app/widget tree; re-applying with the same
     arguments is a no-op (safe on theme changes). ``extra_qss`` wins over glass rules."""
@@ -545,11 +546,11 @@ def apply_glass(
                       font_size=font_size, tokens=tokens, font_fallbacks=font_fallbacks,
                       surface_opacity=surface_opacity)
     args = (theme, accent, extra_qss, font_family, font_size, tokens,
-            tuple(font_fallbacks or ()), surface_opacity)
+            tuple(font_fallbacks or ()), surface_opacity, own_stylesheet)
     if (
         target.property(_ARGS_PROPERTY) == args
         and target.palette() == palette
-        and target.styleSheet() == sheet
+        and (not own_stylesheet or target.styleSheet() == sheet)
     ):
         return
     app = QApplication.instance()
@@ -572,7 +573,7 @@ def apply_glass(
             app.setStyle(style)
     if target.palette() != palette:
         target.setPalette(palette)
-    if target.styleSheet() != sheet:
+    if own_stylesheet and target.styleSheet() != sheet:
         target.setStyleSheet(sheet)
     bump_theme_version()  # invalidate QPainter composed caches (qt_widgets)
     target.setProperty(_ARGS_PROPERTY, args)

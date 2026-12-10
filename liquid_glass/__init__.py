@@ -36,7 +36,13 @@ from .controls import (
 from .data_views import LiquidHeaderView, LiquidItemDelegate, LiquidOverlayScrollBar
 from .extras import GlassAccordion, GlassActionButton, GlassDateReel, GlassToaster
 from .fields import GlassScrollBar, GlassSpinBox
-from .frameless import LiquidFramelessWindow, LiquidTitleBar, enable_native_backdrop, install_frameless_window
+from .frameless import (
+    LiquidFramelessWindow,
+    LiquidTitleBar,
+    enable_native_backdrop,
+    install_frameless_window,
+    uninstall_frameless_window,
+)
 from .layer import Ctx, GlassControl, SurfaceSpec
 from .more import GlassProgressBar, GlassRadioButton
 from .offscreen import render_offscreen
@@ -145,6 +151,7 @@ from .runtime import (
 )
 from .scene import GlassScene, request_glass_surface_format
 from .style import GlassStyle, apply_glass, glass_backdrop, glass_palette, glass_qss, remove_glass
+from .surface import GlassSurface
 from .tables import GlassTable
 from .text import GlassTextEdit
 from .tokens import (
@@ -157,7 +164,7 @@ from .tokens import (
 from .views import GlassListWidget
 from .widgets import GlassCard
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "FONT_FALLBACKS",
@@ -199,6 +206,7 @@ __all__ = [
     "GlassSlider",
     "GlassSpinBox",
     "GlassStyle",
+    "GlassSurface",
     "GlassSwitch",
     "GlassTable",
     "GlassTabs",
@@ -310,5 +318,6 @@ __all__ = [
     "set_font_families",
     "set_reduced_motion",
     "step_spring",
+    "uninstall_frameless_window",
     "upgrade_widget",
 ]

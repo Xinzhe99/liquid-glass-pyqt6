@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- `GlassSurface(widget, ...)`: an embeddable true-lens glass layer inside an
+  existing widget hierarchy. It samples the window content painted behind the
+  widget (never screen pixels), runs the gallery's lens shader on OpenGL 3.3,
+  and degrades to the QPainter material without GL. Click-through, focus-less,
+  never in a layout; region-scoped recapture with dirty coalescing; nested
+  lenses do not feed back.
+- `apply_glass(..., own_stylesheet=False)`: keep the host's functional QSS.
+- `uninstall_frameless_window()`: restores flags and central content.
+- `tools/verify_glass_surface.py`: end-to-end check on a real widget app that
+  the lens alters the backdrop (and the fallback paints without GL).
+
+### Fixed
+
+- `install_frameless_window` copies staticmethods with their static semantics.
+- The overlay title bar and max-button sync tolerate a deleted title bar and
+  dock beside a populated menu row instead of covering it.
+- `install_frameless_window` keeps native chrome on dialogs.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
