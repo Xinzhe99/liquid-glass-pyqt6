@@ -142,5 +142,19 @@ class LiquidWidgetsTest(unittest.TestCase):
         budget = btn.sizeHint().width() - 2 * 8  # pill padding in _draw_button_content
         self.assertEqual(fm.elidedText(btn.text(), Qt.TextElideMode.ElideRight, budget), "OpenFocus")
 
+    def test_dark_window_keeps_dark_glass_tokens(self) -> None:
+        """A styled QPushButton palette must not flip Liquid widgets to light glass."""
+        from liquid_glass.qt_widgets import _tokens_of
+        from liquid_glass.tokens import GLASS_TOKENS
+
+        w, layout = self._window()
+        self.addCleanup(w.deleteLater)
+        lg.apply_glass(w, theme="dark", accent="#3291FF")
+        button = lg.LiquidPushButton("OpenFocus")
+        layout.addWidget(button)
+        w.show()
+        self.app.processEvents()
+        self.assertEqual(_tokens_of(button).frost_center, GLASS_TOKENS["dark"].frost_center)
+
 if __name__ == "__main__":
     unittest.main()

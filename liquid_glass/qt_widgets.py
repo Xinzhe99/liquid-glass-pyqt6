@@ -164,10 +164,14 @@ def _tokens_of(widget: QWidget) -> GlassTokens:
     if isinstance(theme, str):
         theme = resolve_theme_name(theme)
     if not isinstance(theme, str) or theme not in GLASS_TOKENS:
-        # No explicit theme: follow the widget palette (apply_glass sets it), so a
+        # No explicit theme: follow the window palette (apply_glass sets it), so a
         # standalone Liquid widget on a light window gets light glass, not dark.
+        # Use the window's palette: a host QSS can give the widget itself a
+        # different Window colour (e.g. a styled QPushButton) and mislead this.
         try:
-            theme = "dark" if widget.palette().color(QPalette.ColorRole.Window).lightness() < 128 else "light"
+            window = widget.window()
+            window_color = window.palette().color(QPalette.ColorRole.Window)
+            theme = "dark" if window_color.lightness() < 128 else "light"
         except (RuntimeError, AttributeError, TypeError):
             theme = "dark"
     return GLASS_TOKENS.get(theme, GLASS_TOKENS["dark"])
