@@ -75,5 +75,26 @@ class StyleTest(unittest.TestCase):
         self.assertEqual(w.styleSheet(), host_qss)
         self.assertNotEqual(w.palette(), QWidget().palette())
 
+    def test_material_qss_is_appendable_and_complete(self) -> None:
+        from liquid_glass.style import glass_material_qss
+
+        fragment = glass_material_qss("dark", surface_opacity=0.7)
+        self.assertNotIn("%(", fragment)  # every placeholder filled in
+        self.assertIn("QMenu", fragment)
+        self.assertNotEqual(fragment, glass_material_qss("dark", surface_opacity=0.9))
+
+    def test_apply_modern_theme_keeps_host_qss_and_does_not_duplicate(self) -> None:
+        from liquid_glass import apply_modern_theme
+
+        host_qss = "QWidget#keep { color: red; }"
+        w = QWidget()
+        w.setObjectName("keep")
+        w.setStyleSheet(host_qss)
+        apply_modern_theme(w, theme="dark")
+        first = w.styleSheet()
+        self.assertTrue(first.startswith(host_qss))
+        apply_modern_theme(w, theme="dark")
+        self.assertEqual(w.styleSheet(), first)  # fragment replaced, not duplicated
+
 if __name__ == "__main__":
     unittest.main()

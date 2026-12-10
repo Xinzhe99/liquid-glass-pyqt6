@@ -697,3 +697,47 @@ def glass_backdrop(
     widget.setProperty(_BACKDROP_PROPERTY, painter)
     widget.update()
     return painter
+
+
+_MATERIAL_QSS = """\
+/* Liquid Glass material layer: append AFTER the host's functional QSS. */
+QMainWindow, QDialog { background: transparent; }
+QMainWindow > QWidget, QDialog > QWidget { background: transparent; }
+QMainWindow > QMenuBar { background-color: %(menu_bg)s; }
+QMenu, QToolTip {
+    background-color: %(menu_bg)s;
+    border: 1px solid %(rim)s;
+    border-radius: 8px;
+}
+QStatusBar { background-color: %(status)s; }
+QSplitter::handle { background-color: %(handle)s; }
+QScrollArea > QWidget > QWidget { background: transparent; }
+"""
+
+
+def glass_material_qss(
+    theme: str = "dark",
+    accent: QColor | str | None = None,
+    *,
+    surface_opacity: float = 0.8,
+    tokens: GlassTokens | None = None,
+) -> str:
+    """Translucent material rules to append AFTER the host's own stylesheet.
+
+    Only window-level containers, menus, the status bar and splitter handles are
+    touched -- never editors, lists or tables -- so the host's functional rules
+    keep winning everywhere else. Pair with ``apply_glass(..., own_stylesheet=False)``.
+    """
+    resolved, _accent = _resolve(resolve_theme_name(theme), accent, tokens)
+    surface = _parse_color(resolved.surface)
+    frost_edge = _parse_color(resolved.frost_edge)
+    dark = surface.lightness() < 128
+    rim = _with_alpha(QColor("#ffffff"), 42 if dark else 170)
+    menu_bg = _with_opacity(_mix(frost_edge, surface, 0.35), min(1.0, surface_opacity + 0.1))
+    values = {
+        "menu_bg": _css(menu_bg),
+        "rim": _css(rim),
+        "status": _css(_with_opacity(surface, surface_opacity)),
+        "handle": _css(_with_alpha(rim, 24)),
+    }
+    return _MATERIAL_QSS % values

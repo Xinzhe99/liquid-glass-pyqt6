@@ -59,7 +59,7 @@ from ._qt import (
 from .painter import FONT_FALLBACKS
 from .painter import font_fallbacks as _platform_font_fallbacks
 from .qt_widgets import GlassHost, LiquidFloatingBar, LiquidGlassMixin, LiquidPanel
-from .style import apply_glass
+from .style import apply_glass, glass_backdrop, glass_material_qss
 
 font_fallbacks = _platform_font_fallbacks
 
@@ -69,6 +69,7 @@ __all__ = [
     "GlassHost",
     "GlassPanel",
     "LiquidFloatingBar",
+    "apply_modern_theme",
     "font_fallbacks",
     "install_liquid_glass",
     "upgrade_widget",
@@ -185,3 +186,47 @@ def install_liquid_glass(
         upgrade_widget(child, host=host)
     upgrade_widget(window, host=host)
     return host
+
+
+_MATERIAL_PROPERTY = "_liquid_glass_material"
+
+
+def apply_modern_theme(
+    target: QApplication | QWidget,
+    *,
+    theme: str = "dark",
+    accent: str | None = None,
+    surface_opacity: float = 0.8,
+    backdrop: bool = True,
+    frameless: bool = False,
+    title: str = "",
+    traffic_lights: bool = True,
+) -> QWidget | None:
+    """One call for a modern glass shell on an existing app.
+
+    Applies the glass palette/style without touching the host's functional QSS
+    (``own_stylesheet=False``), paints a gradient backdrop, appends the
+    translucent :func:`glass_material_qss` fragment (replaced, never duplicated,
+    on re-apply) and optionally installs frameless chrome. Returns the title bar
+    when ``frameless`` is set, else ``None``.
+    """
+    window = target if isinstance(target, QWidget) else None
+    bar: QWidget | None = None
+    if window is not None and frameless:
+        from .frameless import install_frameless_window
+
+        bar = install_frameless_window(window, title=title, traffic_lights=traffic_lights)
+    apply_glass(target, theme, accent, surface_opacity=surface_opacity, own_stylesheet=False)
+    if window is not None:
+        if backdrop:
+            # The window is the bottom layer: children paint over it, and the
+            # material fragment keeps their containers translucent.
+            glass_backdrop(window, theme, accent)
+        previous = window.property(_MATERIAL_PROPERTY)
+        sheet = window.styleSheet()
+        if isinstance(previous, str) and previous and previous in sheet:
+            sheet = sheet.replace(previous, "")
+        fragment = glass_material_qss(theme, accent, surface_opacity=surface_opacity)
+        window.setStyleSheet(sheet + fragment)
+        window.setProperty(_MATERIAL_PROPERTY, fragment)
+    return bar

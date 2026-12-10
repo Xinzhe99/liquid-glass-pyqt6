@@ -17,6 +17,7 @@ from .compat import (
     FONT_FALLBACKS,
     WIDGET_UPGRADE_MAP,
     GlassPanel,
+    apply_modern_theme,
     install_liquid_glass,
     upgrade_widget,
 )
@@ -164,7 +165,7 @@ from .tokens import (
 from .views import GlassListWidget
 from .widgets import GlassCard
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "FONT_FALLBACKS",
@@ -293,6 +294,7 @@ __all__ = [
     "SurfaceSpec",
     "__version__",
     "apply_glass",
+    "apply_modern_theme",
     "clamp",
     "enable_native_backdrop",
     "extend_theme",

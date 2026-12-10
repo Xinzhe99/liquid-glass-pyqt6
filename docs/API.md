@@ -165,6 +165,14 @@ For hosts that keep their own stylesheet: `apply_glass(widget, ...,
 own_stylesheet=False)` applies the palette and style without replacing the
 widget's QSS.
 
+`glass_material_qss(theme, accent, surface_opacity=0.8)` returns the
+translucent material fragment (window containers, menus, status bar, splitter
+handles -- never editors or lists) to append after the host's functional
+rules. `apply_modern_theme(window, ...)` composes all of it: palette/style
+without taking over the QSS, an optional gradient backdrop, the material
+fragment (replaced, never duplicated, on re-apply) and optional frameless
+chrome.
+
 ## Theming
 
 The scene builds one `Ctx` per frame and passes it to every control:

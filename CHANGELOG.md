@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- `glass_material_qss(theme, accent, surface_opacity=0.8)`: translucent
+  material rules (window containers, menus, status bar, splitter handles --
+  never editors or lists) meant to be appended after a host's functional QSS.
+- `apply_modern_theme(window, ...)`: one call composing the glass palette/style
+  without taking over the host QSS, a gradient backdrop, the material fragment
+  (replaced, never duplicated, on re-apply) and optional frameless chrome.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added
