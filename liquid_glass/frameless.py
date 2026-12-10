@@ -1142,8 +1142,12 @@ def install_frameless_window(
         # Dialogs keep their native title bar; only main windows get chrome.
         return None
     window._liquid_frameless_flags = window.windowFlags()
+    was_visible = window.isVisible()
     if sys.platform != "darwin":
         window.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+        if was_visible:
+            # setWindowFlag() hides the window; keep an already shown one alive.
+            window.show()
     bar = LiquidTitleBar(
         window,
         title=title,
@@ -1165,7 +1169,10 @@ def install_frameless_window(
     if overlay_title_bar:
         if old_content is not None:
             lay.addWidget(old_content)
-        bar.setParent(host)
+        # The bar stays a child of the window so it can share the menu row at
+        # the very top instead of starting below it inside the central area.
+        bar.show()
+        bar.raise_()
     else:
         lay.addWidget(bar)
         if old_content is not None:
@@ -1220,6 +1227,9 @@ def install_frameless_window(
     if title:
         window.setWindowTitle(title)
     window._liquid_frameless_installed = True
+    if window._overlay_title_bar:
+        # The window may have been resized while being shown above; sync now.
+        window._place_overlay_title_bar()
     return bar
 
 

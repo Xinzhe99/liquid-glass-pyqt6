@@ -198,6 +198,7 @@ def apply_modern_theme(
     accent: str | None = None,
     surface_opacity: float = 0.8,
     backdrop: bool = True,
+    backdrop_pattern: str = "linear",
     frameless: bool = False,
     title: str = "",
     traffic_lights: bool = True,
@@ -221,7 +222,7 @@ def apply_modern_theme(
         if backdrop:
             # The window is the bottom layer: children paint over it, and the
             # material fragment keeps their containers translucent.
-            glass_backdrop(window, theme, accent)
+            glass_backdrop(window, theme, accent, pattern=backdrop_pattern)
         previous = window.property(_MATERIAL_PROPERTY)
         sheet = window.styleSheet()
         if isinstance(previous, str) and previous and previous in sheet:

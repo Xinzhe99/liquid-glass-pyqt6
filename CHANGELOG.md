@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-10
+
+### Added
+
+- `glass_backdrop(..., pattern="aurora")`: soft radial colour blobs instead of
+  the linear gradient, structured content that lens surfaces visibly refract;
+  also exposed as `apply_modern_theme(backdrop_pattern=...)`.
+
+### Fixed
+
+- `install_frameless_window` re-shows an already visible window after the
+  frameless flag change, explicitly shows the overlay title bar and syncs its
+  geometry on install, so the bar (caption buttons included) renders at the
+  menu row's right from the first frame.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

@@ -19,6 +19,7 @@ from ._qt import (
     QPointF,
     QPolygonF,
     QProxyStyle,
+    QRadialGradient,
     QRect,
     QRectF,
     QStyle,
@@ -629,23 +630,60 @@ def remove_glass(target: QApplication | QWidget) -> None:
 _BACKDROP_PROPERTY = "_liquid_glass_backdrop"
 
 
-class _BackdropPainter(QObject):
-    """Paints a soft gradient behind a widget's own content (children draw on top)."""
+_AURORA_BLOBS = ((0.18, 0.22, 0.55), (0.82, 0.30, 0.60), (0.50, 0.85, 0.65), (0.68, 0.12, 0.40))
 
-    def __init__(self, parent: QWidget, stops: list[tuple[float, QColor]], angle: float) -> None:
+
+class _BackdropPainter(QObject):
+    """Paints a soft gradient or aurora behind a widget's content (children draw on top)."""
+
+    def __init__(
+        self,
+        parent: QWidget,
+        stops: list[tuple[float, QColor]],
+        angle: float,
+        *,
+        pattern: str = "linear",
+        blobs: list[QColor] | None = None,
+        base: QColor | None = None,
+    ) -> None:
         super().__init__(parent)
         self._stops = stops
         self._angle = angle
+        self._pattern = pattern
+        self._blobs = blobs or []
+        self._base = base
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if event.type() == QEvent.Type.Paint and isinstance(obj, QWidget):
-            gradient = QLinearGradient(*self._endpoints(QRectF(obj.rect())))
-            for position, color in self._stops:
-                gradient.setColorAt(position, color)
             painter = QPainter(obj)
-            painter.fillRect(obj.rect(), gradient)
+            rect = QRectF(obj.rect())
+            if self._pattern == "aurora":
+                self._paint_aurora(painter, rect)
+            else:
+                gradient = QLinearGradient(*self._endpoints(rect))
+                for position, color in self._stops:
+                    gradient.setColorAt(position, color)
+                painter.fillRect(obj.rect(), gradient)
             painter.end()
         return False  # let the widget paint its own content afterwards
+
+    def _paint_aurora(self, painter: QPainter, rect: QRectF) -> None:
+        if self._base is not None:
+            painter.fillRect(rect, self._base)
+        span = max(rect.width(), rect.height())
+        for index, color in enumerate(self._blobs):
+            fx, fy, fr = _AURORA_BLOBS[index % len(_AURORA_BLOBS)]
+            gradient = QRadialGradient(
+                QPointF(rect.x() + rect.width() * fx, rect.y() + rect.height() * fy),
+                max(1.0, span * fr),
+            )
+            inner = QColor(color)
+            inner.setAlpha(210)
+            edge = QColor(inner)
+            edge.setAlpha(0)
+            gradient.setColorAt(0.0, inner)
+            gradient.setColorAt(1.0, edge)
+            painter.fillRect(rect, gradient)
 
     def _endpoints(self, rect: QRectF) -> tuple[QPointF, QPointF]:
         center = rect.center()
@@ -663,32 +701,47 @@ def glass_backdrop(
     *,
     colors: tuple[str, ...] | list[str] | None = None,
     angle: float = 135.0,
+    pattern: str = "linear",
     tokens: GlassTokens | None = None,
 ) -> _BackdropPainter:
     """Paint a soft diagonal gradient behind ``widget``'s content so translucent
     glass surfaces have something to show through.
 
     ``colors`` overrides the default theme-tinted stops (top-left to
-    bottom-right); ``angle`` is degrees clockwise from the +x axis. The widget
-    is switched to ``autoFillBackground(False)`` and the painter filter is kept
-    alive on a widget property; calling this again replaces it.
+    bottom-right); ``angle`` is degrees clockwise from the +x axis.
+    ``pattern="aurora"`` paints soft radial colour blobs instead of a linear
+    gradient -- structured content that lens surfaces can visibly refract. The
+    widget is switched to ``autoFillBackground(False)`` and the painter filter
+    is kept alive on a widget property; calling this again replaces it.
     """
     theme = resolve_theme_name(theme)
     surface = _parse_color(_resolve(theme, accent, tokens)[0].surface)
     accent_color = _resolve(theme, accent, tokens)[1]
     dark = surface.lightness() < 128
     base = QColor("#000000") if dark else QColor("#ffffff")
-    stops = colors or (
-        _css(_mix(surface, accent_color, 0.30)),
-        _css(_mix(surface, base, 0.18)),
-        _css(_mix(surface, accent_color, 0.55)),
-    )
     widget.setAutoFillBackground(False)
-    painter = _BackdropPainter(
-        widget,
-        [(i / max(1, len(stops) - 1), _parse_color(c)) for i, c in enumerate(stops)],
-        angle,
-    )
+    if pattern == "aurora":
+        blob_colors = colors or (
+            accent_color,
+            _mix(accent_color, QColor("#35d0ba"), 0.6),
+            _mix(accent_color, QColor("#ffd166"), 0.6),
+        )
+        painter = _BackdropPainter(
+            widget, [], angle, pattern="aurora",
+            blobs=[c if isinstance(c, QColor) else _parse_color(c) for c in blob_colors],
+            base=surface,
+        )
+    else:
+        stops = colors or (
+            _css(_mix(surface, accent_color, 0.30)),
+            _css(_mix(surface, base, 0.18)),
+            _css(_mix(surface, accent_color, 0.55)),
+        )
+        painter = _BackdropPainter(
+            widget,
+            [(i / max(1, len(stops) - 1), _parse_color(c)) for i, c in enumerate(stops)],
+            angle,
+        )
     old = widget.property(_BACKDROP_PROPERTY)
     if old is not None:
         widget.removeEventFilter(old)
