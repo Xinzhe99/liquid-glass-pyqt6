@@ -509,6 +509,22 @@ _PREV_STYLE_PROPERTY = "_liquid_glass_previous_style"
 _PREV_STYLES: dict[int, str | None] = {}
 
 
+class _PopupTranslucency(QObject):
+    """Makes popup menus translucent so the QSS rounded glass corners show."""
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if (
+            event.type() == QEvent.Type.Show
+            and isinstance(obj, QMenu)
+        ):
+            obj.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+            obj.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        return False
+
+
+_POPUP_FILTERS: dict[int, _PopupTranslucency] = {}
+
+
 def _style_key(style: QStyle | None) -> str | None:
     """QStyleFactory key matching ``style``'s class, for restoring it later."""
     if style is None:
@@ -572,6 +588,10 @@ def apply_glass(
             style = GlassStyle(live, resolved_theme, tokens, accent_color)
             app.setProperty(_STYLE_PROPERTY, style)
             app.setStyle(style)
+        if id(app) not in _POPUP_FILTERS:
+            popup_filter = _PopupTranslucency(app)
+            app.installEventFilter(popup_filter)
+            _POPUP_FILTERS[id(app)] = popup_filter
     if target.palette() != palette:
         target.setPalette(palette)
     if own_stylesheet and target.styleSheet() != sheet:
@@ -616,6 +636,10 @@ def remove_glass(target: QApplication | QWidget) -> None:
             previous = QStyleFactory.create(key) if isinstance(key, str) else None
             app.setStyle(previous if previous is not None else QStyleFactory.create("Fusion"))
         app.setProperty(_STYLE_PROPERTY, None)
+        popup_filter = _POPUP_FILTERS.pop(id(app), None)
+        if popup_filter is not None:
+            app.removeEventFilter(popup_filter)
+            popup_filter.deleteLater()
         app.setProperty(_PREV_STYLE_PROPERTY, None)
     target.setProperty(_ARGS_PROPERTY, None)
     target.setStyleSheet("")

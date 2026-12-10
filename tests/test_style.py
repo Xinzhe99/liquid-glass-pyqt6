@@ -103,6 +103,18 @@ class StyleTest(unittest.TestCase):
         self.assertIn("QMenu", fragment)
         self.assertNotEqual(fragment, glass_material_qss("dark", surface_opacity=0.9))
 
+    def test_menus_become_translucent(self) -> None:
+        from liquid_glass._qt import QMenu, Qt
+        from liquid_glass.style import remove_glass
+
+        apply_glass(self.app, theme="dark")
+        self.addCleanup(remove_glass, self.app)
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        menu.addAction("Open")
+        menu.show()
+        self.assertTrue(menu.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
+
     def test_apply_modern_theme_keeps_host_qss_and_does_not_duplicate(self) -> None:
         from liquid_glass import apply_modern_theme
 
