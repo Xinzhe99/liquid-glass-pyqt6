@@ -150,6 +150,25 @@ scheme: `resolve_theme_name("auto")` maps it to `"light"`/`"dark"`, and
 `apply_glass`, `install_liquid_glass` and `GlassScene` re-apply automatically
 when the system scheme changes.
 
+Translucency and backdrop: `apply_glass`/`glass_qss`/`glass_palette` accept
+`surface_opacity=` (0-1) to make the glass surfaces, wells and menu backgrounds
+semi-transparent instead of solid, so whatever is painted underneath shows
+through. `glass_backdrop(widget, theme, accent)` paints a soft theme-tinted
+diagonal gradient behind a widget's content (children draw on top; the widget's
+`autoFillBackground` is turned off), which is what gives translucent surfaces
+something to show through:
+
+```python
+from liquid_glass import apply_glass, glass_backdrop
+
+apply_glass(app, "dark", "#3291FF", surface_opacity=0.82)
+glass_backdrop(window, "dark", "#3291FF")          # or colors=[...], angle=135
+```
+
+This is the QPainter-tier approximation: no refraction, but real translucency
+over a coloured backdrop. For true lensing use `GlassScene` with `GlassControl`s.</think>
+
+
 ## Fonts, motion, quality and backends
 
 ```python

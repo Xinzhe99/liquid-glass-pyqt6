@@ -47,5 +47,21 @@ class StyleTest(unittest.TestCase):
         remove_glass(self.app)
         self.assertNotIsInstance(self.app.style(), GlassStyle)
 
+    def test_translucent_surfaces(self) -> None:
+        sheet = glass_qss("dark", surface_opacity=0.5)
+        self.assertIn("rgba(", sheet)
+        self.assertNotEqual(sheet, glass_qss("dark"))
+        self.assertNotEqual(glass_palette("dark", surface_opacity=0.5), glass_palette("dark"))
+
+    def test_backdrop_paints_gradient(self) -> None:
+        from liquid_glass.style import glass_backdrop
+
+        w = QWidget()
+        w.resize(120, 80)
+        glass_backdrop(w, "dark", "#3291FF")
+        image = w.grab().toImage()
+        colors = {image.pixelColor(x, y).name() for x in (2, 60, 118) for y in (2, 40, 78)}
+        self.assertGreater(len(colors), 1)
+
 if __name__ == "__main__":
     unittest.main()

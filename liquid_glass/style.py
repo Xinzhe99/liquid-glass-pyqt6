@@ -3,12 +3,16 @@ over :data:`liquid_glass.tokens.GLASS_TOKENS` so stock widgets pick up the glass
 without the OpenGL renderer (indicators are QSS borders/gradients, no image assets)."""
 from __future__ import annotations
 
+import math
 import weakref
 from typing import ClassVar
 
 from ._qt import (
     QApplication,
     QColor,
+    QEvent,
+    QLinearGradient,
+    QObject,
     QPainter,
     QPalette,
     QPen,
@@ -62,6 +66,13 @@ def _css(color: QColor) -> str:
 def _with_alpha(color: QColor, alpha: int) -> QColor:
     out = QColor(color)
     out.setAlpha(max(0, min(255, alpha)))
+    return out
+
+
+def _with_opacity(color: QColor, factor: float) -> QColor:
+    """``color`` with its alpha scaled by ``factor`` (1.0 keeps it unchanged)."""
+    out = QColor(color)
+    out.setAlpha(max(0, min(255, round(color.alpha() * max(0.0, factor)))))
     return out
 
 
@@ -384,6 +395,7 @@ def glass_qss(
     theme: str = "dark", accent: QColor | str | None = None, *, extra_qss: str = "",
     font_family: str | None = None, font_size: float | None = None,
     tokens: GlassTokens | None = None, font_fallbacks: tuple[str, ...] | list[str] | None = None,
+    surface_opacity: float | None = None,
 ) -> str:
     """The single-template glass stylesheet: ``theme`` tokens + optional accent/font
     overrides; ``extra_qss`` is appended verbatim so the app's own rules win."""
@@ -418,6 +430,10 @@ def glass_qss(
         "rim_strong": _with_alpha(white, 70 if dark_surface else 210), "frost": frost,
         "frost_edge": frost_edge, "menu_bg": menu_bg, "scroll": scroll, "scroll_hover": scroll_hover,
     }
+    if surface_opacity is not None and surface_opacity < 1.0:
+        for _name in ("surface", "track", "frost", "frost_edge", "well", "well_hover",
+                      "well_pressed", "menu_bg"):
+            colors[_name] = _with_opacity(colors[_name], surface_opacity)
     values = {name: _css(color) for name, color in colors.items()}
     sheet = _QSS % values
     font_rules = []
@@ -445,6 +461,7 @@ def glass_palette(
     accent: QColor | str | None = None,
     *,
     tokens: GlassTokens | None = None,
+    surface_opacity: float | None = None,
 ) -> QPalette:
     """A QPalette matching :func:`glass_qss` for ``theme`` with an optional accent.
 
@@ -469,6 +486,10 @@ def glass_palette(
         R.HighlightedText: white, R.PlaceholderText: muted, R.Light: frost, R.Midlight: frost_edge,
         R.Mid: track, R.Dark: _mix(surface, black, 0.3), R.Shadow: _mix(surface, black, 0.5),
     }
+    if surface_opacity is not None and surface_opacity < 1.0:
+        for _role in (R.Window, R.Base, R.AlternateBase, R.Button, R.ToolTipBase,
+                      R.Light, R.Midlight, R.Mid, R.Dark, R.Shadow):
+            roles[_role] = _with_opacity(roles[_role], surface_opacity)
     for role, color in roles.items():
         palette.setColor(role, color)
 
@@ -513,15 +534,18 @@ def apply_glass(
     target: QApplication | QWidget, theme: str = "dark", accent: QColor | str | None = None, *,
     extra_qss: str = "", font_family: str | None = None, font_size: float | None = None,
     tokens: GlassTokens | None = None, font_fallbacks: tuple[str, ...] | list[str] | None = None,
+    surface_opacity: float | None = None,
 ) -> None:
     """Apply palette+stylesheet to an app/widget tree; re-applying with the same
     arguments is a no-op (safe on theme changes). ``extra_qss`` wins over glass rules."""
     resolved_theme = resolve_theme_name(theme)
     load_fonts()
-    palette = glass_palette(resolved_theme, accent, tokens=tokens)
+    palette = glass_palette(resolved_theme, accent, tokens=tokens, surface_opacity=surface_opacity)
     sheet = glass_qss(resolved_theme, accent, extra_qss=extra_qss, font_family=font_family,
-                      font_size=font_size, tokens=tokens, font_fallbacks=font_fallbacks)
-    args = (theme, accent, extra_qss, font_family, font_size, tokens, tuple(font_fallbacks or ()))
+                      font_size=font_size, tokens=tokens, font_fallbacks=font_fallbacks,
+                      surface_opacity=surface_opacity)
+    args = (theme, accent, extra_qss, font_family, font_size, tokens,
+            tuple(font_fallbacks or ()), surface_opacity)
     if (
         target.property(_ARGS_PROPERTY) == args
         and target.palette() == palette
@@ -539,10 +563,11 @@ def apply_glass(
         else:
             # A host setStyle() call may have deleted the previous GlassStyle;
             # never dereference the stale wrapper, and remember what to restore.
-            base = current.baseStyle() if isinstance(current, QProxyStyle) else current
+            live = app.style()
+            base = live.baseStyle() if isinstance(live, QProxyStyle) else live
             _PREV_STYLES[id(app)] = _style_key(base)
             app.setProperty(_PREV_STYLE_PROPERTY, _PREV_STYLES[id(app)])
-            style = GlassStyle(current, resolved_theme, tokens, accent_color)
+            style = GlassStyle(live, resolved_theme, tokens, accent_color)
             app.setProperty(_STYLE_PROPERTY, style)
             app.setStyle(style)
     if target.palette() != palette:
@@ -563,6 +588,7 @@ def apply_glass(
             _font_size=font_size,
             _tokens=tokens,
             _fallbacks=tuple(font_fallbacks or ()),
+            _surface_opacity=surface_opacity,
         ) -> None:
             live = _ref()
             if live is not None:
@@ -570,6 +596,7 @@ def apply_glass(
                     live, _theme, _accent,
                     extra_qss=_extra, font_family=_font_family, font_size=_font_size,
                     tokens=_tokens, font_fallbacks=_fallbacks or None,
+                    surface_opacity=_surface_opacity,
                 )
 
         watch_system_theme(target, _on_system_theme)
@@ -596,3 +623,76 @@ def remove_glass(target: QApplication | QWidget) -> None:
         target.setPalette(app.palette())
     unwatch_system_theme(target)
     bump_theme_version()
+
+
+_BACKDROP_PROPERTY = "_liquid_glass_backdrop"
+
+
+class _BackdropPainter(QObject):
+    """Paints a soft gradient behind a widget's own content (children draw on top)."""
+
+    def __init__(self, parent: QWidget, stops: list[tuple[float, QColor]], angle: float) -> None:
+        super().__init__(parent)
+        self._stops = stops
+        self._angle = angle
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Paint and isinstance(obj, QWidget):
+            gradient = QLinearGradient(*self._endpoints(QRectF(obj.rect())))
+            for position, color in self._stops:
+                gradient.setColorAt(position, color)
+            painter = QPainter(obj)
+            painter.fillRect(obj.rect(), gradient)
+            painter.end()
+        return False  # let the widget paint its own content afterwards
+
+    def _endpoints(self, rect: QRectF) -> tuple[QPointF, QPointF]:
+        center = rect.center()
+        radians = math.radians(self._angle)
+        dx, dy = math.cos(radians), math.sin(radians)
+        half = abs(rect.width() * dx) / 2 + abs(rect.height() * dy) / 2
+        return (QPointF(center.x() - dx * half, center.y() - dy * half),
+                QPointF(center.x() + dx * half, center.y() + dy * half))
+
+
+def glass_backdrop(
+    widget: QWidget,
+    theme: str = "dark",
+    accent: QColor | str | None = None,
+    *,
+    colors: tuple[str, ...] | list[str] | None = None,
+    angle: float = 135.0,
+    tokens: GlassTokens | None = None,
+) -> _BackdropPainter:
+    """Paint a soft diagonal gradient behind ``widget``'s content so translucent
+    glass surfaces have something to show through.
+
+    ``colors`` overrides the default theme-tinted stops (top-left to
+    bottom-right); ``angle`` is degrees clockwise from the +x axis. The widget
+    is switched to ``autoFillBackground(False)`` and the painter filter is kept
+    alive on a widget property; calling this again replaces it.
+    """
+    theme = resolve_theme_name(theme)
+    surface = _parse_color(_resolve(theme, accent, tokens)[0].surface)
+    accent_color = _resolve(theme, accent, tokens)[1]
+    dark = surface.lightness() < 128
+    base = QColor("#000000") if dark else QColor("#ffffff")
+    stops = colors or (
+        _css(_mix(surface, accent_color, 0.30)),
+        _css(_mix(surface, base, 0.18)),
+        _css(_mix(surface, accent_color, 0.55)),
+    )
+    widget.setAutoFillBackground(False)
+    painter = _BackdropPainter(
+        widget,
+        [(i / max(1, len(stops) - 1), _parse_color(c)) for i, c in enumerate(stops)],
+        angle,
+    )
+    old = widget.property(_BACKDROP_PROPERTY)
+    if old is not None:
+        widget.removeEventFilter(old)
+        old.deleteLater()
+    widget.installEventFilter(painter)
+    widget.setProperty(_BACKDROP_PROPERTY, painter)
+    widget.update()
+    return painter

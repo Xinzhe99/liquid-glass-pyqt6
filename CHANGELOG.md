@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- `surface_opacity=` on `apply_glass`, `glass_qss` and `glass_palette`: the glass
+  surfaces, wells and menu backgrounds become translucent so the content below
+  shows through.
+- `glass_backdrop(widget, theme, accent, colors=None, angle=135)`: paints a soft
+  theme-tinted gradient behind a widget's content (children draw on top).
+
 ## [0.3.2] - 2026-12-10
 
 - `apply_glass` no longer dereferences a stale cached `GlassStyle`: it checks the
