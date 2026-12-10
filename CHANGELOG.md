@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-11
+
+### Added
+
+- `backdrop_pattern="gallery"`: muted aurora over a faint grid with a
+  vignette -- the structured backdrop the showcase uses.
+
+### Changed
+
+- Glass fills now use a gradient rim (bright at the top, fading toward the
+  bottom), a soft top sheen and a bottom inner shade instead of a flat 1px
+  rim and a hard highlight band.
+
 ## [0.6.2] - 2026-12-10
 
 ### Added

@@ -46,3 +46,40 @@ widget.configure(
 
 Chainable; `frost`/`rim` are 0.0–2.0 multipliers (1.0 = unchanged), `optics` is a
 per-widget `GlassOptics` override for the `GlassHost` GL overlay.
+
+## 4. Verified whole-window recipe (main window)
+
+Applied to a live OpenFocus main window with no repo changes:
+
+```python
+from liquid_glass import GlassSurface, apply_modern_theme
+
+apply_modern_theme(
+    win, theme="dark", accent="#3291FF", surface_opacity=0.8,
+    backdrop=True, backdrop_pattern="gallery",   # muted aurora + grid + vignette
+    frameless=True, title="OpenFocus", traffic_lights=False,
+)
+
+# Host containers stay readable when their QSS surfaces become translucent:
+win.setStyleSheet(win.styleSheet() + """
+QGroupBox { background: rgba(14, 16, 20, 90); border: 1px solid rgba(255, 255, 255, 30); }
+QFrame#listCard { background: rgba(14, 16, 20, 80); border: 1px solid rgba(255, 255, 255, 32); }
+QComboBox, QLineEdit, QAbstractSpinBox {
+    background: rgba(255, 255, 255, 26); border: 1px solid rgba(255, 255, 255, 60);
+    border-radius: 8px; }
+QLabel#panelCanvas { background: rgba(10, 12, 16, 70); }   # scrim, keep the image sharp
+QWidget#rightPanel, QWidget#statusPanel { background: transparent; }
+""")
+
+# True lens glass on containers/cards, *behind* their content:
+for target in (*win.findChildren(QGroupBox), win.findChild(QWidget, "listCard")):
+    GlassSurface(target, material="frosted", radius=14, stack_under=True)
+```
+
+- `GlassSurface(..., stack_under=True)` is GL-assisted even inside an ordinary
+  QSS `QMainWindow` (`is_gl_assisted()` turns true after the first show/event
+  loop). Do **not** put a lens over image content: it refracts the picture and
+  looks wrong; use a scrim there instead.
+- The full-window `GlassHost` overlay is still not suitable for a whole editor
+  (it covers the window and swallows input); per-widget surfaces are.
+- `backdrop_pattern="gallery"` ships in liquid-glass-pyqt6 0.7.0.
