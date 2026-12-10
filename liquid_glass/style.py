@@ -657,7 +657,7 @@ _BACKDROP_PROPERTY = "_liquid_glass_backdrop"
 
 _AURORA_BLOBS = ((0.18, 0.22, 0.55), (0.82, 0.30, 0.60), (0.50, 0.85, 0.65), (0.68, 0.12, 0.40))
 # Gallery: glows hug the edges so the centre stays calm and text reads.
-_GALLERY_BLOBS = ((0.08, 0.12, 0.60), (0.94, 0.20, 0.55), (0.50, 0.96, 0.60), (0.86, 0.78, 0.48))
+_GALLERY_BLOBS = ((0.12, 0.18, 0.62), (0.88, 0.22, 0.58), (0.42, 0.92, 0.62), (0.82, 0.80, 0.50))
 
 
 class _BackdropPainter(QObject):
@@ -793,7 +793,7 @@ def glass_backdrop(
                 if gallery
                 else surface
             ),
-            blob_alpha=132 if gallery else 238,
+            blob_alpha=185 if gallery else 238,
         )
     else:
         stops = colors or (

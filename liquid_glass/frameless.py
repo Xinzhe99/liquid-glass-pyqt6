@@ -1145,9 +1145,6 @@ def install_frameless_window(
     was_visible = window.isVisible()
     if sys.platform != "darwin":
         window.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
-        if was_visible:
-            # setWindowFlag() hides the window; keep an already shown one alive.
-            window.show()
     bar = LiquidTitleBar(
         window,
         title=title,
@@ -1185,6 +1182,13 @@ def install_frameless_window(
             old_layout.insertWidget(0, bar)
         else:
             bar.setParent(window)
+    if was_visible and sys.platform != "darwin":
+        # Re-show only after the content host is in place: showing right after
+        # setWindowFlag() left the new central widget hidden on Windows.
+        window.show()
+        if overlay_title_bar:
+            bar.show()
+            bar.raise_()
     for name in (
         "_resize_edges", "_cursor_for_edges", "_device_pixel_ratio", "_local_rect_of",
         "_win_nc_calc_size", "_win_hit_code", "_sync_max_button_kind", "_place_overlay_title_bar",
