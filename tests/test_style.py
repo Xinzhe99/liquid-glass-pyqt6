@@ -102,6 +102,9 @@ class StyleTest(unittest.TestCase):
         self.assertNotIn("%(", fragment)  # every placeholder filled in
         self.assertIn("QMenu", fragment)
         self.assertNotEqual(fragment, glass_material_qss("dark", surface_opacity=0.9))
+        # Dialogs have no backdrop of their own: they must not be transparent.
+        self.assertIn("QDialog { background-color:", fragment)
+        self.assertIn("QMainWindow { background: transparent; }", fragment)
 
     def test_menus_become_translucent(self) -> None:
         from liquid_glass._qt import QMenu, Qt

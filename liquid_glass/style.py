@@ -818,7 +818,10 @@ def glass_backdrop(
 
 _MATERIAL_QSS = """\
 /* Liquid Glass material layer: append AFTER the host's functional QSS. */
-QMainWindow, QDialog { background: transparent; }
+# The main window's backdrop is painted by glass_backdrop, so it stays see-through;
+# dialogs have no backdrop of their own and need their glass surface filled in.
+QMainWindow { background: transparent; }
+QDialog { background-color: %(dialog_bg)s; }
 QMainWindow > QWidget, QDialog > QWidget { background: transparent; }
 QMainWindow > QMenuBar { background-color: %(menu_bg)s; }
 QMenu, QToolTip {
@@ -854,6 +857,7 @@ def glass_material_qss(
     values = {
         "menu_bg": _css(menu_bg),
         "rim": _css(rim),
+        "dialog_bg": _css(_with_opacity(_mix(frost_edge, surface, 0.45), 0.96)),
         "status": _css(_with_opacity(surface, surface_opacity)),
         "handle": _css(_with_alpha(rim, 24)),
     }
