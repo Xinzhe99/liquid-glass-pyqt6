@@ -645,6 +645,7 @@ class _BackdropPainter(QObject):
         pattern: str = "linear",
         blobs: list[QColor] | None = None,
         base: QColor | None = None,
+        blob_alpha: int = 238,
     ) -> None:
         super().__init__(parent)
         self._stops = stops
@@ -652,13 +653,16 @@ class _BackdropPainter(QObject):
         self._pattern = pattern
         self._blobs = blobs or []
         self._base = base
+        self._blob_alpha = blob_alpha
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if event.type() == QEvent.Type.Paint and isinstance(obj, QWidget):
             painter = QPainter(obj)
             rect = QRectF(obj.rect())
-            if self._pattern == "aurora":
+            if self._pattern in ("aurora", "gallery"):
                 self._paint_aurora(painter, rect)
+                if self._pattern == "gallery":
+                    self._paint_texture(painter, rect)
             else:
                 gradient = QLinearGradient(*self._endpoints(rect))
                 for position, color in self._stops:
@@ -678,12 +682,34 @@ class _BackdropPainter(QObject):
                 max(1.0, span * fr),
             )
             inner = QColor(color)
-            inner.setAlpha(238)
+            inner.setAlpha(self._blob_alpha)
             edge = QColor(inner)
             edge.setAlpha(0)
             gradient.setColorAt(0.0, inner)
             gradient.setColorAt(1.0, edge)
             painter.fillRect(rect, gradient)
+
+    def _paint_texture(self, painter: QPainter, rect: QRectF) -> None:
+        """Faint grid plus vignette: the gallery's structured backdrop."""
+        dark = self._base is None or self._base.lightness() < 128
+        grid = QColor(255, 255, 255, 12) if dark else QColor(0, 0, 0, 14)
+        painter.setPen(QPen(grid, 1))
+        step = 48.0
+        x = rect.x()
+        while x < rect.right():
+            painter.drawLine(QPointF(x, rect.y()), QPointF(x, rect.bottom()))
+            x += step
+        y = rect.y()
+        while y < rect.bottom():
+            painter.drawLine(QPointF(rect.x(), y), QPointF(rect.right(), y))
+            y += step
+        shade = QColor(0, 0, 0, 120 if dark else 40)
+        clear = QColor(shade)
+        clear.setAlpha(0)
+        vignette = QRadialGradient(rect.center(), max(rect.width(), rect.height()) * 0.72)
+        vignette.setColorAt(0.0, clear)
+        vignette.setColorAt(1.0, shade)
+        painter.fillRect(rect, vignette)
 
     def _endpoints(self, rect: QRectF) -> tuple[QPointF, QPointF]:
         center = rect.center()
@@ -710,9 +736,11 @@ def glass_backdrop(
     ``colors`` overrides the default theme-tinted stops (top-left to
     bottom-right); ``angle`` is degrees clockwise from the +x axis.
     ``pattern="aurora"`` paints soft radial colour blobs instead of a linear
-    gradient -- structured content that lens surfaces can visibly refract. The
-    widget is switched to ``autoFillBackground(False)`` and the painter filter
-    is kept alive on a widget property; calling this again replaces it.
+    gradient -- structured content that lens surfaces can visibly refract;
+    ``pattern="gallery"`` is a muted aurora over a faint grid with a vignette,
+    the structured backdrop the showcase uses. The widget is switched to
+    ``autoFillBackground(False)`` and the painter filter is kept alive on a
+    widget property; calling this again replaces it.
     """
     theme = resolve_theme_name(theme)
     surface = _parse_color(_resolve(theme, accent, tokens)[0].surface)
@@ -720,16 +748,24 @@ def glass_backdrop(
     dark = surface.lightness() < 128
     base = QColor("#000000") if dark else QColor("#ffffff")
     widget.setAutoFillBackground(False)
-    if pattern == "aurora":
+    if pattern in ("aurora", "gallery"):
+        gallery = pattern == "gallery"
         blob_colors = colors or (
             accent_color,
             _mix(accent_color, QColor("#35d0ba"), 0.6),
             _mix(accent_color, QColor("#ffd166"), 0.6),
         )
         painter = _BackdropPainter(
-            widget, [], angle, pattern="aurora",
+            widget, [], angle, pattern=pattern,
             blobs=[c if isinstance(c, QColor) else _parse_color(c) for c in blob_colors],
-            base=surface,
+            base=(
+                _mix(surface, QColor("#05080f"), 0.78)
+                if gallery and dark
+                else _mix(surface, QColor("#ffffff"), 0.55)
+                if gallery
+                else surface
+            ),
+            blob_alpha=150 if gallery else 238,
         )
     else:
         stops = colors or (

@@ -63,6 +63,16 @@ class StyleTest(unittest.TestCase):
         colors = {image.pixelColor(x, y).name() for x in (5, 80, 155) for y in (5, 50, 95)}
         self.assertGreater(len(colors), 3)
 
+    def test_backdrop_gallery_pattern(self) -> None:
+        from liquid_glass.style import glass_backdrop
+
+        w = QWidget()
+        w.resize(160, 100)
+        glass_backdrop(w, "dark", "#3291FF", pattern="gallery")
+        image = w.grab().toImage()
+        colors = {image.pixelColor(x, y).name() for x in (5, 80, 155) for y in (5, 50, 95)}
+        self.assertGreater(len(colors), 3)
+
     def test_backdrop_paints_gradient(self) -> None:
         from liquid_glass.style import glass_backdrop
 
