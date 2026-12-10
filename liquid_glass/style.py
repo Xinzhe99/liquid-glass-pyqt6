@@ -631,6 +631,8 @@ _BACKDROP_PROPERTY = "_liquid_glass_backdrop"
 
 
 _AURORA_BLOBS = ((0.18, 0.22, 0.55), (0.82, 0.30, 0.60), (0.50, 0.85, 0.65), (0.68, 0.12, 0.40))
+# Gallery: glows hug the edges so the centre stays calm and text reads.
+_GALLERY_BLOBS = ((0.08, 0.12, 0.60), (0.94, 0.20, 0.55), (0.50, 0.96, 0.60), (0.86, 0.78, 0.48))
 
 
 class _BackdropPainter(QObject):
@@ -676,7 +678,8 @@ class _BackdropPainter(QObject):
             painter.fillRect(rect, self._base)
         span = max(rect.width(), rect.height())
         for index, color in enumerate(self._blobs):
-            fx, fy, fr = _AURORA_BLOBS[index % len(_AURORA_BLOBS)]
+            layout = _GALLERY_BLOBS if self._pattern == "gallery" else _AURORA_BLOBS
+            fx, fy, fr = layout[index % len(layout)]
             gradient = QRadialGradient(
                 QPointF(rect.x() + rect.width() * fx, rect.y() + rect.height() * fy),
                 max(1.0, span * fr),
