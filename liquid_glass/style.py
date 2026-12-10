@@ -12,6 +12,7 @@ from ._qt import (
     QColor,
     QEvent,
     QLinearGradient,
+    QMenu,
     QObject,
     QPainter,
     QPalette,
