@@ -585,15 +585,28 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             grad.setColorAt(0.0, _with_alpha(center, _scale_alpha(196 if pressed else 176, frost_mul)))
             grad.setColorAt(1.0, _with_alpha(edge, _scale_alpha(168 if pressed else 148, frost_mul)))
         p.fillRect(r, grad)
-        # Top highlight band and bottom shade, clipped to the rounded shape.
-        p.fillRect(QRectF(r.x(), r.y(), r.width(), max(1.0, r.height() * 0.16)), QColor(255, 255, 255, 34 if dark else 70))
-        p.fillRect(QRectF(r.x(), r.bottom() - max(1.0, r.height() * 0.12), r.width(), r.height() * 0.12), QColor(0, 0, 0, 22))
+        # Soft top sheen fading into the body, and a bottom inner shade.
+        sheen_h = max(1.0, r.height() * 0.45)
+        sheen = QLinearGradient(r.topLeft(), QPointF(r.left(), r.top() + sheen_h))
+        sheen.setColorAt(0.0, QColor(255, 255, 255, 60 if dark else 95))
+        sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.fillRect(QRectF(r.x(), r.y(), r.width(), sheen_h), sheen)
+        shade_h = max(1.0, r.height() * 0.35)
+        shade = QLinearGradient(r.bottomLeft(), QPointF(r.left(), r.bottom() - shade_h))
+        shade.setColorAt(0.0, QColor(0, 0, 0, 46))
+        shade.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.fillRect(QRectF(r.x(), r.bottom() - shade_h, r.width(), shade_h), shade)
         p.restore()
-        # Rim light: bright 1px stroke just inside the edge.
+        # Rim light: 1px stroke whose brightness falls off toward the bottom,
+        # the way light wraps a real glass edge.
         if not flat or accent_fill:
-            rim_alpha = _scale_alpha(110, rim_mul) if accent_fill else _scale_alpha(92 if dark else 170, rim_mul)
+            rim_alpha = _scale_alpha(120, rim_mul) if accent_fill else _scale_alpha(110 if dark else 180, rim_mul)
             if rim_alpha > 0:
-                p.setPen(QPen(QColor(255, 255, 255, rim_alpha), 1.0))
+                rim_grad = QLinearGradient(r.topLeft(), r.bottomLeft())
+                rim_grad.setColorAt(0.0, QColor(255, 255, 255, rim_alpha))
+                rim_grad.setColorAt(0.5, QColor(255, 255, 255, round(rim_alpha * 0.55)))
+                rim_grad.setColorAt(1.0, QColor(255, 255, 255, round(rim_alpha * 0.25)))
+                p.setPen(QPen(QBrush(rim_grad), 1.0))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 if self._prop("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
                     from .painter import squircle_path
