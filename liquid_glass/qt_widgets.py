@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from . import gl as _glmod
 from ._qt import (
+    QBrush,
     QCalendarWidget,
     QCheckBox,
     QColor,
