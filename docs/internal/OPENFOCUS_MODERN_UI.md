@@ -80,6 +80,8 @@ for target in (*win.findChildren(QGroupBox), win.findChild(QWidget, "listCard"))
   QSS `QMainWindow` (`is_gl_assisted()` turns true after the first show/event
   loop). Do **not** put a lens over image content: it refracts the picture and
   looks wrong; use a scrim there instead.
+- Maximise/restore and arbitrary resizes keep every surface GL-assisted
+  (verified on the real window); no crash, no lost lens.
 - The full-window `GlassHost` overlay is still not suitable for a whole editor
   (it covers the window and swallows input); per-widget surfaces are.
 - `backdrop_pattern="gallery"` ships in liquid-glass-pyqt6 0.7.0.
