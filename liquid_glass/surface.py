@@ -36,6 +36,7 @@ from ._qt import (
     QRect,
     QRectF,
     Qt,
+    QTimer,
     QWidget,
 )
 from .physics import LensState
@@ -279,6 +280,7 @@ class GlassSurface(QObject):
         tint: float | None = None,
         rim: bool = True,
         specular: bool = True,
+        stack_under: bool = False,
     ) -> None:
         if not isinstance(widget, QWidget):
             raise TypeError("GlassSurface needs a QWidget")
@@ -309,12 +311,26 @@ class GlassSurface(QObject):
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self._filter)
+        self._stack_under = bool(stack_under)
         self._view: _SurfaceView | None = _SurfaceView(self, widget)
         self._view.setGeometry(self._region)
         self._view.show()
-        self._view.raise_()
+        self._apply_stacking()
         _surfaces.append(weakref.ref(self))
         self._schedule()
+
+    def _apply_stacking(self) -> None:
+        """Raise the view, or keep it below the target's children (a glass card
+        behind existing content instead of a lens over it)."""
+        view = self._view
+        if view is None:
+            return
+        if not self._stack_under:
+            view.raise_()
+            return
+        for child in self._widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            if child is not view:
+                view.stackUnder(child)
 
     # -- public API --------------------------------------------------------------
     def set_region(self, rect: QRect) -> None:
@@ -327,7 +343,7 @@ class GlassSurface(QObject):
         self._region = region
         self._view.setGeometry(region)
         self._view.show()
-        self._view.raise_()
+        self._apply_stacking()
         self._schedule()
 
     def region(self) -> QRect:

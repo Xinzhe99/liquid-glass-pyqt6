@@ -60,6 +60,17 @@ class GlassSurfaceTest(unittest.TestCase):
         self.assertIsNotNone(outer_surface._image)
         self.assertTrue(inner_surface._view.isVisible())  # restored after the grab
 
+    def test_stack_under_keeps_view_below_children(self) -> None:
+        w = self._widget()
+        child = QLabel("on top", w)
+        child.move(20, 20)
+        child.show()
+        surface = GlassSurface(w, stack_under=True)
+        self.addCleanup(surface.remove)
+        view = surface._view
+        order = [c for c in w.children() if isinstance(c, QWidget)]
+        self.assertLess(order.index(view), order.index(child))
+
     def test_remove_cleans_up(self) -> None:
         w = self._widget()
         surface = GlassSurface(w)

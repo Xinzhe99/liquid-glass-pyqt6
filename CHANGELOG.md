@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2] - 2026-12-10
+
+### Added
+
+- `GlassSurface(..., stack_under=True)`: keeps the lens below the target's
+  existing children, so it acts as a frosted glass card *behind* content
+  instead of a lens over it (the right choice for panels with readable text).
+
+### Changed
+
+- The aurora backdrop's colour blobs are more saturated, matching the vivid
+  gallery look.
+
 ## [0.6.1] - 2026-12-10
 
 ### Added

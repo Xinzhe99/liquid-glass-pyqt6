@@ -678,7 +678,7 @@ class _BackdropPainter(QObject):
                 max(1.0, span * fr),
             )
             inner = QColor(color)
-            inner.setAlpha(210)
+            inner.setAlpha(238)
             edge = QColor(inner)
             edge.setAlpha(0)
             gradient.setColorAt(0.0, inner)
