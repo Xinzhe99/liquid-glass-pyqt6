@@ -82,6 +82,10 @@ for target in (*win.findChildren(QGroupBox), win.findChild(QWidget, "listCard"))
   looks wrong; use a scrim there instead.
 - Maximise/restore and arbitrary resizes keep every surface GL-assisted
   (verified on the real window); no crash, no lost lens.
+- Combo dropdowns are top-level popups: window- or app-level QSS may not reach
+  their list view (verified: the ECC dropdown stayed light with both). Style the
+  view itself when that happens: ``combo.view().setStyleSheet(
+  "QAbstractItemView { background: rgba(18, 21, 27, 235); color: #e8eaf0; }")``.
 - The full-window `GlassHost` overlay is still not suitable for a whole editor
   (it covers the window and swallows input); per-widget surfaces are.
 - `backdrop_pattern="gallery"` ships in liquid-glass-pyqt6 0.7.0.
