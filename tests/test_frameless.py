@@ -109,7 +109,7 @@ class FramelessTest(unittest.TestCase):
     def test_close_button_is_vector_drawn_and_themed(self) -> None:
         bar = LiquidTitleBar()
         self.addCleanup(bar.deleteLater)
-        # Default bar is invisible: title text is low-alpha (165).
+        # Default bar is invisible: title text is low-alpha (200).
         self.assertEqual(bar._style, "invisible")
         if bar.close_btn is not None:
             self.assertIsInstance(bar.close_btn, _WindowCaptionButton)
@@ -131,14 +131,14 @@ class FramelessTest(unittest.TestCase):
             self.assertEqual(bar.max_btn.kind, "max")
         bar.apply_theme(False)
         self.assertFalse(bar._dark)
-        self.assertIn("rgba(29,29,31,165)", bar.title_label.styleSheet())
+        self.assertIn("rgba(29,29,31,200)", bar.title_label.styleSheet())
         if bar.min_btn is not None:
             self.assertFalse(bar.min_btn._dark)
         if bar.close_btn is not None:
             self.assertFalse(bar.close_btn._dark)
         bar.apply_theme(True)
         self.assertTrue(bar._dark)
-        self.assertIn("rgba(245,245,247,165)", bar.title_label.styleSheet())
+        self.assertIn("rgba(245,245,247,200)", bar.title_label.styleSheet())
         if bar.close_btn is not None:
             self.assertTrue(bar.close_btn._dark)
 
@@ -147,10 +147,10 @@ class FramelessTest(unittest.TestCase):
         self.addCleanup(win.deleteLater)
         win.set_theme("light")
         self.assertEqual(win.property("liquidTheme"), "light")
-        self.assertIn("rgba(29,29,31,165)", win.title_bar.title_label.styleSheet())
+        self.assertIn("rgba(29,29,31,200)", win.title_bar.title_label.styleSheet())
         win.set_theme("dark")
         self.assertEqual(win.property("liquidTheme"), "dark")
-        self.assertIn("rgba(245,245,247,165)", win.title_bar.title_label.styleSheet())
+        self.assertIn("rgba(245,245,247,200)", win.title_bar.title_label.styleSheet())
         from liquid_glass._qt import QPalette
 
         self.assertEqual(win.palette().color(QPalette.ColorRole.Window).name(), "#17181c")

@@ -464,7 +464,7 @@ class LiquidTitleBar(QWidget):
             if btn is not None:
                 btn.set_dark(dark)
                 btn.setStyleSheet("")
-        alpha = 165 if self._style == "invisible" else 235
+        alpha = 200 if self._style == "invisible" else 235
         fg = QColor(245, 245, 247, alpha) if dark else QColor(29, 29, 31, alpha)
         self.title_label.setStyleSheet(
             f"QLabel {{ color: rgba({fg.red()},{fg.green()},{fg.blue()},{fg.alpha()}); background: transparent; }}"
