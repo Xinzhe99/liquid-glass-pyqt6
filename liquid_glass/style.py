@@ -817,12 +817,12 @@ def glass_backdrop(
         if gallery and dark:
             # Dim the aurora so light text on glass keeps its contrast; the
             # gallery backdrop is a moody glow, not a bright colour field.
-            parsed = [_mix(c, base, 0.35) for c in parsed]
+            parsed = [_mix(c, base, 0.25) for c in parsed]
         painter = _BackdropPainter(
             widget, [], angle, pattern=pattern,
             blobs=parsed,
             base=base,
-            blob_alpha=(168 if dark else 140) if gallery else 238,
+            blob_alpha=(190 if dark else 140) if gallery else 238,
         )
     else:
         stops = colors or (
