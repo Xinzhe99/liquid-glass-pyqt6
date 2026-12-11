@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `polish_dialog(dialog, frameless=...)` and `install_glass_dialogs(app)`:
+  rounded liquid-glass cards for any dialog, including Qt's built-in
+  message, file, colour, font, input and progress dialogs.
+- Gallery-style widget QSS: rounded pill menus and menu bars, rounded tab
+  pills, glass group boxes, transparent tool/status bars, hairline headers,
+  inset list rows, pill dialog buttons and gradient glass surfaces.
+
+### Changed
+
+- Light-theme controls get a white top highlight and a dark hairline rim
+  instead of an invisible white-on-white border.
+
+### Fixed
+
+- `apply_modern_theme` forwards its `theme` to `install_frameless_window`, so
+  caption glyphs match the app theme instead of the OS theme.
+- The gallery backdrop's aurora blobs are dimmed in dark mode so text on the
+  glass keeps its contrast.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

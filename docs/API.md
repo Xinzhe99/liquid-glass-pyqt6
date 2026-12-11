@@ -135,6 +135,26 @@ is an ordinary frameless `QMainWindow`.
 - With a visible `QMenuBar`, the overlay bar docks to the right of the menu row
   so menus keep every click.
 
+## Dialogs
+
+```python
+polish_dialog(dialog, frameless=True, radius=18)   # one dialog -> glass card
+install_glass_dialogs(app)                         # every dialog, once
+```
+
+`polish_dialog` paints a rounded liquid-glass card behind a dialog's content
+without touching its layout, so it is safe for Qt's built-in dialogs
+(`QMessageBox`, `QFileDialog`, `QColorDialog`, `QFontDialog`,
+`QInputDialog`, `QProgressDialog`). With `frameless=True` the native frame is
+replaced by a translucent rounded window that can be dragged by its card; Esc
+and the dialog's own buttons keep working. With the default
+`frameless=False` the native title bar is kept and the card is drawn inset.
+
+`install_glass_dialogs(app)` installs an application-wide filter that
+polishes each dialog once when it is first shown; set the dynamic property
+`_liquid_glass_native_frame` on a dialog to keep its native title bar. Both
+calls are idempotent.
+
 ## Embeddable lens surface
 
 `GlassSurface(widget, ...)` puts a true-lens layer inside an existing widget
