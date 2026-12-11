@@ -76,6 +76,29 @@ for target in (*win.findChildren(QGroupBox), win.findChild(QWidget, "listCard"))
     GlassSurface(target, material="frosted", radius=14, stack_under=True)
 ```
 
+
+**Best result so far (2026-12-11):** replace the host stylesheet instead of
+appending to it. The host's opaque surface rules are what flatten the look; with
+``win.setStyleSheet(glass_qss(theme) + <small overrides>)`` the pastel/vivid mesh
+shows through the whole window and reads like macOS vibrancy:
+
+```python
+from liquid_glass.style import glass_qss
+win.setStyleSheet(glass_qss("light") + """
+QWidget { background: transparent; }
+QGroupBox { background: rgba(255, 255, 255, 70); border: 1px solid rgba(255, 255, 255, 210);
+    border-radius: 16px; margin-top: 20px; padding-top: 10px; }
+QFrame#listCard { background: rgba(255, 255, 255, 60); border: 1px solid rgba(0, 0, 0, 28); }
+QComboBox, QLineEdit, QAbstractSpinBox { background: rgba(255, 255, 255, 140);
+    border: 1px solid rgba(0, 0, 0, 36); border-radius: 10px; }
+QLabel#panelCanvas { background: rgba(255, 255, 255, 45); }  # scrim, image stays sharp
+""")
+```
+
+Keep the host's functional rules only where they matter (sizes, object-name
+selectors). ``QWidget { background: transparent; }`` placed last is what lets the
+mesh show through every container.
+
 - `GlassSurface(..., stack_under=True)` is GL-assisted even inside an ordinary
   QSS `QMainWindow` (`is_gl_assisted()` turns true after the first show/event
   loop). Do **not** put a lens over image content: it refracts the picture and

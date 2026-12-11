@@ -657,7 +657,7 @@ _BACKDROP_PROPERTY = "_liquid_glass_backdrop"
 
 _AURORA_BLOBS = ((0.18, 0.22, 0.55), (0.82, 0.30, 0.60), (0.50, 0.85, 0.65), (0.68, 0.12, 0.40))
 # Gallery: glows hug the edges so the centre stays calm and text reads.
-_GALLERY_BLOBS = ((0.12, 0.18, 0.62), (0.88, 0.22, 0.58), (0.42, 0.92, 0.62), (0.82, 0.80, 0.50))
+_GALLERY_BLOBS = ((0.15, 0.20, 0.75), (0.85, 0.15, 0.75), (0.30, 0.90, 0.80), (0.90, 0.75, 0.60))
 
 
 class _BackdropPainter(QObject):
@@ -731,7 +731,7 @@ class _BackdropPainter(QObject):
         while y < rect.bottom():
             painter.drawLine(QPointF(rect.x(), y), QPointF(rect.right(), y))
             y += step
-        shade = QColor(0, 0, 0, 120 if dark else 40)
+        shade = QColor(0, 0, 0, 70 if dark else 30)
         clear = QColor(shade)
         clear.setAlpha(0)
         vignette = QRadialGradient(rect.center(), max(rect.width(), rect.height()) * 0.72)
@@ -778,22 +778,27 @@ def glass_backdrop(
     widget.setAutoFillBackground(False)
     if pattern in ("aurora", "gallery"):
         gallery = pattern == "gallery"
-        blob_colors = colors or (
-            (accent_color, QColor("#a855f7"), QColor("#14b8a6"), QColor("#f0824d"))
-            if pattern == "gallery"
-            else (accent_color, _mix(accent_color, QColor("#35d0ba"), 0.6),
-                  _mix(accent_color, QColor("#ffd166"), 0.6))
-        )
+        if colors is not None:
+            blob_colors = tuple(colors)
+        elif pattern == "gallery" and dark:
+            blob_colors = (accent_color, QColor("#a855f7"), QColor("#14b8a6"), QColor("#f0824d"))
+        elif pattern == "gallery":
+            # Apple-style light vibrancy: a pastel mesh, never a flat white page.
+            blob_colors = (QColor("#a9c8ff"), QColor("#e3b8ff"), QColor("#a8f0e0"), QColor("#ffd9b0"))
+        else:
+            blob_colors = (accent_color, _mix(accent_color, QColor("#35d0ba"), 0.6),
+                           _mix(accent_color, QColor("#ffd166"), 0.6))
         painter = _BackdropPainter(
             widget, [], angle, pattern=pattern,
             blobs=[c if isinstance(c, QColor) else _parse_color(c) for c in blob_colors],
             base=(
                 _mix(surface, QColor("#05080f"), 0.78)
                 if gallery and dark
-                else _mix(surface, QColor("#ffffff"), 0.55)
+                else _mix(surface, QColor("#eef1f7"), 0.75)
                 if gallery
                 else surface
             ),
+            blob_alpha=(238 if dark else 228) if gallery else 238,
         )
     else:
         stops = colors or (
