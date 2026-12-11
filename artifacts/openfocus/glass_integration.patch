@@ -1,5 +1,5 @@
 diff --git a/main.py b/main.py
-index cf9b5182..d75134d8 100644
+index cf9b5182..5d5f5a05 100644
 --- a/main.py
 +++ b/main.py
 @@ -3642,6 +3642,18 @@ class OpenFocus(QMainWindow):
@@ -21,7 +21,7 @@ index cf9b5182..d75134d8 100644
      def _enable_dark_title_bar(self, dark: bool = True):
          """Windows: paint the native title bar dark/light to match the theme."""
          if sys.platform != "win32":
-@@ -4379,6 +4391,14 @@ class OpenFocus(QMainWindow):
+@@ -4379,6 +4391,23 @@ class OpenFocus(QMainWindow):
  if __name__ == "__main__":
  
      app = OpenFocusApplication(sys.argv)
@@ -29,8 +29,17 @@ index cf9b5182..d75134d8 100644
 +    try:
 +        from liquid_glass import install_glass_dialogs, install_glass_popups
 +
++        def _glass_is_dark() -> bool:
++            # The window's palette stays dark in both themes (its look is QSS),
++            # so dialogs take the light/dark hint from the live theme instead.
++            for widget in QApplication.topLevelWidgets():
++                theme = getattr(widget, "ui_theme", None)
++                if theme is not None:
++                    return theme != "light"
++            return True
++
 +        install_glass_popups(app)
-+        install_glass_dialogs(app)
++        install_glass_dialogs(app, dark=_glass_is_dark)
 +    except Exception:
 +        _log.exception("liquid glass unavailable")
  
