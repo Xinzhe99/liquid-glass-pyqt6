@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from liquid_glass._qt import QApplication, QColor, QDialog, QPalette
+from liquid_glass._qt import QApplication, QColor, QDialog, QPalette, QScrollArea
 from liquid_glass.dialogs import (
     _card_palette,
     _DialogInstaller,
@@ -44,6 +44,14 @@ class DialogThemeHintTest(unittest.TestCase):
         installer = _DialogInstaller(self.app, lambda: False)
         self.assertIs(installer._resolve_dark(), False)
         self.assertIsNone(_DialogInstaller(self.app, None)._resolve_dark())
+
+    def test_polish_clears_scroll_viewports(self) -> None:
+        dialog = QDialog()
+        self.addCleanup(dialog.deleteLater)
+        area = QScrollArea(dialog)
+        self.assertTrue(area.viewport().autoFillBackground())
+        polish_dialog(dialog)
+        self.assertFalse(area.viewport().autoFillBackground())
 
     def test_install_is_idempotent(self) -> None:
         self.assertIs(install_glass_dialogs(self.app), install_glass_dialogs(self.app))

@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ._qt import (
+    QAbstractScrollArea,
     QApplication,
     QColor,
     QDialog,
@@ -266,6 +267,12 @@ class _DialogFilter(QObject):
         return False
 
 
+def _clear_views(dialog: QDialog) -> None:
+    """Let the card show through scroll viewports, which auto-fill otherwise."""
+    for area in dialog.findChildren(QAbstractScrollArea):
+        area.viewport().setAutoFillBackground(False)
+
+
 def polish_dialog(
     dialog: QDialog,
     *,
@@ -300,6 +307,7 @@ def polish_dialog(
         window = dialog.palette().color(QPalette.ColorRole.Window)
         if (window.lightness() < 128) != dark:
             dialog.setPalette(_hinted_palette(dark))
+    _clear_views(dialog)
     if margin is None:
         margin = 0 if frameless else 8
     card = _DialogCard(dialog, margin=margin, radius=radius, shadow=margin > 0, dark=dark)
