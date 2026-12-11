@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
 - `polish_dialog(dialog, frameless=...)` and `install_glass_dialogs(app)`:
   rounded liquid-glass cards for any dialog, including Qt's built-in
   message, file, colour, font, input and progress dialogs.
+- `polish_dialog(..., dark=...)` and `install_glass_dialogs(app, dark=...)`:
+  a light/dark hint (or callable) for hosts whose palette does not follow
+  their stylesheet theme; the dialog palette is aligned so text stays
+  readable.
 - Gallery-style widget QSS: rounded pill menus and menu bars, rounded tab
   pills, glass group boxes, transparent tool/status bars, hairline headers,
   inset list rows, pill dialog buttons and gradient glass surfaces.
@@ -21,6 +25,7 @@ All notable changes to this project are documented here. The format follows
 
 - Light-theme controls get a white top highlight and a dark hairline rim
   instead of an invisible white-on-white border.
+- The gallery aurora is balanced between vivid and readable in both themes.
 
 ### Fixed
 
