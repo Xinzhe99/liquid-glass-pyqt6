@@ -195,6 +195,11 @@ class _LensGL(QOpenGLWidget):
             unit=unit, lens=lens, paint_back=None, paint_front=None,
             paints_back=False, paints_front=False, overlay=False,
             surface=(0.0, 0.0, 0.0),
+            # Light from the upper left tints the rim and adds a soft specular
+            # spot, the way the showcase's cards catch the backdrop light.
+            light_dir=(-0.45, -0.89),
+            light_mix=0.35,
+            light=(w * 0.25 / unit, h * 0.08 / unit, max(w, h) * 0.55 / unit, 0.12),
         )
 
     def paintGL(self) -> None:
