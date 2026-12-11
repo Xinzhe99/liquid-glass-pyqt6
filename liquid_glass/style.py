@@ -259,9 +259,9 @@ QLabel { background: transparent; color: %(text)s; }
 QLabel:disabled { color: %(muted)s; }
 QScrollArea { background: transparent; border: none; }
 /* ---- buttons ---- */
-QPushButton { background-color: %(well)s; border: 1px solid %(rim)s; border-radius: 8px; padding: 5px 14px; color: %(text)s; }
-QPushButton:hover { background-color: %(well_hover)s; }
-QPushButton:pressed { background-color: %(well_pressed)s; }
+QPushButton { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(well_hover)s, stop: 1 %(well)s); border: 1px solid %(rim)s; border-radius: 9px; padding: 5px 14px; color: %(text)s; }
+QPushButton:hover { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(well_pressed)s, stop: 1 %(well_hover)s); }
+QPushButton:pressed { background: %(well_pressed)s; }
 QPushButton:checked { background-color: %(accent_soft)s; border-color: %(accent)s; }
 QPushButton:focus { border-color: %(accent)s; }
 QPushButton:default { border-color: %(accent)s; }
@@ -271,13 +271,13 @@ QToolButton:hover { background-color: %(well_hover)s; border-color: %(rim_soft)s
 QToolButton:pressed, QToolButton:checked { background-color: %(accent_soft)s; border-color: %(accent)s; }
 QToolButton:disabled { color: %(muted)s; }
 /* ---- text entry ---- */
-QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox { background-color: %(well)s; border: 1px solid %(rim)s; border-radius: 8px; padding: 5px 9px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; }
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(well)s, stop: 1 %(well_pressed)s); border: 1px solid %(rim)s; border-radius: 9px; padding: 5px 9px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; }
 QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover { border-color: %(rim_strong)s; }
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: %(accent)s; }
 QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled { color: %(muted)s; }
 QTextEdit, QPlainTextEdit { padding: 7px; }
 /* ---- combo box ---- */
-QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }
 QComboBox QAbstractItemView { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 5px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; outline: 0; }
 QComboBox QAbstractItemView::item { min-height: 24px; padding: 2px 8px; border-radius: 6px; margin: 1px 3px; }
 QComboBox QAbstractItemView::item:hover { background-color: %(well_hover)s; }
