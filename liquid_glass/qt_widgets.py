@@ -598,7 +598,7 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
         p.fillRect(QRectF(r.x(), r.y(), r.width(), sheen_h), sheen)
         shade_h = max(1.0, r.height() * 0.35)
         shade = QLinearGradient(r.bottomLeft(), QPointF(r.left(), r.bottom() - shade_h))
-        shade.setColorAt(0.0, QColor(0, 0, 0, 46))
+        shade.setColorAt(0.0, QColor(0, 0, 0, 46 if dark else 24))
         shade.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.fillRect(QRectF(r.x(), r.bottom() - shade_h, r.width(), shade_h), shade)
         p.restore()
@@ -608,9 +608,16 @@ class LiquidGlassMixin(_MixinBase):  # type: ignore[misc,valid-type]
             rim_alpha = _scale_alpha(120, rim_mul) if accent_fill else _scale_alpha(110 if dark else 180, rim_mul)
             if rim_alpha > 0:
                 rim_grad = QLinearGradient(r.topLeft(), r.bottomLeft())
-                rim_grad.setColorAt(0.0, QColor(255, 255, 255, rim_alpha))
-                rim_grad.setColorAt(0.5, QColor(255, 255, 255, round(rim_alpha * 0.55)))
-                rim_grad.setColorAt(1.0, QColor(255, 255, 255, round(rim_alpha * 0.25)))
+                if dark or accent_fill:
+                    rim_grad.setColorAt(0.0, QColor(255, 255, 255, rim_alpha))
+                    rim_grad.setColorAt(0.5, QColor(255, 255, 255, round(rim_alpha * 0.55)))
+                    rim_grad.setColorAt(1.0, QColor(255, 255, 255, round(rim_alpha * 0.25)))
+                else:
+                    # Light glass: a white inner highlight on top and a dark
+                    # hairline below, like Apple's light controls.
+                    rim_grad.setColorAt(0.0, QColor(255, 255, 255, 230))
+                    rim_grad.setColorAt(0.5, QColor(0, 0, 0, 26))
+                    rim_grad.setColorAt(1.0, QColor(0, 0, 0, 52))
                 p.setPen(QPen(QBrush(rim_grad), 1.0))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 if self._prop("liquidCornerStyle") == "squircle" or get_default_corner_style() == "squircle":
