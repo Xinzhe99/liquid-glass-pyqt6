@@ -89,7 +89,7 @@ index 21993f81..3ed87d92 100644
  }}
  QPushButton#panelToggle {{
 diff --git a/ui/styles.py b/ui/styles.py
-index 48bac06c..823ec055 100644
+index 48bac06c..f1952790 100644
 --- a/ui/styles.py
 +++ b/ui/styles.py
 @@ -18,7 +18,7 @@ from __future__ import annotations
@@ -144,10 +144,21 @@ index 48bac06c..823ec055 100644
  }}
  QFrame#listCard QListWidget {{
      background: transparent;
-@@ -668,9 +670,120 @@ LIGHT_STYLE = build_stylesheet("light")
+@@ -668,9 +670,138 @@ LIGHT_STYLE = build_stylesheet("light")
  LIGHT_APP_STYLE = LIGHT_STYLE
  
  
++def _opaque(foreground: str, background: str, alpha: float) -> str:
++    """Opaque hex of ``foreground`` at ``alpha`` over ``background``."""
++    fg, bg = foreground.lstrip("#"), background.lstrip("#")
++    out = []
++    for i in (0, 2, 4):
++        f = int(fg[i:i + 2], 16)
++        b = int(bg[i:i + 2], 16)
++        out.append(round(f * alpha + b * (1.0 - alpha)))
++    return "#" + "".join(f"{value:02x}" for value in out)
++
++
 +def _gallery_layer(theme: str) -> str:
 +    """Liquid-glass popup layer appended after the generated sheet.
 +
@@ -161,6 +172,10 @@ index 48bac06c..823ec055 100644
 +    rim = rgba("#FFFFFF", 0.18) if dark else rgba("#000000", 0.16)
 +    hairline = rgba("#FFFFFF", 0.08) if dark else rgba("#000000", 0.08)
 +    card = rgba(t["surface"], 0.94 if dark else 0.90)
++    # Widgets the style paints from the palette show it through translucent
++    # QSS fills; in dark mode that palette is light, so opaque blends keep
++    # the surface dark without changing the composite colour.
++    group_card = _opaque(t["surface"], t["bg"], 0.6)
 +    return f"""
 +/* ---- liquid-glass popups ---- */
 +QMenuBar {{ background: transparent; border: none; padding: 2px 6px; }}
@@ -221,8 +236,11 @@ index 48bac06c..823ec055 100644
 +}}
 +QTabBar::tab:hover {{ background: {t['surfaceHover']}; color: {t['text']}; }}
 +QTabBar::tab:selected {{ background: {t['surfaceActive']}; border-color: {t['border']}; color: {t['text']}; }}
++QTabWidget::pane {{ border: none; background: transparent; }}
++QTabWidget > QStackedWidget {{ background: transparent; }}
++QCheckBox, QRadioButton {{ color: {t['text']}; }}
 +QGroupBox {{
-+    background-color: {rgba(t['surface'], 0.6)};
++    background-color: {group_card};
 +    border: 1px solid {t['border']};
 +    border-radius: 10px;
 +    margin-top: 12px;
