@@ -89,7 +89,7 @@ index 21993f81..3ed87d92 100644
  }}
  QPushButton#panelToggle {{
 diff --git a/ui/styles.py b/ui/styles.py
-index 48bac06c..f1952790 100644
+index 48bac06c..b7107b15 100644
 --- a/ui/styles.py
 +++ b/ui/styles.py
 @@ -18,7 +18,7 @@ from __future__ import annotations
@@ -144,7 +144,7 @@ index 48bac06c..f1952790 100644
  }}
  QFrame#listCard QListWidget {{
      background: transparent;
-@@ -668,9 +670,138 @@ LIGHT_STYLE = build_stylesheet("light")
+@@ -668,9 +670,140 @@ LIGHT_STYLE = build_stylesheet("light")
  LIGHT_APP_STYLE = LIGHT_STYLE
  
  
@@ -256,6 +256,8 @@ index 48bac06c..f1952790 100644
 +}}
 +QToolBar {{ background: transparent; border: none; spacing: 4px; padding: 4px; }}
 +QStatusBar {{ background: transparent; border-top: 1px solid {hairline}; }}
++QScrollArea {{ background: transparent; border: none; }}
++QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{ background: transparent; }}
 +QToolTip {{
 +    background-color: {card};
 +    color: {t['text']};
