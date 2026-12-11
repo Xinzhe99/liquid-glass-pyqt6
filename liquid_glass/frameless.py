@@ -310,7 +310,8 @@ class _TrafficLightButton(QPushButton):
         color = QColor(r, g, b, 110 if not self.isEnabled() else 255)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(color)
-        p.drawEllipse(QRectF(self.rect()).adjusted(1, 1, -1, -1))
+        side = max(2.0, min(self.width(), self.height()) - 2.0)
+        p.drawEllipse(QRectF((self.width() - side) / 2.0, (self.height() - side) / 2.0, side, side))
         if (self._hovered or self.isDown()) and self.isEnabled():
             p.setPen(QPen(QColor(0, 0, 0, 170), 1.2))
             f = p.font()
