@@ -279,7 +279,8 @@ QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabl
 QTextEdit, QPlainTextEdit { padding: 7px; }
 /* ---- combo box ---- */
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border: none; background: transparent; }
-QComboBox QAbstractItemView { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 5px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; outline: 0; }
+QComboBoxPrivateContainer { background: transparent; border: none; margin: 6px; }
+QComboBox QAbstractItemView { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 5px; color: %(text)s; outline: 0; }
 QComboBox QAbstractItemView::item { min-height: 24px; padding: 2px 8px; border-radius: 6px; margin: 1px 3px; }
 QComboBox QAbstractItemView::item:hover { background-color: %(well_hover)s; }
 QComboBox QAbstractItemView::item:selected { background-color: %(accent)s; color: %(on_accent)s; }
@@ -515,12 +516,11 @@ _PREV_STYLES: dict[int, str | None] = {}
 
 
 class _PopupTranslucency(QObject):
-    """Makes popup menus translucent so the QSS rounded glass corners show."""
+    """Makes popup menus and combo popups translucent so rounded glass corners show."""
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
-        if (
-            event.type() == QEvent.Type.Show
-            and isinstance(obj, QMenu)
+        if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and (
+            isinstance(obj, QMenu) or obj.metaObject().className() == "QComboBoxPrivateContainer"
         ):
             obj.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
             obj.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
