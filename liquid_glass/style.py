@@ -315,12 +315,12 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; bac
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
 /* ---- tabs ---- */
 QTabWidget::pane { border: 1px solid %(rim)s; border-radius: 10px; background: %(well)s; top: -1px; }
-QTabBar::tab { background: transparent; color: %(muted)s; border: 1px solid transparent; border-top-left-radius: 8px; border-top-right-radius: 8px; padding: 6px 14px; margin-right: 2px; }
+QTabBar::tab { background: transparent; color: %(muted)s; border: 1px solid transparent; border-radius: 8px; padding: 6px 14px; margin: 2px; }
 QTabBar::tab:hover { background: %(well_hover)s; color: %(text)s; }
 QTabBar::tab:selected { background: %(well_pressed)s; border-color: %(rim)s; color: %(text)s; }
 QTabBar::tab:disabled { color: %(muted)s; }
 /* ---- group boxes ---- */
-QGroupBox { background: transparent; border: 1px solid %(rim)s; border-radius: 10px; margin-top: 12px; padding: 14px 8px 8px 8px; font-weight: bold; }
+QGroupBox { background-color: %(well)s; border: 1px solid %(rim)s; border-radius: 10px; margin-top: 12px; padding: 14px 8px 8px 8px; font-weight: bold; }
 QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; padding: 0 4px; color: %(text)s; }
 /* ---- menus ---- */
 QMenuBar { background: transparent; color: %(text)s; border: none; padding: 2px 4px; }
@@ -335,9 +335,9 @@ QMenu::separator { height: 1px; background: %(rim_soft)s; margin: 5px 10px; }
 QMenu::indicator { width: 14px; height: 14px; margin-left: 8px; }
 QMenu::icon { margin-left: 8px; }
 /* ---- tool and status bars ---- */
-QToolBar { background-color: %(surface)s; border: none; border-bottom: 1px solid %(rim_soft)s; spacing: 4px; padding: 4px; }
+QToolBar { background: transparent; border: none; spacing: 4px; padding: 4px; }
 QToolBar::separator { width: 1px; background: %(rim_soft)s; margin: 4px 6px; }
-QStatusBar { background-color: %(surface)s; color: %(muted)s; border-top: 1px solid %(rim_soft)s; }
+QStatusBar { background: transparent; color: %(muted)s; border-top: 1px solid %(rim_soft)s; }
 QStatusBar::item { border: none; }
 QSplitter::handle { background: %(rim_soft)s; }
 QSplitter::handle:horizontal { width: 1px; }
@@ -345,18 +345,19 @@ QSplitter::handle:vertical { height: 1px; }
 QSplitter::handle:hover { background: %(accent)s; }
 /* ---- item views ---- */
 QListWidget, QListView, QTreeView, QTableView, QColumnView { background-color: %(well)s; alternate-background-color: %(well_hover)s; border: 1px solid %(rim)s; border-radius: 10px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; padding: 4px; }
-QListWidget::item, QListView::item, QTreeView::item, QTableView::item { padding: 4px 6px; border-radius: 5px; }
+QListWidget::item, QListView::item { padding: 5px 8px; border-radius: 6px; margin: 1px 3px; }
+QTreeView::item, QTableView::item { padding: 4px 6px; border-radius: 5px; }
 QListWidget::item:hover, QListView::item:hover, QTreeView::item:hover, QTableView::item:hover { background: %(well_hover)s; }
 QListWidget::item:selected, QListView::item:selected, QTreeView::item:selected, QTableView::item:selected { background: %(accent)s; color: %(on_accent)s; }
 QListWidget::item:disabled, QListView::item:disabled, QTreeView::item:disabled, QTableView::item:disabled { color: %(muted)s; }
 /* ---- headers ---- */
 QHeaderView { background: transparent; border: none; }
-QHeaderView::section { background-color: %(well)s; color: %(muted)s; border: none; border-right: 1px solid %(rim_soft)s; border-bottom: 1px solid %(rim_soft)s; padding: 5px 8px; }
+QHeaderView::section { background: transparent; color: %(muted)s; border: none; border-bottom: 1px solid %(rim_soft)s; padding: 6px 8px; }
 QHeaderView::section:hover { background-color: %(well_hover)s; color: %(text)s; }
 QHeaderView::section:checked { background-color: %(accent_soft)s; }
 QTableCornerButton::section { background-color: %(well)s; border: 1px solid %(rim_soft)s; }
 /* ---- tooltips and dialogs ---- */
-QToolTip { background-color: %(menu_bg)s; color: %(text)s; border: 1px solid %(rim)s; border-radius: 6px; padding: 5px 8px; }
+QToolTip { background-color: %(menu_bg)s; color: %(text)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 6px 10px; }
 QDialogButtonBox { background: transparent; }
 QDialogButtonBox QPushButton { min-width: 78px; }
 QMessageBox { background-color: %(surface)s; }
