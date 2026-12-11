@@ -720,17 +720,17 @@ class _BackdropPainter(QObject):
     def _paint_texture(self, painter: QPainter, rect: QRectF) -> None:
         """Faint grid plus vignette: the gallery's structured backdrop."""
         dark = self._base is None or self._base.lightness() < 128
-        grid = QColor(255, 255, 255, 12) if dark else QColor(0, 0, 0, 14)
-        painter.setPen(QPen(grid, 1))
-        step = 48.0
-        x = rect.x()
-        while x < rect.right():
-            painter.drawLine(QPointF(x, rect.y()), QPointF(x, rect.bottom()))
-            x += step
-        y = rect.y()
-        while y < rect.bottom():
-            painter.drawLine(QPointF(rect.x(), y), QPointF(rect.right(), y))
-            y += step
+        if dark:
+            painter.setPen(QPen(QColor(255, 255, 255, 12), 1))
+            step = 48.0
+            x = rect.x()
+            while x < rect.right():
+                painter.drawLine(QPointF(x, rect.y()), QPointF(x, rect.bottom()))
+                x += step
+            y = rect.y()
+            while y < rect.bottom():
+                painter.drawLine(QPointF(rect.x(), y), QPointF(rect.right(), y))
+                y += step
         shade = QColor(0, 0, 0, 70 if dark else 30)
         clear = QColor(shade)
         clear.setAlpha(0)
@@ -784,7 +784,7 @@ def glass_backdrop(
             blob_colors = (accent_color, QColor("#a855f7"), QColor("#14b8a6"), QColor("#f0824d"))
         elif pattern == "gallery":
             # Apple-style light vibrancy: a pastel mesh, never a flat white page.
-            blob_colors = (QColor("#a9c8ff"), QColor("#e3b8ff"), QColor("#a8f0e0"), QColor("#ffd9b0"))
+            blob_colors = (QColor("#dce7f8"), QColor("#ecdcf6"), QColor("#dcf2ec"), QColor("#f6e8da"))
         else:
             blob_colors = (accent_color, _mix(accent_color, QColor("#35d0ba"), 0.6),
                            _mix(accent_color, QColor("#ffd166"), 0.6))
@@ -798,7 +798,7 @@ def glass_backdrop(
                 if gallery
                 else surface
             ),
-            blob_alpha=(238 if dark else 228) if gallery else 238,
+            blob_alpha=(238 if dark else 140) if gallery else 238,
         )
     else:
         stops = colors or (
