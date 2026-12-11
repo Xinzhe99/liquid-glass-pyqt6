@@ -259,12 +259,13 @@ QLabel { background: transparent; color: %(text)s; }
 QLabel:disabled { color: %(muted)s; }
 QScrollArea { background: transparent; border: none; }
 /* ---- buttons ---- */
-QPushButton { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(well_hover)s, stop: 1 %(well)s); border: 1px solid %(rim)s; border-radius: 9px; padding: 5px 14px; color: %(text)s; }
+QPushButton { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(well_hover)s, stop: 1 %(well)s); border: 1px solid %(rim)s; border-top-color: %(rim_strong)s; border-radius: 10px; padding: 6px 16px; color: %(text)s; }
 QPushButton:hover { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(well_pressed)s, stop: 1 %(well_hover)s); }
-QPushButton:pressed { background: %(well_pressed)s; }
+QPushButton:pressed { background: %(well_pressed)s; border-top-color: %(rim)s; }
 QPushButton:checked { background-color: %(accent_soft)s; border-color: %(accent)s; }
+QPushButton:default { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(accent)s, stop: 1 %(accent_deep)s); color: %(on_accent)s; border-color: %(accent_deep)s; border-top-color: %(accent)s; }
+QPushButton:default:hover { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %(accent)s, stop: 1 %(accent)s); }
 QPushButton:focus { border-color: %(accent)s; }
-QPushButton:default { border-color: %(accent)s; }
 QPushButton:disabled { background-color: %(well)s; border-color: %(rim_soft)s; color: %(muted)s; }
 QToolButton { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 4px; color: %(text)s; }
 QToolButton:hover { background-color: %(well_hover)s; border-color: %(rim_soft)s; }
@@ -360,6 +361,8 @@ QTableCornerButton::section { background-color: %(well)s; border: 1px solid %(ri
 QToolTip { background-color: %(menu_bg)s; color: %(text)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 6px 10px; }
 QDialogButtonBox { background: transparent; }
 QDialogButtonBox QPushButton { min-width: 78px; }
+QDialog QPushButton { border-radius: 12px; padding: 5px 18px; }
+QDialog QLineEdit, QDialog QComboBox, QDialog QSpinBox, QDialog QDoubleSpinBox { border-radius: 10px; padding: 6px 10px; }
 QMessageBox { background-color: %(surface)s; }
 QMessageBox QLabel { color: %(text)s; }
 QMessageBox QPushButton { min-width: 78px; }

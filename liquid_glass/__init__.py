@@ -35,6 +35,7 @@ from .controls import (
     GlassTabs,
 )
 from .data_views import LiquidHeaderView, LiquidItemDelegate, LiquidOverlayScrollBar
+from .dialogs import install_glass_dialogs, polish_dialog
 from .extras import GlassAccordion, GlassActionButton, GlassDateReel, GlassToaster
 from .fields import GlassScrollBar, GlassSpinBox
 from .frameless import (
@@ -305,9 +306,11 @@ __all__ = [
     "glass_palette",
     "glass_qss",
     "install_frameless_window",
+    "install_glass_dialogs",
     "install_liquid_glass",
     "is_reduced_motion",
     "lerp",
+    "polish_dialog",
     "register_theme",
     "remove_glass",
     "render_offscreen",
