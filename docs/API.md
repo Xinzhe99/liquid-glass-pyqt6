@@ -140,14 +140,15 @@ is an ordinary frameless `QMainWindow`.
 ```python
 polish_dialog(dialog, frameless=True, radius=18)   # one dialog -> glass card
 install_glass_dialogs(app)                         # every dialog, once
+install_glass_popups(app)                          # rounded menu/combo popups
 ```
 
 `polish_dialog` paints a rounded liquid-glass card behind a dialog's content
 without touching its layout, so it is safe for Qt's built-in dialogs
 (`QMessageBox`, `QFileDialog`, `QColorDialog`, `QFontDialog`,
 `QInputDialog`, `QProgressDialog`). With `frameless=True` the native frame is
-replaced by a translucent rounded window that can be dragged by its card; Esc
-and the dialog's own buttons keep working. With the default
+replaced by a translucent rounded window that can be dragged by its card and
+resized from its edges; Esc and the dialog's own buttons keep working. With the default
 `frameless=False` the native title bar is kept and the card is drawn inset.
 
 `install_glass_dialogs(app)` installs an application-wide filter that

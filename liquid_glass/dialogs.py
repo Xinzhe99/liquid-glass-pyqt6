@@ -22,6 +22,7 @@ from ._qt import (
     QPainter,
     QPainterPath,
     QPen,
+    QPoint,
     QPointF,
     QRectF,
     Qt,
@@ -149,6 +150,35 @@ class _DialogFilter(QObject):
         self._card = card
         self._frameless = frameless
 
+    _EDGE = 6
+
+    def _edge_at(self, pos: QPoint) -> Qt.Edge:
+        rect = self._dialog.rect()
+        edges = Qt.Edge(0)
+        if pos.x() <= rect.left() + self._EDGE:
+            edges |= Qt.Edge.LeftEdge
+        elif pos.x() >= rect.right() - self._EDGE:
+            edges |= Qt.Edge.RightEdge
+        if pos.y() <= rect.top() + self._EDGE:
+            edges |= Qt.Edge.TopEdge
+        elif pos.y() >= rect.bottom() - self._EDGE:
+            edges |= Qt.Edge.BottomEdge
+        return edges
+
+    @staticmethod
+    def _cursor_for(edges: Qt.Edge) -> Qt.CursorShape:
+        left = bool(edges & Qt.Edge.LeftEdge)
+        right = bool(edges & Qt.Edge.RightEdge)
+        top = bool(edges & Qt.Edge.TopEdge)
+        bottom = bool(edges & Qt.Edge.BottomEdge)
+        if (left and top) or (right and bottom):
+            return Qt.CursorShape.SizeFDiagCursor
+        if (right and top) or (left and bottom):
+            return Qt.CursorShape.SizeBDiagCursor
+        if left or right:
+            return Qt.CursorShape.SizeHorCursor
+        return Qt.CursorShape.SizeVerCursor
+
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         kind = event.type()
         if obj is not self._dialog:
@@ -159,13 +189,25 @@ class _DialogFilter(QObject):
             self._card.show()
         elif kind == QEvent.Type.ChildAdded:
             self._card.lower()
+        elif self._frameless and kind == QEvent.Type.MouseMove and not event.buttons():
+            edges = self._edge_at(event.position().toPoint())
+            if edges:
+                self._dialog.setCursor(self._cursor_for(edges))
+            else:
+                self._dialog.unsetCursor()
         elif (
-            kind == QEvent.Type.MouseButtonPress
-            and self._frameless
+            self._frameless
+            and kind == QEvent.Type.MouseButtonPress
             and event.button() == Qt.MouseButton.LeftButton
         ):
             handle = self._dialog.windowHandle()
-            if handle is not None and hasattr(handle, "startSystemMove"):
+            if handle is None:
+                return False
+            edges = self._edge_at(event.position().toPoint())
+            if edges and hasattr(handle, "startSystemResize"):
+                handle.startSystemResize(edges)
+                return True
+            if hasattr(handle, "startSystemMove"):
                 handle.startSystemMove()
                 return True
         return False
@@ -195,6 +237,7 @@ def polish_dialog(
         dialog.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         dialog.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         dialog.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        dialog.setMouseTracking(True)
     if margin is None:
         margin = 0 if frameless else 8
     card = _DialogCard(dialog, margin=margin, radius=radius, shadow=margin > 0)

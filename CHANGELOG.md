@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `install_glass_popups(app)`: translucent popup windows for rounded menu
+  and combo cards when the host keeps its own stylesheet.
 - `polish_dialog(dialog, frameless=...)` and `install_glass_dialogs(app)`:
   rounded liquid-glass cards for any dialog, including Qt's built-in
   message, file, colour, font, input and progress dialogs.

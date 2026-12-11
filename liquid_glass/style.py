@@ -530,6 +530,23 @@ class _PopupTranslucency(QObject):
 _POPUP_FILTERS: dict[int, _PopupTranslucency] = {}
 
 
+def install_glass_popups(app: QApplication | None = None) -> QObject:
+    """Make popup menus and combo popups translucent so rounded glass corners
+    show (opt-in, idempotent). :func:`apply_glass` installs this already; call
+    it directly when the host keeps its own stylesheet."""
+    if app is None:
+        app = QApplication.instance()
+    if not isinstance(app, QApplication):
+        raise TypeError("install_glass_popups() needs a QApplication")
+    existing = _POPUP_FILTERS.get(id(app))
+    if existing is not None and qt_object_alive(existing):
+        return existing
+    popup_filter = _PopupTranslucency(app)
+    app.installEventFilter(popup_filter)
+    _POPUP_FILTERS[id(app)] = popup_filter
+    return popup_filter
+
+
 def _style_key(style: QStyle | None) -> str | None:
     """QStyleFactory key matching ``style``'s class, for restoring it later."""
     if style is None:
@@ -593,10 +610,7 @@ def apply_glass(
             style = GlassStyle(live, resolved_theme, tokens, accent_color)
             app.setProperty(_STYLE_PROPERTY, style)
             app.setStyle(style)
-        if id(app) not in _POPUP_FILTERS:
-            popup_filter = _PopupTranslucency(app)
-            app.installEventFilter(popup_filter)
-            _POPUP_FILTERS[id(app)] = popup_filter
+        install_glass_popups(app)
     if target.palette() != palette:
         target.setPalette(palette)
     if own_stylesheet and target.styleSheet() != sheet:

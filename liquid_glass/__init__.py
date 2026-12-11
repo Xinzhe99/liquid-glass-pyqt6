@@ -152,7 +152,15 @@ from .runtime import (
     set_backend,
 )
 from .scene import GlassScene, request_glass_surface_format
-from .style import GlassStyle, apply_glass, glass_backdrop, glass_palette, glass_qss, remove_glass
+from .style import (
+    GlassStyle,
+    apply_glass,
+    glass_backdrop,
+    glass_palette,
+    glass_qss,
+    install_glass_popups,
+    remove_glass,
+)
 from .surface import GlassSurface
 from .tables import GlassTable
 from .text import GlassTextEdit
@@ -307,6 +315,7 @@ __all__ = [
     "glass_qss",
     "install_frameless_window",
     "install_glass_dialogs",
+    "install_glass_popups",
     "install_liquid_glass",
     "is_reduced_motion",
     "lerp",
