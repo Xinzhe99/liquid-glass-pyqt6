@@ -779,9 +779,10 @@ def glass_backdrop(
     if pattern in ("aurora", "gallery"):
         gallery = pattern == "gallery"
         blob_colors = colors or (
-            accent_color,
-            _mix(accent_color, QColor("#35d0ba"), 0.6),
-            _mix(accent_color, QColor("#ffd166"), 0.6),
+            (accent_color, QColor("#a855f7"), QColor("#14b8a6"), QColor("#f0824d"))
+            if pattern == "gallery"
+            else (accent_color, _mix(accent_color, QColor("#35d0ba"), 0.6),
+                  _mix(accent_color, QColor("#ffd166"), 0.6))
         )
         painter = _BackdropPainter(
             widget, [], angle, pattern=pattern,
