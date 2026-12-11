@@ -89,7 +89,7 @@ index 21993f81..3ed87d92 100644
  }}
  QPushButton#panelToggle {{
 diff --git a/ui/styles.py b/ui/styles.py
-index 48bac06c..a3a728fd 100644
+index 48bac06c..823ec055 100644
 --- a/ui/styles.py
 +++ b/ui/styles.py
 @@ -18,7 +18,7 @@ from __future__ import annotations
@@ -158,9 +158,9 @@ index 48bac06c..a3a728fd 100644
 +    """
 +    t = palette(theme)
 +    dark = theme != "light"
-+    rim = rgba("#FFFFFF", 0.18 if dark else 0.55)
-+    hairline = rgba("#FFFFFF", 0.08 if dark else 0.16)
-+    card = rgba(t["surface"], 0.94)
++    rim = rgba("#FFFFFF", 0.18) if dark else rgba("#000000", 0.16)
++    hairline = rgba("#FFFFFF", 0.08) if dark else rgba("#000000", 0.08)
++    card = rgba(t["surface"], 0.94 if dark else 0.90)
 +    return f"""
 +/* ---- liquid-glass popups ---- */
 +QMenuBar {{ background: transparent; border: none; padding: 2px 6px; }}
