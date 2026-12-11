@@ -278,8 +278,8 @@ QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled, QSpinBox:disabl
 QTextEdit, QPlainTextEdit { padding: 7px; }
 /* ---- combo box ---- */
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 20px; }
-QComboBox QAbstractItemView { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 8px; padding: 4px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; }
-QComboBox QAbstractItemView::item { min-height: 22px; padding: 2px 6px; border-radius: 5px; }
+QComboBox QAbstractItemView { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 5px; color: %(text)s; selection-background-color: %(accent)s; selection-color: %(on_accent)s; outline: 0; }
+QComboBox QAbstractItemView::item { min-height: 24px; padding: 2px 8px; border-radius: 6px; margin: 1px 3px; }
 QComboBox QAbstractItemView::item:hover { background-color: %(well_hover)s; }
 QComboBox QAbstractItemView::item:selected { background-color: %(accent)s; color: %(on_accent)s; }
 /* ---- spin boxes ---- */
@@ -323,17 +323,17 @@ QTabBar::tab:disabled { color: %(muted)s; }
 QGroupBox { background: transparent; border: 1px solid %(rim)s; border-radius: 10px; margin-top: 12px; padding: 14px 8px 8px 8px; font-weight: bold; }
 QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; padding: 0 4px; color: %(text)s; }
 /* ---- menus ---- */
-QMenuBar { background-color: %(surface)s; color: %(text)s; border-bottom: 1px solid %(rim_soft)s; }
+QMenuBar { background: transparent; color: %(text)s; border: none; padding: 2px 4px; }
 QMenuBar::item { background: transparent; padding: 5px 10px; border-radius: 6px; }
 QMenuBar::item:selected { background: %(well_hover)s; }
 QMenuBar::item:pressed { background: %(accent_soft)s; }
-QMenu { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 10px; padding: 6px; color: %(text)s; }
-QMenu::item { background: transparent; padding: 6px 26px 6px 22px; border-radius: 6px; }
+QMenu { background-color: %(menu_bg)s; border: 1px solid %(rim)s; border-radius: 12px; padding: 6px; color: %(text)s; }
+QMenu::item { background: transparent; padding: 6px 28px 6px 24px; border-radius: 7px; margin: 1px 4px; }
 QMenu::item:selected { background-color: %(accent)s; color: %(on_accent)s; }
 QMenu::item:disabled { color: %(muted)s; }
-QMenu::separator { height: 1px; background: %(rim_soft)s; margin: 5px 8px; }
-QMenu::indicator { width: 14px; height: 14px; }
-QMenu::icon { margin-left: 6px; }
+QMenu::separator { height: 1px; background: %(rim_soft)s; margin: 5px 10px; }
+QMenu::indicator { width: 14px; height: 14px; margin-left: 8px; }
+QMenu::icon { margin-left: 8px; }
 /* ---- tool and status bars ---- */
 QToolBar { background-color: %(surface)s; border: none; border-bottom: 1px solid %(rim_soft)s; spacing: 4px; padding: 4px; }
 QToolBar::separator { width: 1px; background: %(rim_soft)s; margin: 4px 6px; }
@@ -828,11 +828,11 @@ _MATERIAL_QSS = """\
 QMainWindow { background: transparent; }
 QDialog { background-color: %(dialog_bg)s; }
 QMainWindow > QWidget, QDialog > QWidget { background: transparent; }
-QMainWindow > QMenuBar { background-color: %(menu_bg)s; }
+QMainWindow > QMenuBar { background: transparent; }
 QMenu, QToolTip {
     background-color: %(menu_bg)s;
     border: 1px solid %(rim)s;
-    border-radius: 8px;
+    border-radius: 12px;
 }
 QStatusBar { background-color: %(status)s; }
 QSplitter::handle { background-color: %(handle)s; }
