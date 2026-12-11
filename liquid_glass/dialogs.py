@@ -11,6 +11,7 @@ with a single call.
 """
 
 from __future__ import annotations
+
 from collections.abc import Callable
 
 from ._qt import (

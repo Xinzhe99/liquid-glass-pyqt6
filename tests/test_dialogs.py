@@ -6,6 +6,7 @@ import unittest
 from liquid_glass._qt import QApplication, QColor, QDialog, QPalette
 from liquid_glass.dialogs import (
     _card_palette,
+    _DialogInstaller,
     install_glass_dialogs,
     polish_dialog,
 )
