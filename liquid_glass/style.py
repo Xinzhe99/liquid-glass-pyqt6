@@ -822,7 +822,7 @@ def glass_backdrop(
             widget, [], angle, pattern=pattern,
             blobs=parsed,
             base=base,
-            blob_alpha=(168 if dark else 120) if gallery else 238,
+            blob_alpha=(168 if dark else 140) if gallery else 238,
         )
     else:
         stops = colors or (
