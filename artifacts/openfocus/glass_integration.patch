@@ -1,0 +1,259 @@
+diff --git a/main.py b/main.py
+index cf9b5182..d75134d8 100644
+--- a/main.py
++++ b/main.py
+@@ -3642,6 +3642,18 @@ class OpenFocus(QMainWindow):
+                 # with the language and mis-matched after a switch.
+                 act.setChecked(act.data() == theme)
+ 
++        # ---- Liquid Glass backdrop and chrome ----
++        try:
++            from liquid_glass import glass_backdrop, install_frameless_window
++            from utils.design_tokens import palette as _palette
++
++            glass_backdrop(self, theme, _palette(theme)["accent"], pattern="gallery")
++            bar = install_frameless_window(self, title="OpenFocus", theme=theme, traffic_lights=False)
++            if bar is not None:
++                bar.apply_theme(theme != "light")
++        except Exception:
++            pass
++
+     def _enable_dark_title_bar(self, dark: bool = True):
+         """Windows: paint the native title bar dark/light to match the theme."""
+         if sys.platform != "win32":
+@@ -4379,6 +4391,14 @@ class OpenFocus(QMainWindow):
+ if __name__ == "__main__":
+ 
+     app = OpenFocusApplication(sys.argv)
++    # ---- Liquid Glass: unified popup + dialog material ----
++    try:
++        from liquid_glass import install_glass_dialogs, install_glass_popups
++
++        install_glass_popups(app)
++        install_glass_dialogs(app)
++    except Exception:
++        _log.exception("liquid glass unavailable")
+ 
+     # ---- Single-instance guard ----
+     # A second launch forwards its file arguments to the running instance
+diff --git a/ui/image_panels.py b/ui/image_panels.py
+index 21993f81..3ed87d92 100644
+--- a/ui/image_panels.py
++++ b/ui/image_panels.py
+@@ -19,16 +19,16 @@ from widgets.magnifier_label import MagnifierLabel
+ from widgets.sharpness_curve import SharpnessCurveWidget
+ from widgets.wipe_compare import WipeCompareWidget
+ from locales import trans
+-from utils.design_tokens import RADIUS, SPACE, WEIGHT, palette
++from utils.design_tokens import RADIUS, SPACE, WEIGHT, palette, rgba
+ 
+ 
+ def _panel_qss(theme: str) -> str:
+     """Title bar, canvas and control bar for one image panel."""
+     t = palette(theme)
+     return f"""
+-QWidget#panelRoot {{ background-color: {t['bg']}; }}
++QWidget#panelRoot {{ background-color: {rgba(t['bg'], 0.35)}; }}
+ QLabel#panelTitle {{
+-    background-color: {t['surface']};
++    background-color: {rgba(t['surface'], 0.55)};
+     color: {t['textMuted']};
+     border-bottom: 1px solid {t['border']};
+     font-size: 9pt;
+@@ -36,15 +36,15 @@ QLabel#panelTitle {{
+     padding-left: {SPACE['md']}px;
+ }}
+ QLabel#panelCanvas, QLabel#panelCanvasHint {{
+-    background-color: {t['canvas']};
++    background-color: {rgba(t['canvas'], 0.35)};
+     color: {t['textFaint']};
+ }}
+ QWidget#panelTitleBar {{
+-    background-color: {t['surface']};
++    background-color: {rgba(t['surface'], 0.55)};
+     border-bottom: 1px solid {t['border']};
+ }}
+ QWidget#panelControlBar {{
+-    background-color: {t['surface']};
++    background-color: {rgba(t['surface'], 0.55)};
+     border-top: 1px solid {t['border']};
+ }}
+ QPushButton#panelToggle {{
+diff --git a/ui/styles.py b/ui/styles.py
+index 48bac06c..a3a728fd 100644
+--- a/ui/styles.py
++++ b/ui/styles.py
+@@ -18,7 +18,7 @@ from __future__ import annotations
+ 
+ from typing import Dict
+ 
+-from utils.design_tokens import FONT, RADIUS, SPACE, WEIGHT, palette
++from utils.design_tokens import FONT, RADIUS, SPACE, WEIGHT, palette, rgba
+ 
+ 
+ def _asset_url(name: str) -> str:
+@@ -146,8 +146,9 @@ QWidget {{
+     font-size: {f['body']}pt;
+     background: transparent;
+ }}
+-QMainWindow, QDialog {{ background-color: {t['bg']}; }}
+-QMainWindow > QWidget {{ background-color: {t['bg']}; }}
++QMainWindow {{ background: transparent; }}
++QMainWindow > QWidget {{ background: transparent; }}
++QDialog {{ background-color: {t['bg']}; }}
+ 
+ QToolTip {{
+     background-color: {t['surface']};
+@@ -589,7 +590,7 @@ QFrame#card {{
+     border-radius: {r['md']}px;
+ }}
+ QFrame#rightPanel {{
+-    background-color: {t['surface']};
++    background-color: {rgba(t['surface'], 0.55)};
+     border-left: 1px solid {t['border']};
+ }}
+ QWidget#dialogButtonBar {{
+@@ -597,7 +598,7 @@ QWidget#dialogButtonBar {{
+     border-top: 1px solid {t['border']};
+ }}
+ QFrame#statusPanel {{
+-    background-color: {t['surfaceSunken']};
++    background-color: {rgba(t['surfaceSunken'], 0.6)};
+     border-top: 1px solid {t['border']};
+ }}
+ QFrame#statusPanel QLabel {{
+@@ -625,9 +626,10 @@ QPushButton#secondaryButton:disabled {{
+    beneath its viewport, so a QSS border on the list itself never shows. The
+    card carries the border/radius, the list stays transparent. */
+ QFrame#listCard {{
+-    background-color: {t['surface']};
++    background-color: {rgba(t['surface'], 0.5)};
+     border: 1px solid {t['borderStrong']};
+-    border-radius: {r['sm']}px;
++    border-top-color: {rgba('#FFFFFF', 0.22)};
++    border-radius: 10px;
+ }}
+ QFrame#listCard QListWidget {{
+     background: transparent;
+@@ -668,9 +670,120 @@ LIGHT_STYLE = build_stylesheet("light")
+ LIGHT_APP_STYLE = LIGHT_STYLE
+ 
+ 
++def _gallery_layer(theme: str) -> str:
++    """Liquid-glass popup layer appended after the generated sheet.
++
++    Rounded translucent menus and combo popups with inset pill rows; the
++    popup windows are made translucent by
++    ``liquid_glass.install_glass_popups()``. Colours come from the app palette
++    so the layer follows both themes.
++    """
++    t = palette(theme)
++    dark = theme != "light"
++    rim = rgba("#FFFFFF", 0.18 if dark else 0.55)
++    hairline = rgba("#FFFFFF", 0.08 if dark else 0.16)
++    card = rgba(t["surface"], 0.94)
++    return f"""
++/* ---- liquid-glass popups ---- */
++QMenuBar {{ background: transparent; border: none; padding: 2px 6px; }}
++QMenuBar::item {{ background: transparent; padding: 5px 10px; border-radius: {RADIUS['sm']}px; }}
++QMenuBar::item:selected {{ background-color: {t['surfaceHover']}; }}
++QMenu {{
++    background-color: {card};
++    border: 1px solid {rim};
++    border-radius: 12px;
++    padding: 6px;
++}}
++QMenu::item {{
++    background: transparent;
++    padding: 6px 26px 6px 18px;
++    border-radius: 7px;
++    margin: 1px 4px;
++}}
++QMenu::item:selected {{ background-color: {t['accentSoft']}; color: {t['accentSoftText']}; }}
++QMenu::separator {{ height: 1px; background-color: {hairline}; margin: 5px 10px; }}
++QComboBox QAbstractItemView {{
++    background-color: {card};
++    border: 1px solid {rim};
++    border-radius: 10px;
++    padding: 5px;
++}}
++QComboBox QAbstractItemView::item {{ min-height: 24px; padding: 2px 8px; border-radius: 6px; margin: 1px 3px; }}
++QComboBox QAbstractItemView::item:selected {{ background-color: {t['accentSoft']}; color: {t['accentSoftText']}; }}
++/* ---- liquid-glass widgets ---- */
++QPushButton {{
++    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 {t['surfaceHover']}, stop: 1 {t['surface']});
++    border: 1px solid {t['border']};
++    border-top-color: {rim};
++    border-radius: 9px;
++    padding: 6px 16px;
++    color: {t['text']};
++}}
++QPushButton:hover {{ background: {t['surfaceActive']}; }}
++QPushButton:pressed {{ background: {t['surfaceActive']}; border-top-color: {t['border']}; }}
++QPushButton:default {{
++    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 {t['accent']}, stop: 1 {t['accentPressed']});
++    color: {t['textOnAccent']};
++    border-color: {t['accentPressed']};
++    border-top-color: {t['accentHover']};
++}}
++QLineEdit, QComboBox, QAbstractSpinBox {{
++    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 {t['controlBg']}, stop: 1 {t['surfaceSunken']});
++    border: 1px solid {t['controlBorder']};
++    border-radius: 9px;
++    padding: 5px 9px;
++}}
++QTabBar::tab {{
++    background: transparent;
++    color: {t['textMuted']};
++    border: 1px solid transparent;
++    border-radius: 8px;
++    padding: 6px 14px;
++    margin: 2px;
++}}
++QTabBar::tab:hover {{ background: {t['surfaceHover']}; color: {t['text']}; }}
++QTabBar::tab:selected {{ background: {t['surfaceActive']}; border-color: {t['border']}; color: {t['text']}; }}
++QGroupBox {{
++    background-color: {rgba(t['surface'], 0.6)};
++    border: 1px solid {t['border']};
++    border-radius: 10px;
++    margin-top: 12px;
++    padding: 14px 8px 8px 8px;
++}}
++QHeaderView {{ background: transparent; border: none; }}
++QHeaderView::section {{
++    background: transparent;
++    color: {t['textMuted']};
++    border: none;
++    border-bottom: 1px solid {hairline};
++    padding: 6px 8px;
++}}
++QToolBar {{ background: transparent; border: none; spacing: 4px; padding: 4px; }}
++QStatusBar {{ background: transparent; border-top: 1px solid {hairline}; }}
++QToolTip {{
++    background-color: {card};
++    color: {t['text']};
++    border: 1px solid {rim};
++    border-radius: 10px;
++    padding: 6px 10px;
++}}
++QScrollBar:vertical {{ width: 11px; margin: 2px; background: transparent; }}
++QScrollBar::handle:vertical {{ background: {rgba(t['textMuted'], 0.35)}; border-radius: 4px; min-height: 24px; }}
++QScrollBar::handle:vertical:hover {{ background: {rgba(t['textMuted'], 0.55)}; }}
++QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
++QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
++QScrollBar:horizontal {{ height: 11px; margin: 2px; background: transparent; }}
++QScrollBar::handle:horizontal {{ background: {rgba(t['textMuted'], 0.35)}; border-radius: 4px; min-width: 24px; }}
++QScrollBar::handle:horizontal:hover {{ background: {rgba(t['textMuted'], 0.55)}; }}
++QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
++QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
++"""
++
++
+ def get_theme_style(theme: str = "dark") -> str:
+     """Full stylesheet for 'dark' (default) or 'light'."""
+-    return build_stylesheet("light" if theme == "light" else "dark")
++    normalized = "light" if theme == "light" else "dark"
++    return build_stylesheet(normalized) + _gallery_layer(normalized)
+ 
+ 
+ def get_app_light_style() -> str:

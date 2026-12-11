@@ -139,7 +139,7 @@ is an ordinary frameless `QMainWindow`.
 
 ```python
 polish_dialog(dialog, frameless=True, radius=18)   # one dialog -> glass card
-install_glass_dialogs(app)                         # every dialog, once
+install_glass_dialogs(app, dark=lambda: True)      # every dialog, once
 install_glass_popups(app)                          # rounded menu/combo popups
 ```
 
@@ -153,8 +153,11 @@ resized from its edges; Esc and the dialog's own buttons keep working. With the 
 
 `install_glass_dialogs(app)` installs an application-wide filter that
 polishes each dialog once when it is first shown; set the dynamic property
-`_liquid_glass_native_frame` on a dialog to keep its native title bar. Both
-calls are idempotent.
+`_liquid_glass_native_frame` on a dialog to keep its native title bar. Pass
+`dark=True`/`False` (or a callable evaluated per dialog) when the widget
+palette does not follow the theme, as with stylesheet-only themes; the
+dialog's palette is then aligned so text stays readable. Both calls are
+idempotent.
 
 ## Embeddable lens surface
 

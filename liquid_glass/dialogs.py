@@ -11,6 +11,7 @@ with a single call.
 """
 
 from __future__ import annotations
+from collections.abc import Callable
 
 from ._qt import (
     QApplication,
@@ -21,6 +22,7 @@ from ._qt import (
     QObject,
     QPainter,
     QPainterPath,
+    QPalette,
     QPen,
     QPoint,
     QPointF,
@@ -35,10 +37,17 @@ _INSTALLER_PROPERTY = "_liquid_glass_dialog_installer"
 _MARKER_PROPERTY = "_liquid_glass_dialog_marker"
 
 
-def _card_palette(widget: QWidget) -> tuple[QColor, QColor, QColor, QColor, bool]:
-    """(top, bottom, rim, sheen, dark) derived from the widget's palette."""
+def _card_palette(
+    widget: QWidget, dark: bool | None = None
+) -> tuple[QColor, QColor, QColor, QColor, bool]:
+    """(top, bottom, rim, sheen, dark) from the palette, or an explicit hint."""
     base = widget.palette().color(widget.palette().ColorRole.Window)
-    dark = base.lightness() < 128
+    if dark is None:
+        dark = base.lightness() < 128
+    elif dark and base.lightness() >= 128:
+        base = QColor(30, 30, 36)
+    elif not dark and base.lightness() < 128:
+        base = QColor(242, 242, 246)
     if dark:
         top = base.lighter(132)
         bottom = base.darker(118)
@@ -56,15 +65,49 @@ def _card_palette(widget: QWidget) -> tuple[QColor, QColor, QColor, QColor, bool
     return top, bottom, rim, sheen, dark
 
 
+def _hinted_palette(dark: bool) -> QPalette:
+    """A coherent palette for a dialog whose own palette ignores the theme."""
+    palette = QPalette()
+    window = QColor(28, 28, 33) if dark else QColor(244, 244, 247)
+    text = QColor(242, 242, 245) if dark else QColor(28, 28, 30)
+    base = QColor(20, 20, 24) if dark else QColor(255, 255, 255)
+    button = QColor(36, 36, 42) if dark else QColor(255, 255, 255)
+    accent = QColor("#0A84FF") if dark else QColor("#007AFF")
+    for role, color in (
+        (QPalette.ColorRole.Window, window),
+        (QPalette.ColorRole.WindowText, text),
+        (QPalette.ColorRole.Base, base),
+        (QPalette.ColorRole.AlternateBase, button),
+        (QPalette.ColorRole.Text, text),
+        (QPalette.ColorRole.Button, button),
+        (QPalette.ColorRole.ButtonText, text),
+        (QPalette.ColorRole.BrightText, QColor(255, 255, 255)),
+        (QPalette.ColorRole.PlaceholderText, QColor(142, 142, 147)),
+        (QPalette.ColorRole.Highlight, accent),
+        (QPalette.ColorRole.HighlightedText, QColor(255, 255, 255)),
+        (QPalette.ColorRole.ToolTipBase, button),
+        (QPalette.ColorRole.ToolTipText, text),
+        (QPalette.ColorRole.Link, accent),
+    ):
+        palette.setColor(role, color)
+    return palette
+
+
 def _rounded_path(rect: QRectF, radius: float) -> QPainterPath:
     path = QPainterPath()
     path.addRoundedRect(rect, radius, radius)
     return path
 
 
-def _paint_card(widget: QWidget, painter: QPainter, rect: QRectF, radius: float) -> None:
+def _paint_card(
+    widget: QWidget,
+    painter: QPainter,
+    rect: QRectF,
+    radius: float,
+    dark: bool | None = None,
+) -> None:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    top, bottom, rim, sheen, dark = _card_palette(widget)
+    top, bottom, rim, sheen, dark = _card_palette(widget, dark)
     path = _rounded_path(rect, radius)
     gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
     gradient.setColorAt(0.0, top)
@@ -110,7 +153,15 @@ def _paint_card(widget: QWidget, painter: QPainter, rect: QRectF, radius: float)
 class _DialogCard(QWidget):
     """Backdrop child that paints the glass card under a dialog's content."""
 
-    def __init__(self, parent: QWidget, *, margin: int, radius: float, shadow: bool) -> None:
+    def __init__(
+        self,
+        parent: QWidget,
+        *,
+        margin: int,
+        radius: float,
+        shadow: bool,
+        dark: bool | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
@@ -118,6 +169,7 @@ class _DialogCard(QWidget):
         self._margin = margin
         self._radius = radius
         self._shadow = shadow
+        self._dark = dark
         self.setGeometry(parent.rect())
 
     def paintEvent(self, event) -> None:
@@ -138,7 +190,7 @@ class _DialogCard(QWidget):
                 painter.setBrush(QColor(0, 0, 0, alpha))
                 grow = float(i) * 0.9
                 painter.drawPath(_rounded_path(rect.adjusted(-grow, -grow + 1, grow, grow + 2), self._radius + grow))
-        _paint_card(self, painter, rect, self._radius)
+        _paint_card(self, painter, rect, self._radius, self._dark)
 
 
 class _DialogFilter(QObject):
@@ -219,6 +271,7 @@ def polish_dialog(
     frameless: bool = False,
     margin: int | None = None,
     radius: float = 18.0,
+    dark: bool | None = None,
 ) -> QDialog:
     """Give ``dialog`` the gallery glass-card look.
 
@@ -227,6 +280,10 @@ def polish_dialog(
     keep working. Without it the native title bar is kept and the card is
     drawn inset inside the client area. The dialog's layout is never touched,
     so this is safe for Qt's built-in dialogs. Idempotent.
+
+    ``dark`` overrides the material's light/dark choice when the widget
+    palette does not reflect the application's theme (QSS-only themes); the
+    dialog's palette is aligned with it so text stays readable.
     """
     if not isinstance(dialog, QDialog):
         raise TypeError(f"polish_dialog() needs a QDialog, got {type(dialog).__name__}")
@@ -238,9 +295,13 @@ def polish_dialog(
         dialog.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         dialog.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         dialog.setMouseTracking(True)
+    if dark is not None:
+        window = dialog.palette().color(QPalette.ColorRole.Window)
+        if (window.lightness() < 128) != dark:
+            dialog.setPalette(_hinted_palette(dark))
     if margin is None:
         margin = 0 if frameless else 8
-    card = _DialogCard(dialog, margin=margin, radius=radius, shadow=margin > 0)
+    card = _DialogCard(dialog, margin=margin, radius=radius, shadow=margin > 0, dark=dark)
     card.show()
     card.lower()
     dialog.installEventFilter(_DialogFilter(dialog, card, frameless=frameless))
@@ -248,6 +309,13 @@ def polish_dialog(
 
 class _DialogInstaller(QObject):
     """App-wide filter: polish every dialog once, when it is first shown."""
+
+    def __init__(self, app: QApplication, dark: bool | Callable[[], bool] | None) -> None:
+        super().__init__(app)
+        self._dark = dark
+
+    def _resolve_dark(self) -> bool | None:
+        return self._dark() if callable(self._dark) else self._dark
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if (
@@ -257,15 +325,27 @@ class _DialogInstaller(QObject):
             and not obj.property(_MARKER_PROPERTY)
         ):
             obj.setProperty(_MARKER_PROPERTY, True)
-            polish_dialog(obj, frameless=not obj.property("_liquid_glass_native_frame"))
+            polish_dialog(
+                obj,
+                frameless=not obj.property("_liquid_glass_native_frame"),
+                dark=self._resolve_dark(),
+            )
         return False
 
 
-def install_glass_dialogs(app: QApplication | None = None) -> _DialogInstaller:
+def install_glass_dialogs(
+    app: QApplication | None = None,
+    *,
+    dark: bool | Callable[[], bool] | None = None,
+) -> _DialogInstaller:
     """Polish every dialog the application shows (opt-in, idempotent).
 
     Set the dynamic property ``_liquid_glass_native_frame`` on a dialog before
     it is shown to keep its native title bar.
+
+    ``dark`` (or a callable returning it, evaluated per dialog) forces the
+    material's light/dark choice for hosts whose palette does not follow
+    their stylesheet theme.
     """
     if app is None:
         app = QApplication.instance()
@@ -274,7 +354,7 @@ def install_glass_dialogs(app: QApplication | None = None) -> _DialogInstaller:
     existing = app.property(_INSTALLER_PROPERTY)
     if existing is not None:
         return existing
-    installer = _DialogInstaller(app)
+    installer = _DialogInstaller(app, dark)
     app.installEventFilter(installer)
     app.setProperty(_INSTALLER_PROPERTY, installer)
     return installer
