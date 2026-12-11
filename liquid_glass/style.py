@@ -793,7 +793,6 @@ def glass_backdrop(
                 if gallery
                 else surface
             ),
-            blob_alpha=185 if gallery else 238,
         )
     else:
         stops = colors or (
