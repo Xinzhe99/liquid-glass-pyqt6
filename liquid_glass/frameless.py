@@ -245,30 +245,30 @@ class _WindowCaptionButton(QPushButton):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(bg)
             p.drawRoundedRect(rect, 7.0, 7.0)
-        # Vector 1.25px centred glyph: identical on every platform/DPI.
+        # Vector 1.4px centred glyph: identical on every platform/DPI.
         if self.kind == "close" and (self._hovered or self.isDown()):
-            fg = QColor(255, 255, 255, 245)
+            fg = QColor(255, 255, 255, 250)
         elif self._dark:
-            fg = QColor(245, 245, 247, 220 if self._hovered else 175)
+            fg = QColor(245, 245, 247, 240 if self._hovered else 205)
         else:
-            fg = QColor(29, 29, 31, 225 if self._hovered else 170)
-        pen = QPen(fg, 1.25)
+            fg = QColor(29, 29, 31, 235 if self._hovered else 195)
+        pen = QPen(fg, 1.4)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
         cx, cy = rect.center().x(), rect.center().y()
         if self.kind == "min":
-            p.drawLine(QPointF(cx - 5.0, cy), QPointF(cx + 5.0, cy))
+            p.drawLine(QPointF(cx - 5.5, cy), QPointF(cx + 5.5, cy))
         elif self.kind == "max":
-            p.drawRoundedRect(QRectF(cx - 4.5, cy - 4.5, 9.0, 9.0), 1.5, 1.5)
+            p.drawRoundedRect(QRectF(cx - 5.0, cy - 5.0, 10.0, 10.0), 1.6, 1.6)
         elif self.kind == "restore":
-            p.drawRoundedRect(QRectF(cx - 4.5, cy - 2.5, 7.5, 7.5), 1.2, 1.2)
-            p.drawLine(QPointF(cx - 2.0, cy - 4.5), QPointF(cx + 4.5, cy - 4.5))
-            p.drawLine(QPointF(cx + 4.5, cy - 4.5), QPointF(cx + 4.5, cy + 2.0))
+            p.drawRoundedRect(QRectF(cx - 5.0, cy - 2.0, 7.5, 7.5), 1.2, 1.2)
+            p.drawLine(QPointF(cx - 2.5, cy - 5.0), QPointF(cx + 5.0, cy - 5.0))
+            p.drawLine(QPointF(cx + 5.0, cy - 5.0), QPointF(cx + 5.0, cy + 2.0))
         elif self.kind == "close":
-            p.drawLine(QPointF(cx - 4.5, cy - 4.5), QPointF(cx + 4.5, cy + 4.5))
-            p.drawLine(QPointF(cx + 4.5, cy - 4.5), QPointF(cx - 4.5, cy + 4.5))
+            p.drawLine(QPointF(cx - 5.0, cy - 5.0), QPointF(cx + 5.0, cy + 5.0))
+            p.drawLine(QPointF(cx + 5.0, cy - 5.0), QPointF(cx - 5.0, cy + 5.0))
         p.end()
 
 

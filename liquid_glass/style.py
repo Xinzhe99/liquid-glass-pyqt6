@@ -792,17 +792,23 @@ def glass_backdrop(
         else:
             blob_colors = (accent_color, _mix(accent_color, QColor("#35d0ba"), 0.6),
                            _mix(accent_color, QColor("#ffd166"), 0.6))
+        base = (
+            _mix(surface, QColor("#05080f"), 0.78)
+            if gallery and dark
+            else _mix(surface, QColor("#eef1f7"), 0.75)
+            if gallery
+            else surface
+        )
+        parsed = [c if isinstance(c, QColor) else _parse_color(c) for c in blob_colors]
+        if gallery and dark:
+            # Dim the aurora so light text on glass keeps its contrast; the
+            # gallery backdrop is a moody glow, not a bright colour field.
+            parsed = [_mix(c, base, 0.35) for c in parsed]
         painter = _BackdropPainter(
             widget, [], angle, pattern=pattern,
-            blobs=[c if isinstance(c, QColor) else _parse_color(c) for c in blob_colors],
-            base=(
-                _mix(surface, QColor("#05080f"), 0.78)
-                if gallery and dark
-                else _mix(surface, QColor("#eef1f7"), 0.75)
-                if gallery
-                else surface
-            ),
-            blob_alpha=(238 if dark else 140) if gallery else 238,
+            blobs=parsed,
+            base=base,
+            blob_alpha=(168 if dark else 120) if gallery else 238,
         )
     else:
         stops = colors or (

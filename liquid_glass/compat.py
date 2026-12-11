@@ -216,7 +216,9 @@ def apply_modern_theme(
     if window is not None and frameless:
         from .frameless import install_frameless_window
 
-        bar = install_frameless_window(window, title=title, traffic_lights=traffic_lights)
+        bar = install_frameless_window(
+            window, title=title, theme=theme, accent=accent, traffic_lights=traffic_lights
+        )
     apply_glass(target, theme, accent, surface_opacity=surface_opacity, own_stylesheet=False)
     if window is not None:
         if backdrop:
